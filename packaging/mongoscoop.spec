@@ -91,14 +91,24 @@ exit 0
 
 %changelog
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.0.0-1
-- First stable release: the browser UI, saved connections and scripts, the run
-  history, the CSV download, a hardened systemd unit and a desktop entry.
-- A connection can be one pasted mongodb:// or mongodb+srv:// string instead of
-  the host, port and login fields. The string is handed to mongosh untouched and
-  never sent back to the page, because it holds the password.
-- The Run card names the script it is about to run and marks the live connection
-  with a green ping, and asks "Are you sure you want to proceed?" before it runs.
-- The README says where the name came from (Scoopedo).
+- One package per RHEL major: el8 and el9 are built in their own containers,
+  each installed, started and queried before the release is published.
+- A connection can be stored as one pasted mongodb:// or mongodb+srv:// string
+  instead of the host, port and login fields. The string goes to mongosh
+  untouched, is never returned by /api/state (only uri_set is reported), and is
+  dropped when the card is switched back to fields.
+- The Run card names the script it will execute and marks the live connection
+  with a green ping; Run now asks for confirmation before the query starts.
+- Connection saves are validated server-side: a host is required in fields mode,
+  the pasted string must start with mongodb:// or mongodb+srv:// and carry a
+  host, and the reason comes back in the form under the buttons.
+- Runs keep their CSV and metadata under $MONGOSCOOP_HOME/runs, newest 50, with
+  the download served by id and named after the script and its start time.
+- README: install for el8 and el9, a read-only MongoDB user recipe, both ways of
+  connecting, and LAN access behind a token.
+- Tests for the pasted connection string (used as-is, fields ignored, bad schemes
+  refused, secret absent from the API) next to the existing CLI, export, handler
+  and live-MongoDB suites.
 
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.2.0-1
 - Renamed to mongoscoop and moved under the Roaphy platform, which is what the

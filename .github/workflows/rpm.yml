@@ -160,12 +160,29 @@ jobs:
           test -n "$(find dist -name '*.rpm' -print -quit)"
 
       # The release body is written, not auto-generated: the template says what
-      # the tool is and how to install it, with the version filled in.
+      # the tool is and how to install it, the newest spec changelog entry lists
+      # what changed, and the version is filled in.
       - name: Write the release notes
         run: |
           set -eux
           version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
-          sed -e "s/{{version}}/$version/g" packaging/release-notes.md > "$RUNNER_TEMP/body.md"
+
+          # The spec wraps its changelog at 80 columns and GitHub turns every
+          # newline into a real line break, so join each entry back into one line.
+          awk '
+            /^\* / { seen++; next }
+            seen != 1 { next }
+            /^[[:space:]]+/ { sub(/^[[:space:]]+/, " ", $0); buf = buf $0; next }
+            { if (buf != "") print buf; buf = $0 }
+            END { if (buf != "") print buf }
+          ' packaging/mongoscoop.spec > "$RUNNER_TEMP/changes.md"
+
+          sed -e "s/{{version}}/$version/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+          awk -v changes="$RUNNER_TEMP/changes.md" '
+            /^\{\{changes\}\}$/ { while ((getline line < changes) > 0) print line; next }
+            { print }
+          ' "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
+
           test -s "$RUNNER_TEMP/body.md"
           ! grep -q '{{' "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md"
