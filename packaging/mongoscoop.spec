@@ -91,6 +91,12 @@ exit 0
 
 %changelog
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
+- A login password can be set once with `mongoscoop passwd`; it is stored as a
+  salted PBKDF2-SHA256 hash in the config, so a non-loopback bind no longer
+  needs a plaintext MONGOSCOOP_TOKEN in the systemd unit. --token and
+  MONGOSCOOP_TOKEN still work for a one-off run.
+- README: the LAN section sets the password with `mongoscoop passwd` and then
+  binds 0.0.0.0 in a drop-in; the security section explains the stored hash.
 - Ubuntu and Debian package: one mongoscoop_<version>_amd64.deb, assembled with
   dpkg-deb on ubuntu:22.04 and installed, run and asked for its state in CI the
   same way the RPMs are.

@@ -9,10 +9,11 @@ Type=simple
 User=mongoscoop
 Group=mongoscoop
 Environment=MONGOSCOOP_HOME=/var/lib/mongoscoop
-# For access from another machine, change the bind to the server's LAN address
-# and set a password first, in this file or in a drop-in:
-#   Environment=MONGOSCOOP_TOKEN=change-me
-# The tool refuses a non-loopback bind without one.
+# For access from another machine, set a login password once (it is stored as a
+# salted hash in the config, not here):
+#   sudo -u mongoscoop mongoscoop passwd --config /var/lib/mongoscoop/config.json
+# Then change the bind below to 0.0.0.0 (or the LAN address) and restart.
+# A plaintext MONGOSCOOP_TOKEN in a drop-in still works for a one-off.
 ExecStart=/usr/bin/mongoscoop gui --bind 127.0.0.1 --port 8787 --open=false
 Restart=on-failure
 RestartSec=3

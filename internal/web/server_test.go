@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
 	"github.com/Roaphy/mongoscoop/internal/testfake"
 )
@@ -262,6 +263,72 @@ func TestTokenIsRequired(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("with the token: %d", recorder.Code)
+	}
+}
+
+func TestStoredPasswordHashIsAccepted(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MONGOSCOOP_HOME", dir)
+	t.Setenv(testfake.ModeEnv, "1")
+
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MongoshBin = os.Args[0]
+	hash, err := auth.Hash("s3cret-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PasswordHash = hash
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	server, err := New(cfg, "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.Handler()
+
+	if recorder := get(t, handler, "/api/state"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("without a password: %d", recorder.Code)
+	}
+
+	wrong := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	wrong.SetBasicAuth("anyone", "not-the-password")
+	wrongRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(wrongRecorder, wrong)
+	if wrongRecorder.Code != http.StatusUnauthorized {
+		t.Fatalf("with a wrong password: %d", wrongRecorder.Code)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	request.SetBasicAuth("anyone", "s3cret-password")
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, request)
+	if first.Code != http.StatusOK {
+		t.Fatalf("with the stored password: %d", first.Code)
+	}
+
+	// The second request is served from the verified-password cache.
+	again := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	again.SetBasicAuth("anyone", "s3cret-password")
+	second := httptest.NewRecorder()
+	handler.ServeHTTP(second, again)
+	if second.Code != http.StatusOK {
+		t.Fatalf("with the cached password: %d", second.Code)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "s3cret-password") {
+		t.Error("the plaintext password was written to config.json")
+	}
+	if !strings.Contains(string(data), `"password_hash"`) {
+		t.Error("config.json has no password_hash")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
 )
 
@@ -44,11 +45,82 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestPublicBindNeedsAToken(t *testing.T) {
-	t.Setenv("MONGOSCOOP_TOKEN", "")
-	err := commandGUI([]string{"--bind", "0.0.0.0", "--port", "8899"})
-	if err == nil || !strings.Contains(err.Error(), "refusing") {
+func TestPublicBindNeedsAPassword(t *testing.T) {
+	cfg := config.Default()
+	if err := requireLogin("0.0.0.0", "", cfg); err == nil || !strings.Contains(err.Error(), "refusing") {
 		t.Fatalf("a public bind without a password has to be refused, got %v", err)
+	}
+	if err := requireLogin("0.0.0.0", "token", cfg); err != nil {
+		t.Fatalf("a one-off token should allow the bind: %v", err)
+	}
+	cfg.PasswordHash = "pbkdf2-sha256$210000$AAAA$AAAA"
+	if err := requireLogin("0.0.0.0", "", cfg); err != nil {
+		t.Fatalf("a stored password hash should allow the bind: %v", err)
+	}
+	if err := requireLogin("127.0.0.1", "", config.Default()); err != nil {
+		t.Fatalf("loopback should not need a password: %v", err)
+	}
+}
+
+// withStdin replaces os.Stdin for the duration of a test, so passwd can be
+// exercised without a terminal.
+func withStdin(t *testing.T, text string) {
+	t.Helper()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = read
+	t.Cleanup(func() {
+		os.Stdin = old
+		read.Close()
+	})
+	go func() {
+		_, _ = write.WriteString(text)
+		_ = write.Close()
+	}()
+}
+
+func TestPasswdStoresAHash(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	withStdin(t, "correct horse\n")
+
+	if err := commandPasswd([]string{"--config", path, "--stdin"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PasswordHash == "" {
+		t.Fatal("no password hash was saved")
+	}
+	if cfg.PasswordHash == "correct horse" {
+		t.Fatal("the plaintext password was saved")
+	}
+	if !auth.Verify(cfg.PasswordHash, "correct horse") {
+		t.Error("the saved hash does not verify the password")
+	}
+}
+
+func TestPasswdRejectsMismatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	withStdin(t, "long-enough-one\nlong-enough-two\n")
+
+	err := commandPasswd([]string{"--config", path})
+	if err == nil || !strings.Contains(err.Error(), "do not match") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPasswdRejectsAShortPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	withStdin(t, "short\n")
+
+	err := commandPasswd([]string{"--config", path, "--stdin"})
+	if err == nil || !strings.Contains(err.Error(), "at least") {
+		t.Fatalf("got %v", err)
 	}
 }
 

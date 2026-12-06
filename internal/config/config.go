@@ -65,6 +65,10 @@ type Config struct {
 	Connections    []Connection `json:"connections"`
 	Scripts        []Script     `json:"scripts"`
 
+	// PasswordHash is the login password as a salted PBKDF2-SHA256 hash, set
+	// with `mongoscoop passwd`. It is never sent to the browser.
+	PasswordHash string `json:"password_hash,omitempty"`
+
 	path string
 }
 

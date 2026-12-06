@@ -230,6 +230,7 @@ What the CSV looks like:
 Same engine, no browser:
 
 ```bash
+mongoscoop passwd --config /var/lib/mongoscoop/config.json   # set the login password
 mongoscoop run --connection Reporting --script extract.js --out data.csv
 mongoscoop run --connection Reporting --code 'emit(db.orders.find({}).limit(10).toArray());'
 ```
@@ -247,17 +248,31 @@ stdout and the row count to stderr.
 | `mongosh_bin` | `mongosh` | `config.json` |
 | `timeout_seconds` | `300` | `config.json` |
 | bind and port | `127.0.0.1:8787` | `--bind`, `--port` |
-| password | none | `--token` or `MONGOSCOOP_TOKEN` |
+| login password | none | `mongoscoop passwd`, hashed in `config.json` |
+| one-off password | none | `--token` or `MONGOSCOOP_TOKEN` (plaintext) |
 
-`config.json` holds the saved connections **with their passwords** in a `0600`
-file; the service's copy is `/var/lib/mongoscoop/config.json`. The last 50 runs
+`config.json` holds the saved connections **with their passwords**, plus the
+hashed login password, in a `0600` file; the service's copy is
+`/var/lib/mongoscoop/config.json`. The last 50 runs
 are kept in `/var/lib/mongoscoop/runs/`, older CSVs are deleted.
 
 ---
 
 ## Access from another machine
 
-The tool refuses a non-loopback address unless you give it a password:
+The tool refuses a non-loopback address until a login password exists. Set it
+once; it is stored as a salted PBKDF2-SHA256 hash in the config file, so the
+systemd unit never holds a secret:
+
+```bash
+sudo -u mongoscoop /usr/bin/mongoscoop passwd \
+  --config /var/lib/mongoscoop/config.json
+```
+
+The password must be at least 8 characters. `passwd` prompts twice when run
+from a terminal, or reads one line with `--stdin`.
+
+Then put the bind in a drop-in and restart:
 
 ```bash
 sudo systemctl edit mongoscoop
@@ -265,7 +280,6 @@ sudo systemctl edit mongoscoop
 
 ```ini
 [Service]
-Environment=MONGOSCOOP_TOKEN=change-me
 ExecStart=
 ExecStart=/usr/bin/mongoscoop gui --bind 0.0.0.0 --port 8787 --open=false
 ```
@@ -274,13 +288,23 @@ ExecStart=/usr/bin/mongoscoop gui --bind 0.0.0.0 --port 8787 --open=false
 sudo systemctl restart mongoscoop
 ```
 
-The browser then asks for a user name (anything) and that password.
+The browser then asks for a user name (anything) and that password. The hash
+lives in `/var/lib/mongoscoop/config.json` (mode 0600, owned by `mongoscoop`),
+so run `passwd` as that user or the service will not be able to read the file.
+Changing the password is the same command, then a restart.
+
+`--token` / `MONGOSCOOP_TOKEN` still work for a one-off run (`mongoscoop gui
+--token ...`), but they are plaintext in the process list and in the unit file,
+so the stored hash is the better default.
 
 ---
 
 ## Security
 
 - Loopback by default, and a POST from another origin is refused.
+- The login password is stored as a salted PBKDF2-SHA256 hash in `config.json`
+  (mode 0600), so the service unit never needs a plaintext token.
+  `--token`/`MONGOSCOOP_TOKEN` still work for a one-off run.
 - One query runs at a time, killed after `timeout_seconds`.
 - A script runs with the rights of its login, so use the read-only user from
   [step 2](#2-create-a-read-only-user). The "Are you sure you want to proceed?"

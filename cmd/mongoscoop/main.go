@@ -56,6 +56,8 @@ func run(args []string) error {
 		return commandGUI(args)
 	case "run":
 		return commandRun(args)
+	case "passwd":
+		return commandPasswd(args)
 	default:
 		return fmt.Errorf("unknown command %q, try: mongoscoop --help", command)
 	}
@@ -68,15 +70,20 @@ Usage:
   mongoscoop                      open the browser UI on http://127.0.0.1:8787
   mongoscoop gui [options]        the same, with options
   mongoscoop run [options]        run one script without the browser
+  mongoscoop passwd [options]     set the login password (stored hashed)
   mongoscoop --version
 
 GUI options:
   --port N          port to listen on (default 8787)
   --bind ADDRESS    address to listen on (default 127.0.0.1)
-  --token PASSWORD  require a login; a non-loopback bind needs it
-                    (or set MONGOSCOOP_TOKEN)
+  --token PASSWORD  a one-off plaintext login; a non-loopback bind needs a
+                    password (or set MONGOSCOOP_TOKEN). Prefer 'mongoscoop passwd'.
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
+
+Passwd options:
+  --config PATH     config file (default: %s)
+  --stdin           read the new password from stdin instead of prompting
 
 Run options:
   --connection NAME   saved connection to use (required)
@@ -89,7 +96,7 @@ The script uses the same mongosh syntax as always, plus emit(rows):
 
   const rows = db.orders.find({ status: "paid" }, { _id: 0 }).toArray();
   emit(rows);
-`, version, defaultConfigPath())
+`, version, defaultConfigPath(), defaultConfigPath())
 }
 
 func defaultConfigPath() string {
@@ -105,9 +112,12 @@ func commandGUI(args []string) error {
 	configPath := flags.String("config", "", "config file")
 	bind := flags.String("bind", "127.0.0.1", "address to listen on")
 	port := flags.Int("port", 8787, "port to listen on")
-	token := flags.String("token", "", "require this password")
+	token := flags.String("token", "", "one-off plaintext password; prefer 'mongoscoop passwd'")
 	openBrowser := flags.Bool("open", true, "open the browser")
 	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
 		return err
 	}
 
@@ -120,12 +130,12 @@ func commandGUI(args []string) error {
 	if address == "" {
 		address = "127.0.0.1"
 	}
-	if !isLoopback(address) && password == "" {
-		return fmt.Errorf("refusing to listen on %s without a password: add --token or set MONGOSCOOP_TOKEN", address)
-	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
+		return err
+	}
+	if err := requireLogin(address, password, cfg); err != nil {
 		return err
 	}
 	server, err := web.New(cfg, password, version)
@@ -144,7 +154,7 @@ func commandGUI(args []string) error {
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
 	fmt.Printf("mongoscoop %s — %s\n", version, url)
 	fmt.Printf("config: %s\n", cfg.Path())
-	if password != "" {
+	if password != "" || cfg.PasswordHash != "" {
 		fmt.Printf("login:  any user name and the password you set\n")
 	}
 	fmt.Printf("press Ctrl+C to stop\n\n")
@@ -185,6 +195,9 @@ func commandRun(args []string) error {
 	out := flags.String("out", "", "write the CSV here instead of stdout")
 	excel := flags.Bool("excel", true, "write a UTF-8 BOM for Excel")
 	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
 		return err
 	}
 
@@ -258,6 +271,15 @@ func isLoopback(address string) bool {
 	}
 	ip := net.ParseIP(address)
 	return ip != nil && ip.IsLoopback()
+}
+
+// requireLogin is the non-loopback guard: a bind that other machines can reach
+// needs either a one-off token or the hash saved by `mongoscoop passwd`.
+func requireLogin(address, token string, cfg *config.Config) error {
+	if isLoopback(address) || strings.TrimSpace(token) != "" || strings.TrimSpace(cfg.PasswordHash) != "" {
+		return nil
+	}
+	return fmt.Errorf("refusing to listen on %s without a password: run `mongoscoop passwd` to set one, or pass --token / MONGOSCOOP_TOKEN", address)
 }
 
 func openInBrowser(url string) {

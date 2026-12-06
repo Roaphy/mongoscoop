@@ -1,0 +1,122 @@
+// Package auth turns the login password into a salted hash and checks a typed
+// password against it, so neither the config nor the service unit has to keep
+// the password itself.
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	// Scheme names the hash format written to config.json.
+	Scheme = "pbkdf2-sha256"
+
+	// Iterations is the PBKDF2 work factor. The server caches a password once
+	// it has been verified, so this cost is paid on login, not on every asset.
+	Iterations = 210000
+
+	SaltBytes = 16
+	KeyBytes  = 32
+
+	// MinPasswordLength is the one rule `mongoscoop passwd` enforces.
+	MinPasswordLength = 8
+)
+
+// Hash returns a self-describing hash: pbkdf2-sha256$<iterations>$<salt>$<key>,
+// with the salt and key base64 (unpadded). A fresh salt is used every time.
+func Hash(password string) (string, error) {
+	if err := Check(password); err != nil {
+		return "", err
+	}
+	salt := make([]byte, SaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("cannot read random bytes: %w", err)
+	}
+	key := pbkdf2SHA256([]byte(password), salt, Iterations, KeyBytes)
+	return strings.Join([]string{
+		Scheme,
+		strconv.Itoa(Iterations),
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	}, "$"), nil
+}
+
+// Verify reports whether password matches the stored hash. A malformed or
+// unrecognised hash is never a match; the comparison itself is constant time.
+func Verify(encoded, password string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 4 || parts[0] != Scheme {
+		return false
+	}
+	iterations, err := strconv.Atoi(parts[1])
+	if err != nil || iterations < 1000 || iterations > 2000000 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) < 8 {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[3])
+	if err != nil || len(want) < 16 {
+		return false
+	}
+	got := pbkdf2SHA256([]byte(password), salt, iterations, len(want))
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
+
+// Check is the password rule: long enough that hashing it is worth anything.
+func Check(password string) error {
+	if utf8.RuneCountInString(password) < MinPasswordLength {
+		return fmt.Errorf("the password must be at least %d characters", MinPasswordLength)
+	}
+	return nil
+}
+
+// CacheKey is a short, process-local token for a password that has already been
+// verified, so the KDF runs once per password instead of once per browser
+// request. It never leaves the process.
+func CacheKey(password string) string {
+	sum := sha256.Sum256([]byte(password))
+	return hex.EncodeToString(sum[:])
+}
+
+// pbkdf2SHA256 is PBKDF2 (RFC 8018) with HMAC-SHA256. The standard library has
+// no implementation in the Go version this project builds with, and the loop
+// is short enough to state plainly.
+func pbkdf2SHA256(password, salt []byte, iterations, keyLen int) []byte {
+	mac := hmac.New(sha256.New, password)
+	hashLen := mac.Size()
+	blocks := (keyLen + hashLen - 1) / hashLen
+	out := make([]byte, 0, blocks*hashLen)
+	var counter [4]byte
+	for block := 1; block <= blocks; block++ {
+		mac.Reset()
+		mac.Write(salt)
+		counter[0] = byte(block >> 24)
+		counter[1] = byte(block >> 16)
+		counter[2] = byte(block >> 8)
+		counter[3] = byte(block)
+		mac.Write(counter[:])
+		u := mac.Sum(nil)
+		t := append([]byte(nil), u...)
+		for i := 1; i < iterations; i++ {
+			mac.Reset()
+			mac.Write(u)
+			u = mac.Sum(u[:0])
+			for j := range t {
+				t[j] ^= u[j]
+			}
+		}
+		out = append(out, t...)
+	}
+	return out[:keyLen]
+}

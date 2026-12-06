@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
 	"github.com/Roaphy/mongoscoop/internal/export"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
@@ -38,26 +39,32 @@ const (
 
 // Server holds the state the handlers share.
 type Server struct {
-	mu      sync.Mutex
-	cfg     *config.Config
-	token   string
-	version string
-	runs    *runStore
-	busy    chan struct{}
+	mu           sync.Mutex
+	cfg          *config.Config
+	token        string
+	passwordHash string
+	version      string
+	runs         *runStore
+	busy         chan struct{}
+	verifiedMu   sync.Mutex
+	verified     map[string]struct{}
 }
 
-// New builds the server. token is empty when no login is required.
+// New builds the server. token is a one-off plaintext password; when it is
+// empty, the salted hash saved by `mongoscoop passwd` is used instead.
 func New(cfg *config.Config, token, version string) (*Server, error) {
 	dir, err := config.Dir()
 	if err != nil {
 		return nil, err
 	}
 	return &Server{
-		cfg:     cfg,
-		token:   token,
-		version: version,
-		runs:    &runStore{dir: filepath.Join(dir, "runs")},
-		busy:    make(chan struct{}, 1),
+		cfg:          cfg,
+		token:        token,
+		passwordHash: cfg.PasswordHash,
+		version:      version,
+		runs:         &runStore{dir: filepath.Join(dir, "runs")},
+		busy:         make(chan struct{}, 1),
+		verified:     map[string]struct{}{},
 	}, nil
 }
 
@@ -102,14 +109,15 @@ func cacheable(next http.Handler) http.Handler {
 }
 
 // guard is the login and the cross-origin check. The UI is on loopback by
-// default; --bind 0.0.0.0 is refused by the CLI unless a token is set.
+// default; --bind 0.0.0.0 is refused by the CLI unless a password is set with
+// `mongoscoop passwd` or the one-off --token.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 
-		if s.token != "" && !s.authorized(r) {
+		if s.loginRequired() && !s.authorized(r) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="`+appName+`"`)
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
@@ -122,15 +130,38 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
+func (s *Server) loginRequired() bool {
+	return s.token != "" || s.passwordHash != ""
+}
+
 func (s *Server) authorized(r *http.Request) bool {
-	if s.token == "" {
+	if !s.loginRequired() {
 		return true
 	}
 	_, password, ok := r.BasicAuth()
 	if !ok {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(password), []byte(s.token)) == 1
+	if s.token != "" {
+		return subtle.ConstantTimeCompare([]byte(password), []byte(s.token)) == 1
+	}
+	// A page load asks for several assets with the same credentials. The KDF is
+	// deliberately slow, so remember a password once it has been verified
+	// instead of paying that cost on every request.
+	key := auth.CacheKey(password)
+	s.verifiedMu.Lock()
+	_, seen := s.verified[key]
+	s.verifiedMu.Unlock()
+	if seen {
+		return true
+	}
+	if !auth.Verify(s.passwordHash, password) {
+		return false
+	}
+	s.verifiedMu.Lock()
+	s.verified[key] = struct{}{}
+	s.verifiedMu.Unlock()
+	return true
 }
 
 // sameOrigin refuses a form posted by another site to this port. A request with
