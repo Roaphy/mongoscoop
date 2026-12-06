@@ -43,6 +43,11 @@ type Connection struct {
 	Username     string `json:"username"`
 	Password     string `json:"password"`
 	Options      string `json:"options"`
+
+	// URIString is a whole connection string someone pasted (mongodb:// or
+	// mongodb+srv://), used instead of the fields above. It carries the
+	// password, so it is never sent back to the browser.
+	URIString string `json:"uri,omitempty"`
 }
 
 // Script is a saved query someone can pick in the UI by name.
@@ -197,9 +202,14 @@ func (c *Connection) normalize() {
 	}
 	c.Username = strings.TrimSpace(c.Username)
 	c.Options = strings.TrimSpace(c.Options)
+	c.URIString = strings.TrimSpace(c.URIString)
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Name == "" {
-		c.Name = c.Host
+		if c.URIString != "" {
+			c.Name = uriHostLabel(c.URIString)
+		} else {
+			c.Name = c.Host
+		}
 	}
 }
 
@@ -207,6 +217,9 @@ func (c *Connection) normalize() {
 // mongodb://user:pass@host:port/database?authSource=admin, with the login
 // percent-encoded so a password with @ or : still works.
 func (c Connection) URI() (string, error) {
+	if raw := strings.TrimSpace(c.URIString); raw != "" {
+		return checkURIString(raw)
+	}
 	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
 	if host == "" {
 		return "", errors.New("host is required")
@@ -246,6 +259,43 @@ func (c Connection) URI() (string, error) {
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// checkURIString accepts a pasted connection string. Only the shape is
+// checked here; replica sets, SRV records and TLS options are mongosh's job.
+func checkURIString(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("the connection string cannot be read: %w", err)
+	}
+	switch parsed.Scheme {
+	case "mongodb", "mongodb+srv":
+	default:
+		return "", errors.New("a connection string starts with mongodb:// or mongodb+srv://")
+	}
+	if parsed.Host == "" {
+		return "", errors.New("the connection string has no host")
+	}
+	return raw, nil
+}
+
+// uriHostLabel is the readable part of a connection string, used as a name:
+// mongodb://user:pass@db.internal:27017/sales?x=1 -> db.internal:27017
+func uriHostLabel(raw string) string {
+	rest := raw
+	if i := strings.Index(rest, "://"); i >= 0 {
+		rest = rest[i+3:]
+	}
+	if i := strings.LastIndex(rest, "@"); i >= 0 {
+		rest = rest[i+1:]
+	}
+	if i := strings.IndexAny(rest, "/?"); i >= 0 {
+		rest = rest[:i]
+	}
+	if rest = strings.TrimSpace(rest); rest == "" {
+		return "connection string"
+	}
+	return rest
 }
 
 // parseOptions reads "tls=true&replicaSet=rs0" the way it is typed in the form.

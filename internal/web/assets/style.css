@@ -134,6 +134,11 @@ main {
 .row.wrap { flex-wrap: wrap; }
 .row + .row, .row + .fields, .fields + .row, .row + .status { margin-top: 10px; }
 .details + .row { margin-top: 14px; }
+.mode-row { margin-top: 12px; }
+#conn-uri-fields { margin-top: 12px; }
+#conn-uri-fields + .row { margin-top: 14px; }
+.fields .wide { grid-column: 1 / -1; }
+.fields input#conn-uri { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace; }
 .grow { flex: 1 1 auto; min-width: 0; }
 
 select,

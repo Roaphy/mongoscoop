@@ -171,6 +171,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"username":      conn.Username,
 			"options":       conn.Options,
 			"has_password":  conn.Password != "",
+			// The connection string itself is a secret (it holds the
+			// password), so the page only learns that one is saved.
+			"uri_set": conn.URIString != "",
 		})
 	}
 	scripts := append([]config.Script{}, s.cfg.Scripts...)
@@ -203,6 +206,8 @@ type connectionBody struct {
 	Username     string `json:"username"`
 	Password     string `json:"password"`
 	Options      string `json:"options"`
+	URI          string `json:"uri"`
+	Mode         string `json:"mode"`
 }
 
 func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +219,8 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.Host) == "" {
+	uriMode := strings.TrimSpace(body.Mode) == "uri"
+	if !uriMode && strings.TrimSpace(body.Host) == "" {
 		writeError(w, http.StatusBadRequest, "host is required")
 		return
 	}
@@ -230,6 +236,29 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
+		URIString:    strings.TrimSpace(body.URI),
+	}
+	if uriMode {
+		// An empty box on an existing connection means "keep the one you
+		// saved", exactly like the password field.
+		if conn.URIString == "" && conn.ID != "" {
+			for _, existing := range s.cfg.Connections {
+				if existing.ID == conn.ID {
+					conn.URIString = existing.URIString
+					break
+				}
+			}
+		}
+		if conn.URIString == "" {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, "paste the connection string")
+			return
+		}
+		if _, err := conn.URI(); err != nil {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	// An empty password field means "leave the saved one alone", so the form
 	// never has to show a password back to the browser.

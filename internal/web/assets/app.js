@@ -79,7 +79,8 @@ async function loadState(connectionId, scriptId) {
     connectionSelect.append(option("", "No connection saved yet"));
   }
   for (const connection of state.connections) {
-    connectionSelect.append(option(connection.id, connection.name + "  ·  " + connection.host + ":" + connection.port));
+    const where = connection.uri_set ? "connection string" : connection.host + ":" + connection.port;
+    connectionSelect.append(option(connection.id, connection.name + "  ·  " + where));
   }
   const wanted = connectionId !== undefined
     ? connectionId
@@ -111,6 +112,21 @@ async function loadState(connectionId, scriptId) {
   updateTarget();
 }
 
+// Connection mode: the field grid, or one pasted connection string.
+function connectionMode() {
+  const checked = document.querySelector('input[name="conn-mode"]:checked');
+  return checked && checked.value === "uri" ? "uri" : "fields";
+}
+
+function setConnectionMode(mode) {
+  const isURI = mode === "uri";
+  for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
+    radio.checked = radio.value === (isURI ? "uri" : "fields");
+  }
+  byId("conn-fields").classList.toggle("hidden", isURI);
+  byId("conn-uri-fields").classList.toggle("hidden", !isURI);
+}
+
 function fillConnection(id) {
   const connection = state.connections.find((c) => c.id === id);
   byId("conn-name").value = connection ? connection.name : "";
@@ -124,6 +140,12 @@ function fillConnection(id) {
     ? "saved — leave empty to keep it"
     : "password";
   byId("conn-options").value = connection ? connection.options : "";
+  const uriSaved = Boolean(connection && connection.uri_set);
+  byId("conn-uri").value = "";
+  byId("conn-uri").placeholder = uriSaved
+    ? "saved — leave empty to keep it"
+    : "mongodb://user:pass@host:27017/sales?authSource=admin";
+  setConnectionMode(uriSaved ? "uri" : "fields");
   byId("db-list").classList.add("hidden");
   byId("db-list").replaceChildren();
   setStatus(byId("conn-status"), "");
@@ -177,7 +199,9 @@ function currentConnectionPayload() {
     auth_database: byId("conn-authdb").value.trim(),
     username: byId("conn-user").value.trim(),
     password: byId("conn-pass").value,
-    options: byId("conn-options").value.trim()
+    options: byId("conn-options").value.trim(),
+    uri: byId("conn-uri").value.trim(),
+    mode: connectionMode()
   };
 }
 
@@ -301,6 +325,10 @@ function renderResult(result) {
   renderLog(result.log);
 }
 
+for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
+  radio.addEventListener("change", () => setConnectionMode(radio.value));
+}
+
 byId("conn-select").addEventListener("change", (event) => {
   editing.connectionId = event.target.value;
   fillConnection(editing.connectionId);
@@ -317,7 +345,14 @@ byId("conn-new").addEventListener("click", () => {
 
 byId("conn-save").addEventListener("click", async () => {
   const payload = currentConnectionPayload();
-  if (!payload.host) {
+  if (payload.mode === "uri") {
+    const saved = state.connections.find((c) => c.id === editing.connectionId);
+    if (!payload.uri && !(saved && saved.uri_set)) {
+      setStatus(byId("conn-status"), "Paste the connection string.", "bad");
+      byId("conn-uri").focus();
+      return;
+    }
+  } else if (!payload.host) {
     setStatus(byId("conn-status"), "Host is required.", "bad");
     return;
   }

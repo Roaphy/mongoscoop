@@ -33,7 +33,12 @@
         <button id="conn-new" class="ghost" type="button">New</button>
       </div>
 
-      <details class="details" open>
+      <div class="row wrap mode-row">
+        <label class="checkbox"><input type="radio" name="conn-mode" value="fields" checked /> Host, port, login</label>
+        <label class="checkbox"><input type="radio" name="conn-mode" value="uri" /> Connection string</label>
+      </div>
+
+      <details class="details" id="conn-fields" open>
         <summary>Settings</summary>
         <div class="fields">
           <label>Name<input id="conn-name" placeholder="Reporting replica" /></label>
@@ -46,6 +51,12 @@
           <label>Extra options<input id="conn-options" placeholder="tls=true&amp;replicaSet=rs0" /></label>
         </div>
       </details>
+
+      <div id="conn-uri-fields" class="fields hidden">
+        <label class="wide">Connection string
+          <input id="conn-uri" placeholder="mongodb://user:pass@host:27017/sales?authSource=admin" spellcheck="false" autocomplete="off" />
+        </label>
+      </div>
 
       <div class="row wrap">
         <button id="conn-save" class="primary" type="button">Save</button>
