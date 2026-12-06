@@ -46,6 +46,73 @@ func TestHistoryKeepsTheLastFifty(t *testing.T) {
 	}
 }
 
+// The clean-up lives in the page, because the person running it is not expected
+// to delete files over SSH. Empty runs and the whole history are the two cases.
+func TestHistoryCanDeleteEmptyRunsAndBeCleared(t *testing.T) {
+	server, handler := newTestServer(t, "")
+
+	for i, rows := range []int{2, 0, 3, 0} {
+		record := runRecord{
+			ID:        fmt.Sprintf("20260102-%06d-abcd", i),
+			Label:     "query",
+			StartedAt: time.Now().UTC(),
+			Rows:      rows,
+		}
+		csv := []byte("a\n1\n2\n")
+		if rows == 0 {
+			csv = []byte("a\n")
+		}
+		if err := server.runs.add(record, csv); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if recorder := post(t, handler, "/api/runs/delete", `{"mode":"nonsense"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("an unknown mode: %d", recorder.Code)
+	}
+
+	recorder := post(t, handler, "/api/runs/delete", `{"mode":"empty"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("delete empty: %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), `"deleted":2`) {
+		t.Errorf("body = %s", recorder.Body)
+	}
+	runs, err := server.runs.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("history = %d entries, want 2", len(runs))
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260102-000001-abcd")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of an empty run is still on disk")
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260102-000000-abcd")); err != nil {
+		t.Errorf("a run with rows lost its CSV: %v", err)
+	}
+
+	recorder = post(t, handler, "/api/runs/delete", `{"mode":"all"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("clear: %d %s", recorder.Code, recorder.Body)
+	}
+	if runs, err := server.runs.list(); err != nil || len(runs) != 0 {
+		t.Fatalf("history after clear: %v, %d entries", err, len(runs))
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260102-000000-abcd")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of a cleared run is still on disk")
+	}
+	if listed := get(t, handler, "/api/runs"); !strings.Contains(listed.Body.String(), `"runs":[]`) {
+		t.Errorf("the API still lists runs: %s", listed.Body)
+	}
+
+	// clearing twice is not an error, it just deletes nothing
+	if recorder := post(t, handler, "/api/runs/delete", `{"mode":"all"}`); recorder.Code != http.StatusOK ||
+		!strings.Contains(recorder.Body.String(), `"deleted":0`) {
+		t.Errorf("clearing an empty history: %d %s", recorder.Code, recorder.Body)
+	}
+}
+
 func TestBusyRunIsRefused(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	id := saveConnection(t, handler)

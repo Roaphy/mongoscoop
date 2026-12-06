@@ -209,6 +209,11 @@ Press **Run and make the CSV**. The table shows the first 200 rows; **Download
 CSV** has all of them. Anything the script `print()`s lands under **Script
 output**, not in the file.
 
+Under **History** there are two clean-up buttons, so nobody has to delete files
+over SSH: **Delete empty runs** removes the runs that exported no rows (a script
+with a mistake in it usually leaves one), and **Clear history** removes all 50
+runs and their CSVs. Both ask before they do anything.
+
 What the CSV looks like:
 
 - one column per field;

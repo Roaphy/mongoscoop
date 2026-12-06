@@ -91,6 +91,45 @@ func (rs *runStore) add(record runRecord, csv []byte) error {
 	return rs.saveIndex(runs)
 }
 
+// deleteMatching drops every record the predicate accepts, removes its CSV and
+// rewrites the index. It returns how many runs went, so the page can say so.
+func (rs *runStore) deleteMatching(drop func(runRecord) bool) (int, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+
+	runs, err := rs.load()
+	if err != nil {
+		return 0, err
+	}
+	kept := make([]runRecord, 0, len(runs))
+	removed := 0
+	for _, record := range runs {
+		if drop(record) {
+			// The CSV may already be gone (a pruned run, a manual rm); the
+			// index is what the page reads, so the record still has to go.
+			_ = os.Remove(rs.csvPath(record.ID))
+			removed++
+			continue
+		}
+		kept = append(kept, record)
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	return removed, rs.saveIndex(kept)
+}
+
+// deleteEmpty drops the runs that exported no rows, which is what a script with
+// a mistake in it leaves behind.
+func (rs *runStore) deleteEmpty() (int, error) {
+	return rs.deleteMatching(func(record runRecord) bool { return record.Rows == 0 })
+}
+
+// clear drops the whole history, CSVs included.
+func (rs *runStore) clear() (int, error) {
+	return rs.deleteMatching(func(runRecord) bool { return true })
+}
+
 func (rs *runStore) get(id string) (runRecord, bool) {
 	runs, err := rs.list()
 	if err != nil {

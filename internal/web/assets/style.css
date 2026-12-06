@@ -226,6 +226,12 @@ textarea.code {
 .status.bad { color: var(--danger); }
 .status.warn { color: var(--warn); }
 
+/* History clean-up: the two buttons stay on one line and the status takes the
+   next one, so a long answer cannot push the table around. */
+.history-actions { margin-top: 12px; }
+.history-actions .status { flex-basis: 100%; margin: 0; }
+.history-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
 .pill {
   background: #2f6d57;
   color: #eaf7f1;

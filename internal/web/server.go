@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/script/delete", s.handleScriptDelete)
 	mux.HandleFunc("/api/run", s.handleRun)
 	mux.HandleFunc("/api/runs", s.handleRuns)
+	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
 	mux.HandleFunc("/api/runs/", s.handleRunFile)
 
 	return s.guard(mux)
@@ -533,6 +534,36 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+}
+
+// handleRunsDelete prunes the history: mode "empty" drops the runs that
+// exported no rows, mode "all" clears it. The CSVs go with the records.
+func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	var (
+		removed int
+		err     error
+	)
+	switch body.Mode {
+	case "empty":
+		removed, err = s.runs.deleteEmpty()
+	case "all":
+		removed, err = s.runs.clear()
+	default:
+		writeError(w, http.StatusBadRequest, `say what to delete: {"mode":"empty"} or {"mode":"all"}`)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot delete the run history: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": removed})
 }
 
 // handleRunFile serves /api/runs/<id>/csv.

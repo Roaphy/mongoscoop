@@ -209,6 +209,10 @@ function renderHistory() {
   const table = byId("history");
   table.replaceChildren();
   table.classList.toggle("empty", state.runs.length === 0);
+  // Nothing to prune when the history is empty, and nothing to delete when no
+  // run came back empty; a button that cannot do anything says so by itself.
+  byId("history-empty").disabled = !state.runs.some((run) => !run.rows);
+  byId("history-clear").disabled = !state.runs.length;
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -489,6 +493,28 @@ byId("script-delete").addEventListener("click", async () => {
     setStatus(byId("conn-status"), error.message, "bad");
   }
 });
+
+// History clean-up, so the CSVs do not have to be deleted over SSH. The page
+// reloads afterwards, which is what makes the rows and the buttons agree.
+async function pruneHistory(mode, question) {
+  if (!window.confirm(question)) return;
+  const status = byId("history-status");
+  try {
+    const answer = await api("/api/runs/delete", { mode });
+    await loadState();
+    setStatus(status, answer.deleted === 1 ? "Deleted 1 run and its CSV." : "Deleted " + answer.deleted + " runs and their CSVs.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+byId("history-empty").addEventListener("click", () =>
+  pruneHistory("empty", "Delete the saved runs that exported no rows, and their CSVs?")
+);
+
+byId("history-clear").addEventListener("click", () =>
+  pruneHistory("all", "Delete the whole run history and every CSV? This cannot be undone.")
+);
 
 byId("run").addEventListener("click", async () => {
   const code = byId("script-code").value;

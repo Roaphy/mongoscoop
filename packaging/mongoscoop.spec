@@ -116,6 +116,9 @@ exit 0
   host, and the reason comes back in the form under the buttons.
 - Runs keep their CSV and metadata under $MONGOSCOOP_HOME/runs, newest 50, with
   the download served by id and named after the script and its start time.
+- History can be pruned from the page: "Delete empty runs" drops the runs that
+  exported no rows and "Clear history" drops all of them, CSVs included, through
+  POST /api/runs/delete.
 - README: install for el8 and el9, a read-only MongoDB user recipe, both ways of
   connecting, and LAN access behind a token.
 - Tests for the pasted connection string (used as-is, fields ignored, bad schemes
