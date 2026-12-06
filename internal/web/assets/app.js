@@ -135,9 +135,32 @@ function fillScript(id) {
   byId("script-code").value = script ? script.code : (state.scripts.length ? "" : EXAMPLE);
 }
 
+// updateTarget says, in the Run card, which script will run and on which
+// connection, with a green dot for the connection that is live.
 function updateTarget() {
   const connection = state.connections.find((c) => c.id === editing.connectionId);
-  byId("run-target").textContent = connection ? connection.name : "";
+  const node = byId("run-target");
+  const name = byId("script-name").value.trim();
+  node.replaceChildren();
+
+  const script = document.createElement("span");
+  script.textContent = name || "unsaved script";
+  node.append(script);
+  if (!connection) return;
+
+  const separator = document.createElement("span");
+  separator.className = "sep";
+  separator.textContent = "·";
+  node.append(separator);
+
+  const dot = document.createElement("span");
+  dot.className = "live-dot";
+  dot.title = "live connection";
+  node.append(dot);
+
+  const target = document.createElement("span");
+  target.textContent = connection.name;
+  node.append(target);
 }
 
 function currentConnectionPayload() {
@@ -391,7 +414,10 @@ byId("script-new").addEventListener("click", () => {
   fillScript("");
   byId("script-code").value = "";
   byId("script-name").focus();
+  updateTarget();
 });
+
+byId("script-name").addEventListener("input", updateTarget);
 
 byId("script-save").addEventListener("click", async () => {
   const name = byId("script-name").value.trim();
