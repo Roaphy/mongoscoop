@@ -461,6 +461,11 @@ byId("run").addEventListener("click", async () => {
     setStatus(byId("run-status"), "Save a connection first.", "bad");
     return;
   }
+  const scriptName = byId("script-name").value.trim();
+  const connection = state.connections.find((c) => c.id === editing.connectionId);
+  const question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
+    (connection ? connection.name : "this connection") + "?\n\nAre you sure you want to proceed?";
+  if (!window.confirm(question)) return;
   setBusy(true);
   setStatus(byId("run-status"), "Running the script…");
   byId("result").classList.add("hidden");

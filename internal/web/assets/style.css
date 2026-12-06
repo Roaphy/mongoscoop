@@ -93,13 +93,17 @@ main {
   text-align: right;
 }
 .run-target .sep { color: #b3c0cb; }
+/* The live dot, only ever next to the connection name: a bright core with two
+   soft green rings, so it reads as "connected right now". */
 .live-dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   flex: none;
   border-radius: 50%;
-  background: #17a673;
-  box-shadow: 0 0 0 3px rgba(23, 166, 115, .16);
+  background: #2be36f;
+  box-shadow: 0 0 0 2px rgba(43, 227, 111, .38),
+              0 0 0 5px rgba(43, 227, 111, .14),
+              0 0 7px rgba(43, 227, 111, .55);
 }
 
 .row { display: flex; align-items: center; gap: 8px; }
