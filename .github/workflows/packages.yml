@@ -171,7 +171,10 @@ jobs:
           dpkg-deb --version | head -n 1
           curl --version | head -n 1
 
+      # bash, not the container's sh: Ubuntu's sh is dash, and `set -o pipefail`
+      # is a bash option. Without pipefail, tee would hide a failing build.
       - name: Build the package
+        shell: bash
         run: |
           set -o pipefail
           chmod +x packaging/build-deb.sh
