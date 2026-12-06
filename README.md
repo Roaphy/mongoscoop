@@ -64,6 +64,17 @@ In **1. Connection**, fill *Name*, *Host*, *Port*, *Database*, *Auth database*,
 *User*, *Password*, then **Save**. **Test** proves the login works. Leave the
 password empty when editing later — the saved one is kept.
 
+If the DBA already handed you the whole string, switch the card to
+**Connection string** and paste it instead:
+
+```
+mongodb://reporting:secret@db.internal:27017/sales?authSource=admin&tls=true
+```
+
+It is stored as one value and given to `mongosh` untouched, so replica sets,
+`mongodb+srv://` and TLS options all work. The string holds the password, so
+the page never shows it back — leave the box empty to keep the saved one.
+
 ---
 
 ## 4. Paste a script
