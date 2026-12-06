@@ -159,7 +159,39 @@ jobs:
           find dist -name '*.rpm' -print -exec ls -l {} +
           test -n "$(find dist -name '*.rpm' -print -quit)"
 
+      # The release body is written, not auto-generated: the template says what
+      # the tool is and how to install it, and this fills in the changes from the
+      # newest spec changelog entry plus the checksums of the files going up.
+      - name: Write the release notes
+        run: |
+          set -eux
+          version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
+          tag="${{ github.ref_name }}"
+
+          awk '/^\* / { seen++; next } seen == 1 { print }' \
+            packaging/mongoscoop.spec > "$RUNNER_TEMP/changes.md"
+
+          : > "$RUNNER_TEMP/checksums.md"
+          for rpmfile in dist/*.rpm; do
+            printf -- '- `%s` — `%s`\n' \
+              "$(basename "$rpmfile")" \
+              "$(sha256sum "$rpmfile" | cut -d' ' -f1)" >> "$RUNNER_TEMP/checksums.md"
+          done
+
+          sed -e "s/{{version}}/$version/g" -e "s/{{tag}}/$tag/g" \
+            packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+
+          awk -v changes="$RUNNER_TEMP/changes.md" -v sums="$RUNNER_TEMP/checksums.md" '
+            /^\{\{changes\}\}$/ { while ((getline line < changes) > 0) print line; next }
+            /^\{\{checksums\}\}$/ { while ((getline line < sums) > 0) print line; next }
+            { print }
+          ' "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
+
+          test -s "$RUNNER_TEMP/body.md"
+          ! grep -q '{{" "}}' "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md"
+
       - uses: softprops/action-gh-release@v2
         with:
+          body_path: ${{ runner.temp }}/body.md
           files: dist/*.rpm
-          generate_release_notes: true
