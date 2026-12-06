@@ -19,7 +19,7 @@ runs through the real `mongosh`, exactly as you would run it by hand.
 ```bash
 sudo dnf -y install ./mongoscoop-{{version}}-1.el9.x86_64.rpm   # RHEL, Rocky, Alma 9
 sudo dnf -y install ./mongoscoop-{{version}}-1.el8.x86_64.rpm   # RHEL, Rocky, Alma 8
-sudo systemctl enable --now mongoscoop                          # 127.0.0.1:8787
+sudo systemctl enable --now mongoscoop                      # 127.0.0.1:8787
 ```
 
 It needs `mongosh` on the same host and a **read-only** MongoDB user for the

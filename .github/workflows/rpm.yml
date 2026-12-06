@@ -168,7 +168,7 @@ jobs:
           version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
           tag="${{ github.ref_name }}"
 
-          awk '/^\* / { seen++; next } seen == 1 { print }' \
+          awk '/^\* / { seen++; next } seen == 1 && NF { print }' \
             packaging/mongoscoop.spec > "$RUNNER_TEMP/changes.md"
 
           : > "$RUNNER_TEMP/checksums.md"
@@ -188,7 +188,7 @@ jobs:
           ' "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
 
           test -s "$RUNNER_TEMP/body.md"
-          ! grep -q '{{" "}}' "$RUNNER_TEMP/body.md"
+          ! grep -q '{{' "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md"
 
       - uses: softprops/action-gh-release@v2
