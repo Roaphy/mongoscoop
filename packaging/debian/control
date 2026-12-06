@@ -1,0 +1,23 @@
+Package: mongoscoop
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Ahmed Habeeb <ahmedhabeeb556@gmail.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: adduser
+Suggests: mongodb-mongosh
+Section: database
+Priority: optional
+Homepage: https://github.com/Roaphy/mongoscoop
+Description: run a mongosh script in a browser and download the result as CSV
+ mongoscoop is the export tool of the Roaphy platform for simple database
+ operations. It gives a non-technical colleague a page in their browser where
+ they pick a saved connection, paste or pick a JavaScript snippet and press one
+ button. The snippet runs through the real mongosh on this server, exactly like
+ .
+   mongosh "mongodb://user:pass@host:port/?authSource=admin" --quiet query.js
+ .
+ and the rows it collects are handed back as a CSV download, plus a preview
+ table and a history of the last 50 runs.
+ .
+ The server listens on 127.0.0.1:8787 by default. The UI is plain HTML, comes
+ from the binary itself, and needs no Node, no Python and no database driver.

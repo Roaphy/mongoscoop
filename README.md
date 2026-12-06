@@ -19,7 +19,7 @@ over. ^_^
 
 **Quick start**
 
-1. [Install the RPM](#1-install) on the server that has `mongosh`.
+1. [Install the package](#1-install) on the server that has `mongosh`.
 2. [Create a read-only MongoDB user](#2-create-a-read-only-user) for it.
 3. Open `http://127.0.0.1:8787`, [add the connection](#4-connect-it), paste a
    script, press **Run and make the CSV**.
@@ -28,23 +28,35 @@ over. ^_^
 
 ## 1. Install
 
-Any RHEL-family host (RHEL, Rocky, Alma, Oracle 8/9, Fedora) that already has
-`mongosh`, because the tool runs `mongosh` itself instead of talking to MongoDB.
+A RHEL-family or Debian-family host (RHEL, Rocky, Alma, Oracle, Fedora; Ubuntu,
+Debian) that already has `mongosh`, because the tool runs `mongosh` itself
+instead of talking to MongoDB.
+
+**RHEL, Rocky, Alma, Oracle** — one package per major, `.el8` and `.el9`:
 
 ```bash
 mongosh --version                                        # 1. is mongosh there?
-sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm  # 2. install (.el8 on RHEL 8)
+sudo dnf -y install ./mongoscoop-1.1.0-1.el9.x86_64.rpm  # 2. install (.el8 for RHEL 8)
 sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
 systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 ```
 
-There is one package per RHEL major, `.el8` and `.el9`; the binary inside is
-static, so either runs on any x86_64 host of that family. Get it from
-**Actions → rpm → mongoscoop-rpm-el8 / -el9** in this repo (the **Releases** page
-gets both files once a `v*` tag is pushed), or build it with
-`packaging/build-rpm.sh`.
+**Ubuntu, Debian** — one `.deb`, amd64, built and tested on Ubuntu 22.04:
 
-No `mongosh` yet? Add MongoDB's repository, then repeat steps 2–4:
+```bash
+mongosh --version                                        # 1. is mongosh there?
+sudo apt-get install -y ./mongoscoop_1.1.0_amd64.deb     # 2. install
+sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
+systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
+```
+
+Use `apt-get` rather than `dpkg -i`, so its dependency (`adduser`) is pulled in
+too. The binary inside every package is static, so it runs on any x86_64 host of
+that family. Get the file from the **Releases** page, from the **packages**
+workflow's artifacts (`pkg-rpm-el8`, `pkg-rpm-el9`, `pkg-deb-22.04`), or build it
+with `packaging/build-rpm.sh` and `packaging/build-deb.sh`.
+
+No `mongosh` yet? RHEL family:
 
 ```bash
 sudo tee /etc/yum.repos.d/mongodb-org-7.0.repo >/dev/null <<'EOF'
@@ -58,10 +70,25 @@ EOF
 sudo dnf -y install mongodb-mongosh
 ```
 
+Ubuntu 22.04 (`jammy`):
+
+```bash
+sudo apt-get install -y gnupg curl
+curl -fsSL https://www.mongodb.org/static/pgp/server-7.0.asc |
+  sudo gpg -o /usr/share/keyrings/mongodb-server-7.0.gpg --dearmor
+echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-7.0.gpg ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse" |
+  sudo tee /etc/apt/sources.list.d/mongodb-org-7.0.list
+sudo apt-get update
+sudo apt-get install -y mongodb-mongosh
+```
+
+On Debian 12 use `debian bookworm/mongodb-org/7.0 main` in that `echo` line
+instead of the Ubuntu one.
+
 | Path | What |
 | --- | --- |
 | `/usr/bin/mongoscoop` | the program (static, no dependencies) |
-| `/usr/lib/systemd/system/mongoscoop.service` | the service |
+| `/usr/lib/systemd/system/mongoscoop.service` | the service (`/lib/systemd/system` in the deb) |
 | `/var/lib/mongoscoop` | connections, scripts, runs, CSVs (owned by `mongoscoop`) |
 
 ---

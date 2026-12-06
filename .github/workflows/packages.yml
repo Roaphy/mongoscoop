@@ -1,10 +1,10 @@
-name: rpm
+name: packages
 
-# Builds the RPM on every push, installs it in a clean Rocky Linux container
-# and starts the UI, so a broken spec or a missing file cannot go unnoticed.
-# Every supported RHEL major is built in its own container, which is what gives
-# each package the right dist tag (.el8, .el9). A v* tag also attaches the RPMs
-# to a GitHub release.
+# Builds both packages on every push and installs each one in its own clean
+# container, so a broken spec, control file or maintainer script cannot go
+# unnoticed. Every supported RHEL major is built separately, which is what gives
+# each RPM the right dist tag (.el8, .el9); the Debian package is built on the
+# oldest Ubuntu it targets. A v* tag also attaches everything to a GitHub release.
 on:
   push:
   pull_request:
@@ -135,13 +135,119 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mongoscoop-rpm-el${{ matrix.release }}
+          name: pkg-rpm-el${{ matrix.release }}
           path: out/*.rpm
           if-no-files-found: error
 
+  deb:
+    name: deb on ubuntu-${{ matrix.release }}
+    needs: binary
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04']
+    container: ubuntu:${{ matrix.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mongoscoop-binary
+          path: dist
+
+      - name: Show the container
+        run: |
+          set -eux
+          cat /etc/os-release
+          dpkg --print-architecture
+
+      - name: Install the packaging tools
+        run: |
+          set -eux
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            adduser ca-certificates curl dpkg-dev gzip
+          dpkg-deb --version | head -n 1
+          curl --version | head -n 1
+
+      - name: Build the package
+        run: |
+          set -o pipefail
+          chmod +x packaging/build-deb.sh
+          MONGOSCOOP_BIN=dist/mongoscoop packaging/build-deb.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Show the package
+        run: |
+          set -eux
+          ls -l dist/*.deb
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+
+      # The same gate as the RPMs: install, start it and ask it something. On
+      # top of that, the maintainer scripts are exercised: a reinstall must keep
+      # /var/lib/mongoscoop, a remove must keep it, a purge must delete it.
+      - name: Install, upgrade, remove and purge it
+        run: |
+          set -eux
+          DEBIAN_FRONTEND=noninteractive dpkg -i dist/*.deb
+          dpkg -s mongoscoop | sed -n '1,6p'
+          mongoscoop --version
+          id mongoscoop
+          stat -c '%a %U' /var/lib/mongoscoop
+          test -f /lib/systemd/system/mongoscoop.service
+          test -f /usr/share/applications/mongoscoop.desktop
+          test -f /usr/share/doc/mongoscoop/copyright
+          test -f /usr/share/doc/mongoscoop/changelog.Debian.gz
+
+          MONGOSCOOP_HOME=/tmp/mongoscoop-home /usr/bin/mongoscoop gui --port 8099 --open=false \
+            > /tmp/mongoscoop.log 2>&1 &
+          pid=$!
+          ok=''
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
+            sleep 1
+          done
+          cat /tmp/mongoscoop.log
+          test -n "$ok"
+          cat /tmp/state.json
+          curl -fsS http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
+          kill "$pid" || true
+
+          echo keepme > /var/lib/mongoscoop/marker
+          DEBIAN_FRONTEND=noninteractive dpkg -i dist/*.deb
+          test -f /var/lib/mongoscoop/marker
+
+          dpkg -r mongoscoop
+          test -f /var/lib/mongoscoop/marker
+          test ! -f /lib/systemd/system/mongoscoop.service
+
+          dpkg -P mongoscoop
+          test ! -e /var/lib/mongoscoop
+          ! getent passwd mongoscoop
+
+      - name: Say why it failed
+        if: failure()
+        run: |
+          why="$RUNNER_TEMP/build.log"
+          tail -c 1500 "$why" 2>/dev/null || true
+
+      - name: Collect the package
+        run: |
+          set -eux
+          mkdir -p out
+          cp dist/*.deb out/
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-deb-${{ matrix.release }}
+          path: out/*.deb
+          if-no-files-found: error
+
   release:
-    name: attach the rpms to the release
-    needs: rpm
+    name: attach the packages to the release
+    needs: [rpm, deb]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -149,15 +255,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: mongoscoop-rpm-el*
+          pattern: pkg-*
           merge-multiple: true
           path: dist
 
       - name: Show what will be uploaded
         run: |
           set -eux
-          find dist -name '*.rpm' -print -exec ls -l {} +
+          find dist -type f -print -exec ls -l {} +
           test -n "$(find dist -name '*.rpm' -print -quit)"
+          test -n "$(find dist -name '*.deb' -print -quit)"
 
       # The release body is written, not auto-generated: the template says what
       # the tool is and how to install it, the newest spec changelog entry lists
@@ -190,4 +297,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           body_path: ${{ runner.temp }}/body.md
-          files: dist/*.rpm
+          files: |
+            dist/*.rpm
+            dist/*.deb

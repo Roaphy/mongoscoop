@@ -1,0 +1,10 @@
+#!/bin/sh
+#
+# mongoscoop: stop the service before its files are removed.
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl --no-reload disable --now mongoscoop.service >/dev/null 2>&1 || true
+fi
+
+exit 0

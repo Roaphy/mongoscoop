@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# mongoscoop: reload systemd after the unit file is gone. A plain remove keeps
+# /var/lib/mongoscoop, because it holds the saved connections and scripts; a
+# purge is the only thing that deletes them.
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null 2>&1 || true
+fi
+
+case "$1" in
+    purge)
+        rm -rf /var/lib/mongoscoop
+        if getent passwd mongoscoop >/dev/null; then
+            deluser --system mongoscoop >/dev/null 2>&1 || true
+        fi
+        if getent group mongoscoop >/dev/null; then
+            delgroup --system mongoscoop >/dev/null 2>&1 || true
+        fi
+        ;;
+    remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+    *)
+        ;;
+esac
+
+exit 0

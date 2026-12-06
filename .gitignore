@@ -14,3 +14,7 @@ test/out.csv
 .DS_Store
 .idea/
 .vscode/
+
+# package output
+*.deb
+/debroot/

@@ -1,0 +1,24 @@
+#!/bin/sh
+#
+# mongoscoop: create the account the service runs as, its data directory, and
+# pick up the new unit file. Nothing is enabled or started here: on a server
+# that has no read-only MongoDB user yet, starting it would only fail.
+set -e
+
+if ! getent group mongoscoop >/dev/null; then
+    addgroup --system mongoscoop >/dev/null
+fi
+
+if ! getent passwd mongoscoop >/dev/null; then
+    adduser --system --ingroup mongoscoop --home /var/lib/mongoscoop \
+        --no-create-home --gecos "mongoscoop web UI" --shell /usr/sbin/nologin \
+        mongoscoop >/dev/null
+fi
+
+install -d -m 0750 -o mongoscoop -g mongoscoop /var/lib/mongoscoop
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null 2>&1 || true
+fi
+
+exit 0

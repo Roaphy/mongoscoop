@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -90,6 +90,18 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
+- Ubuntu and Debian package: one mongoscoop_<version>_amd64.deb, assembled with
+  dpkg-deb on ubuntu:22.04 and installed, run and asked for its state in CI the
+  same way the RPMs are.
+- The deb uses the layout of the RPM (binary, systemd unit, desktop entry, icon)
+  and its maintainer scripts create the mongoscoop account and its data
+  directory, keep /var/lib/mongoscoop on remove and delete it on purge.
+- CI artifacts are named per format and per release: pkg-rpm-el8, pkg-rpm-el9 and
+  pkg-deb-22.04, and a v* tag attaches both formats to the release.
+- README: install steps for RHEL 8/9 and Ubuntu 22.04/24.04 or Debian 12,
+  including where mongosh comes from on each.
+
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.0.0-1
 - One package per RHEL major: el8 and el9 are built in their own containers,
   each installed, started and queried before the release is published.

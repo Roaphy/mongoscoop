@@ -1,0 +1,9 @@
+mongoscoop (@VERSION@-1) jammy; urgency=medium
+
+  * Ubuntu and Debian package (amd64), built with dpkg-deb, alongside the RPMs.
+  * Same install layout as the RPM: /usr/bin/mongoscoop, the systemd unit, the
+    desktop entry and icon, and /var/lib/mongoscoop owned by a system user.
+  * postinst creates the mongoscoop account and its data directory; remove keeps
+    the saved connections, purge deletes them.
+
+ -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sun, 06 Dec 2026 20:10:00 +0000

@@ -17,6 +17,9 @@ sudo dnf -y install ./mongoscoop-{{version}}-1.el9.x86_64.rpm
 # RHEL, Rocky or Alma 8
 sudo dnf -y install ./mongoscoop-{{version}}-1.el8.x86_64.rpm
 
+# Ubuntu 22.04/24.04 or Debian 12
+sudo apt-get install -y ./mongoscoop_{{version}}_amd64.deb
+
 sudo systemctl enable --now mongoscoop
 ```
 
