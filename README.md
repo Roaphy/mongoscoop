@@ -33,14 +33,16 @@ Any RHEL-family host (RHEL, Rocky, Alma, Oracle 8/9, Fedora) that already has
 
 ```bash
 mongosh --version                                        # 1. is mongosh there?
-sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm  # 2. install
+sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm  # 2. install (.el8 on RHEL 8)
 sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
 systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 ```
 
-Get the RPM from **Actions → rpm → mongoscoop-rpm** in this repo (the
-**Releases** page gets the same file attached once a `v*` tag is pushed), or
-build it with `packaging/build-rpm.sh`.
+There is one package per RHEL major, `.el8` and `.el9`; the binary inside is
+static, so either runs on any x86_64 host of that family. Get it from
+**Actions → rpm → mongoscoop-rpm-el8 / -el9** in this repo (the **Releases** page
+gets both files once a `v*` tag is pushed), or build it with
+`packaging/build-rpm.sh`.
 
 No `mongosh` yet? Add MongoDB's repository, then repeat steps 2–4:
 
