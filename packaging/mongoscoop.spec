@@ -4,6 +4,7 @@ Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
 License:        MIT
+Vendor:         Roaphy
 URL:            https://github.com/Roaphy/mongoscoop
 Source0:        %{name}-%{version}.tar.gz
 # The static binary, built by packaging/build-rpm.sh (or by CI) and handed to

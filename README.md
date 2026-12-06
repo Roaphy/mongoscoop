@@ -324,4 +324,4 @@ loopback, a config file only the service account can read.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+MIT © 2026 Roaphy — see [LICENSE](LICENSE).

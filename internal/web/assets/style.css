@@ -34,6 +34,8 @@ body {
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+.brand-by { color: #a9bdb4; font-size: 12.5px; margin-left: 2px; }
+.brand-by strong { color: #eaf7f1; font-weight: 600; }
 .topbar-meta { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .topbar .muted { color: #a9bdb4; }
 
@@ -229,9 +231,15 @@ pre {
 }
 
 footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
   text-align: center;
   color: var(--muted);
   font-size: 12.5px;
   padding: 0 20px 28px;
 }
+footer .dot { color: #b3c0cb; }
 footer code { font-size: 12px; }
