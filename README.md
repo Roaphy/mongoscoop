@@ -17,21 +17,44 @@ process — no Node, no driver, no database libraries.
 *The name?* `mongoscoop` came from **Scoopedo** — scoop the data out, hand it
 over. ^_^
 
+**Quick start**
+
+1. [Install the RPM](#1-install) on the server that has `mongosh`.
+2. [Create a read-only MongoDB user](#2-create-a-read-only-user) for it.
+3. Open `http://127.0.0.1:8787`, [add the connection](#4-connect-it), paste a
+   script, press **Run and make the CSV**.
+
 ---
 
 ## 1. Install
 
-Linux (RHEL, Rocky, Alma, Oracle 8/9, Fedora) with `mongosh` on the same host.
+Any RHEL-family host (RHEL, Rocky, Alma, Oracle 8/9, Fedora) that already has
+`mongosh`, because the tool runs `mongosh` itself instead of talking to MongoDB.
 
 ```bash
-mongosh --version                                        # must work first
-sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm
-sudo systemctl enable --now mongoscoop                   # listens on 127.0.0.1:8787
+mongosh --version                                        # 1. is mongosh there?
+sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm  # 2. install
+sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
+systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 ```
 
-Get the RPM from **Actions → rpm → mongoscoop-rpm** in this repo,
-`gh run download --repo Roaphy/mongoscoop --name mongoscoop-rpm`, or build it with
-`packaging/build-rpm.sh`.
+Get the RPM from **Actions → rpm → mongoscoop-rpm** in this repo (the
+**Releases** page gets the same file attached once a `v*` tag is pushed), or
+build it with `packaging/build-rpm.sh`.
+
+No `mongosh` yet? Add MongoDB's repository, then repeat steps 2–4:
+
+```bash
+sudo tee /etc/yum.repos.d/mongodb-org-7.0.repo >/dev/null <<'EOF'
+[mongodb-org-7.0]
+name=MongoDB Repository
+baseurl=https://repo.mongodb.org/yum/redhat/$releasever/mongodb-org/7.0/x86_64/
+gpgcheck=1
+enabled=1
+gpgkey=https://www.mongodb.org/static/pgp/server-7.0.asc
+EOF
+sudo dnf -y install mongodb-mongosh
+```
 
 | Path | What |
 | --- | --- |
@@ -41,7 +64,52 @@ Get the RPM from **Actions → rpm → mongoscoop-rpm** in this repo,
 
 ---
 
-## 2. Open it
+## 2. Create a read-only user
+
+The tool reads and exports; the login it uses should not be able to change
+anything, because a script is just code — `db.orders.deleteMany({})` in the box
+would run with whatever rights that login has.
+
+On the MongoDB server, as an admin login, read one database:
+
+```javascript
+// mongosh "mongodb://admin:PASSWORD@127.0.0.1:27017/admin?authSource=admin"
+db.getSiblingDB("admin").createUser({
+  user: "reporting",
+  pwd: "a-long-password-here",
+  roles: [
+    { role: "read", db: "sales" },          // the only data it can export
+    { role: "clusterMonitor", db: "admin" } // lets the Databases button list names
+  ]
+})
+```
+
+Or read-only across the whole server:
+
+```javascript
+db.getSiblingDB("admin").createUser({
+  user: "reporting",
+  pwd: "a-long-password-here",
+  roles: [
+    { role: "readAnyDatabase", db: "admin" },
+    { role: "clusterMonitor", db: "admin" }
+  ]
+})
+```
+
+Then check both sides — a read works, a write is refused:
+
+```javascript
+db.getSiblingDB("sales").orders.countDocuments({})                        // works
+db.getSiblingDB("sales").orders.updateOne({}, { $set: { oops: true } })    // not authorized
+```
+
+Never give it `readWrite`, `readWriteAnyDatabase`, `dbAdmin` or `root`. The user
+is created in `admin`, so the connection needs `authSource=admin`.
+
+---
+
+## 3. Open it
 
 On a workstation, run it as yourself and it opens the browser:
 
@@ -58,26 +126,33 @@ ssh -N -L 8787:127.0.0.1:8787 root@dbserver
 
 ---
 
-## 3. Save a connection
+## 4. Connect it
 
-In **1. Connection**, fill *Name*, *Host*, *Port*, *Database*, *Auth database*,
-*User*, *Password*, then **Save**. **Test** proves the login works. Leave the
-password empty when editing later — the saved one is kept.
+In **1. Connection** there are two ways to fill it in; either ends with **Save**,
+and **Test** proves the login works. Use the read-only user from
+[step 2](#2-create-a-read-only-user).
 
-If the DBA already handed you the whole string, switch the card to
-**Connection string** and paste it instead:
+**Fields** — *Name* `Sales reporting`, *Host* `127.0.0.1`, *Port* `27017`,
+*Database* `sales`, *Auth database* `admin`, *User* `reporting`, *Password*.
+Come back later and leave the password box empty: the saved one is kept.
+
+**Connection string** — if someone handed you the whole thing, pick
+**Connection string** and paste it:
 
 ```
-mongodb://reporting:secret@db.internal:27017/sales?authSource=admin&tls=true
+mongodb://reporting:a-long-password-here@db.internal:27017/sales?authSource=admin
 ```
 
 It is stored as one value and given to `mongosh` untouched, so replica sets,
-`mongodb+srv://` and TLS options all work. The string holds the password, so
-the page never shows it back — leave the box empty to keep the saved one.
+`mongodb+srv://` and TLS options all work. The string holds the password, so the
+page never shows it back — leave the box empty to keep the saved one.
+
+Either way the dropdown then shows the connection, and the Run card shows it
+with a green ping.
 
 ---
 
-## 4. Paste a script
+## 5. Paste a script
 
 In **2. Script**, give it a name, paste the JavaScript, **Save script**. It is
 normal `mongosh` code plus one function, `emit()`:
@@ -99,7 +174,7 @@ emit(rows);
 
 ---
 
-## 5. Run and download
+## 6. Run and download
 
 Press **Run and make the CSV**. The table shows the first 200 rows; **Download
 CSV** has all of them. Anything the script `print()`s lands under **Script
@@ -173,8 +248,10 @@ The browser then asks for a user name (anything) and that password.
 
 - Loopback by default, and a POST from another origin is refused.
 - One query runs at a time, killed after `timeout_seconds`.
-- A script runs with the rights of its login. Give it a **read-only** MongoDB
-  user: this is a reporting tool, and a saved script is code.
+- A script runs with the rights of its login, so use the read-only user from
+  [step 2](#2-create-a-read-only-user). The "Are you sure you want to proceed?"
+  prompt names the script first, but that is a reminder, not a permission check —
+  the MongoDB login is what actually stops a write.
 - The password reaches `mongosh` in its command line, so it is visible to `ps` on
   this host during a run — which is why the login should be read-only.
 
@@ -210,6 +287,10 @@ PATH="/tmp:$PATH" test/demo.sh                          # writes test/out.csv
 
 **Authentication failed** — `authSource` must be the database the user was created
 in (`admin` is the default here).
+
+**`not authorized on sales to execute command`** — the login is read-only, which
+is the point: the script tried an `update`, `delete` or `drop`. Rewrite it to
+read only, or ask the DBA for the write role you actually need.
 
 **Still running when the time limit ran out** — add `.limit()` or a date filter,
 or raise `timeout_seconds` and restart the service.
