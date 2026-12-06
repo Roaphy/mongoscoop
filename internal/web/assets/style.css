@@ -89,21 +89,45 @@ main {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 16px;
   text-align: right;
 }
-.run-target .sep { color: #b3c0cb; }
-/* The live dot, only ever next to the connection name: a bright core with two
-   soft green rings, so it reads as "connected right now". */
+.run-target .target {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The live ping, only ever beside the connection name: a solid green circle
+   inside a ring, breathing slowly so it reads as "connected right now". */
 .live-dot {
-  width: 9px;
-  height: 9px;
-  flex: none;
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  min-width: 10px;
+  flex: 0 0 10px;
   border-radius: 50%;
-  background: #2be36f;
-  box-shadow: 0 0 0 2px rgba(43, 227, 111, .38),
-              0 0 0 5px rgba(43, 227, 111, .14),
-              0 0 7px rgba(43, 227, 111, .55);
+  background: #1fbf63;
+  box-shadow: 0 0 0 3px rgba(31, 191, 99, .22);
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 1.5px solid rgba(31, 191, 99, .55);
+  border-radius: 50%;
+  animation: live-ping 2.4s ease-out infinite;
+}
+
+@keyframes live-ping {
+  0% { transform: scale(.72); opacity: .9; }
+  70% { transform: scale(1.06); opacity: .35; }
+  100% { transform: scale(1.06); opacity: .35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after { animation: none; opacity: .6; }
 }
 
 .row { display: flex; align-items: center; gap: 8px; }

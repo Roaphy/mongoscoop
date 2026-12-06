@@ -144,22 +144,26 @@ function updateTarget() {
   node.replaceChildren();
 
   const script = document.createElement("span");
+  script.className = "script-name";
   script.textContent = name || "unsaved script";
   node.append(script);
   if (!connection) return;
 
-  const separator = document.createElement("span");
-  separator.className = "sep";
-  separator.textContent = "·";
-  node.append(separator);
+  // The ping belongs to the connection, so it goes inside that group only:
+  // [script name]      (o) Demo (sales)
+  const target = document.createElement("span");
+  target.className = "target";
 
   const dot = document.createElement("span");
   dot.className = "live-dot";
+  dot.setAttribute("aria-hidden", "true");
   dot.title = "live connection";
-  node.append(dot);
+  target.append(dot);
 
-  const target = document.createElement("span");
-  target.textContent = connection.name;
+  const label = document.createElement("span");
+  label.textContent = connection.name;
+  target.append(label);
+
   node.append(target);
 }
 
