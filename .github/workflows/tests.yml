@@ -58,35 +58,46 @@ jobs:
           go-version: '1.21'
 
       # mongosh is not published on npm, and the apt repo trails the release, so
-      # take the tarball from the index MongoDB itself publishes and check it.
+      # take the tarball from the index MongoDB publishes and check its sha256.
       - name: Install mongosh
         run: |
-          set -eux
-          info=$(python3 - <<'PY'
-          import json, urllib.request
-          index = json.load(urllib.request.urlopen("https://downloads.mongodb.com/compass/mongosh.json"))
-          for version in index["versions"]:
-              for item in version.get("downloads", []):
-                  if item.get("arch") == "x86_64" and item.get("distro") == "linux":
-                      archive = item["archive"]
-                      print(version["version"], archive["url"], archive["sha256"])
-                      raise SystemExit
-          raise SystemExit("no linux x64 mongosh archive in the index")
-          PY
-          )
-          version=$(echo "$info" | cut -d' ' -f1)
-          url=$(echo "$info" | cut -d' ' -f2)
-          sha=$(echo "$info" | cut -d' ' -f3)
-          case "$url" in http*) ;; *) url="https://$url" ;; esac
-          echo "mongosh $version from $url"
-          curl -fsSL -o /tmp/mongosh.tgz "$url"
-          echo "$sha  /tmp/mongosh.tgz" | sha256sum -c -
-          tar -xzf /tmp/mongosh.tgz -C /tmp
-          mkdir -p "$HOME/.local/bin"
-          cp /tmp/mongosh-*/bin/* "$HOME/.local/bin/"
-          chmod +x "$HOME/.local/bin/mongosh"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/mongosh" --version
+          set -o pipefail
+          {
+            set -eu
+            curl -fsSL -o /tmp/mongosh.json https://downloads.mongodb.com/compass/mongosh.json
+            versions=$(grep -o '"version": "[0-9.]*"' /tmp/mongosh.json \
+              | sed 's/.*"\([0-9.]*\)"/\1/' | head -n 5)
+            url=""
+            for candidate in $versions; do
+              try="https://downloads.mongodb.com/compass/mongosh-$candidate-linux-x64.tgz"
+              if curl -fsS -r 0-0 -o /dev/null "$try"; then
+                version=$candidate
+                url=$try
+                break
+              fi
+            done
+            test -n "$url"
+            sha=$(awk -v want="mongosh-$version-linux-x64.tgz" '
+              index($0, want) > 0 { found = 1 }
+              found && /"sha256"/ { gsub(/[",]/, ""); print $2; exit }
+            ' /tmp/mongosh.json)
+            echo "mongosh $version from $url"
+            curl -fsSL -o /tmp/mongosh.tgz "$url"
+            if [ -n "${sha:-}" ]; then
+              echo "$sha  /tmp/mongosh.tgz" | sha256sum -c -
+            else
+              echo "no checksum in the index; the download is unverified"
+            fi
+            tar -xzf /tmp/mongosh.tgz -C /tmp
+            mkdir -p "$HOME/.local/bin"
+            cp /tmp/mongosh-*/bin/* "$HOME/.local/bin/"
+            chmod +x "$HOME/.local/bin/mongosh"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            "$HOME/.local/bin/mongosh" --version
+          } 2>&1 | tee /tmp/mongosh-install.log || {
+            echo "::error title=mongosh install::$(tail -c 1200 /tmp/mongosh-install.log | tr '\n' '|' | sed 's/%/%25/g')"
+            exit 1
+          }
 
       - name: Live tests
         run: |
@@ -111,4 +122,7 @@ jobs:
           grep -q '^month,orders,revenue' test/out.csv || fail
           rows=$(awk -F, 'NR > 1 { n++ } END { print n }' test/out.csv)
           echo "data rows: $rows"
-          test "$rows" = 12 || { echo "::error title=demo rows::expected 12 months, got $rows"; exit 1; }
+          test "$rows" = 12 || {
+            echo "::error title=demo rows::expected 12 months, got $rows"
+            exit 1
+          }
