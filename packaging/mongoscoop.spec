@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -90,6 +90,14 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.3.0-1
+- A connection can be one pasted mongodb:// or mongodb+srv:// string instead of
+  the host, port and login fields. The string is handed to mongosh untouched and
+  never sent back to the page, because it holds the password.
+- The Run card names the script it is about to run and marks the live connection
+  with a green ping, and asks "Are you sure you want to proceed?" before it runs.
+- The README says where the name came from (Scoopedo).
+
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.2.0-1
 - Renamed to mongoscoop and moved under the Roaphy platform, which is what the
   config directory, the environment variables, the service and the package name
