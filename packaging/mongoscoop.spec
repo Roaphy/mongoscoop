@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        0.3.0
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -90,7 +90,9 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
-* Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.3.0-1
+* Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.0.0-1
+- First stable release: the browser UI, saved connections and scripts, the run
+  history, the CSV download, a hardened systemd unit and a desktop entry.
 - A connection can be one pasted mongodb:// or mongodb+srv:// string instead of
   the host, port and login fields. The string is handed to mongosh untouched and
   never sent back to the page, because it holds the password.

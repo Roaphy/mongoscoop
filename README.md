@@ -25,7 +25,7 @@ Linux (RHEL, Rocky, Alma, Oracle 8/9, Fedora) with `mongosh` on the same host.
 
 ```bash
 mongosh --version                                        # must work first
-sudo dnf -y install ./mongoscoop-0.3.0-1.el9.x86_64.rpm
+sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm
 sudo systemctl enable --now mongoscoop                   # listens on 127.0.0.1:8787
 ```
 
