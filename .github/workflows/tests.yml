@@ -57,11 +57,36 @@ jobs:
         with:
           go-version: '1.21'
 
+      # mongosh is not published on npm, and the apt repo trails the release, so
+      # take the tarball from the index MongoDB itself publishes and check it.
       - name: Install mongosh
         run: |
           set -eux
-          npm install -g mongodb-mongosh
-          mongosh --version
+          info=$(python3 - <<'PY'
+          import json, urllib.request
+          index = json.load(urllib.request.urlopen("https://downloads.mongodb.com/compass/mongosh.json"))
+          for version in index["versions"]:
+              for item in version.get("downloads", []):
+                  if item.get("arch") == "x86_64" and item.get("distro") == "linux":
+                      archive = item["archive"]
+                      print(version["version"], archive["url"], archive["sha256"])
+                      raise SystemExit
+          raise SystemExit("no linux x64 mongosh archive in the index")
+          PY
+          )
+          version=$(echo "$info" | cut -d' ' -f1)
+          url=$(echo "$info" | cut -d' ' -f2)
+          sha=$(echo "$info" | cut -d' ' -f3)
+          case "$url" in http*) ;; *) url="https://$url" ;; esac
+          echo "mongosh $version from $url"
+          curl -fsSL -o /tmp/mongosh.tgz "$url"
+          echo "$sha  /tmp/mongosh.tgz" | sha256sum -c -
+          tar -xzf /tmp/mongosh.tgz -C /tmp
+          mkdir -p "$HOME/.local/bin"
+          cp /tmp/mongosh-*/bin/* "$HOME/.local/bin/"
+          chmod +x "$HOME/.local/bin/mongosh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/mongosh" --version
 
       - name: Live tests
         run: go test ./internal/mongosh -run 'TestLive' -v
