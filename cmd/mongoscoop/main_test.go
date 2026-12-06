@@ -45,20 +45,17 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestPublicBindNeedsAPassword(t *testing.T) {
+func TestDefaultLoginInUse(t *testing.T) {
+	if !defaultLoginInUse("", config.Default()) {
+		t.Error("a fresh config should use the default admin/admin login")
+	}
 	cfg := config.Default()
-	if err := requireLogin("0.0.0.0", "", cfg); err == nil || !strings.Contains(err.Error(), "refusing") {
-		t.Fatalf("a public bind without a password has to be refused, got %v", err)
-	}
-	if err := requireLogin("0.0.0.0", "token", cfg); err != nil {
-		t.Fatalf("a one-off token should allow the bind: %v", err)
-	}
 	cfg.PasswordHash = "pbkdf2-sha256$210000$AAAA$AAAA"
-	if err := requireLogin("0.0.0.0", "", cfg); err != nil {
-		t.Fatalf("a stored password hash should allow the bind: %v", err)
+	if defaultLoginInUse("", cfg) {
+		t.Error("a stored hash should not count as the default login")
 	}
-	if err := requireLogin("127.0.0.1", "", config.Default()); err != nil {
-		t.Fatalf("loopback should not need a password: %v", err)
+	if defaultLoginInUse("token", config.Default()) {
+		t.Error("a token should not count as the default login")
 	}
 }
 

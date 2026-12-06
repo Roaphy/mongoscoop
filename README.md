@@ -21,8 +21,9 @@ over. ^_^
 
 1. [Install the package](#1-install) on the server that has `mongosh`.
 2. [Create a read-only MongoDB user](#2-create-a-read-only-user) for it.
-3. Open `http://127.0.0.1:8787`, [add the connection](#4-connect-it), paste a
-   script, press **Run and make the CSV**.
+3. Open `http://127.0.0.1:8787`, sign in as `admin` / `admin`, set a new
+   password when asked, [add the connection](#4-connect-it), paste a script,
+   press **Run and make the CSV**.
 
 ---
 
@@ -230,7 +231,7 @@ What the CSV looks like:
 Same engine, no browser:
 
 ```bash
-mongoscoop passwd --config /var/lib/mongoscoop/config.json   # set the login password
+mongoscoop passwd --config /var/lib/mongoscoop/config.json   # reset the login password
 mongoscoop run --connection Reporting --script extract.js --out data.csv
 mongoscoop run --connection Reporting --code 'emit(db.orders.find({}).limit(10).toArray());'
 ```
@@ -248,7 +249,8 @@ stdout and the row count to stderr.
 | `mongosh_bin` | `mongosh` | `config.json` |
 | `timeout_seconds` | `300` | `config.json` |
 | bind and port | `127.0.0.1:8787` | `--bind`, `--port` |
-| login password | none | `mongoscoop passwd`, hashed in `config.json` |
+| login user | `admin` | fixed; the browser asks for it |
+| login password | `admin` on the first sign-in | changed in the page, then hashed in `config.json` |
 | one-off password | none | `--token` or `MONGOSCOOP_TOKEN` (plaintext) |
 
 `config.json` holds the saved connections **with their passwords**, plus the
@@ -260,19 +262,15 @@ are kept in `/var/lib/mongoscoop/runs/`, older CSVs are deleted.
 
 ## Access from another machine
 
-The tool refuses a non-loopback address until a login password exists. Set it
-once; it is stored as a salted PBKDF2-SHA256 hash in the config file, so the
-systemd unit never holds a secret:
+The first sign-in is **admin / admin**. On that first sign-in the page closes
+everything else and asks for a new password; the new one is stored as a salted
+PBKDF2-SHA256 hash in `config.json`, so the systemd unit never holds a secret.
+Until the change is made the page allows only itself, its assets, `/api/state`
+and the password form. On a network you do not fully control, set the password
+with `mongoscoop passwd` before exposing it: until the first sign-in changes
+admin/admin, that login is public knowledge.
 
-```bash
-sudo -u mongoscoop /usr/bin/mongoscoop passwd \
-  --config /var/lib/mongoscoop/config.json
-```
-
-The password must be at least 8 characters. `passwd` prompts twice when run
-from a terminal, or reads one line with `--stdin`.
-
-Then put the bind in a drop-in and restart:
+To open it to the LAN, move the bind into a drop-in and restart:
 
 ```bash
 sudo systemctl edit mongoscoop
@@ -288,10 +286,20 @@ ExecStart=/usr/bin/mongoscoop gui --bind 0.0.0.0 --port 8787 --open=false
 sudo systemctl restart mongoscoop
 ```
 
-The browser then asks for a user name (anything) and that password. The hash
-lives in `/var/lib/mongoscoop/config.json` (mode 0600, owned by `mongoscoop`),
-so run `passwd` as that user or the service will not be able to read the file.
-Changing the password is the same command, then a restart.
+The browser asks for the user name `admin` and the password. A fresh install
+starts on `admin` / `admin`; set a new one when the page asks. The hash lives in
+`/var/lib/mongoscoop/config.json` (mode 0600, owned by `mongoscoop`).
+
+Forgot the password? Reset it offline as the service user, then restart:
+
+```bash
+sudo -u mongoscoop /usr/bin/mongoscoop passwd \
+  --config /var/lib/mongoscoop/config.json
+sudo systemctl restart mongoscoop
+```
+
+The new password must be at least 8 characters. `passwd` prompts twice when run
+from a terminal, or reads one line with `--stdin`.
 
 `--token` / `MONGOSCOOP_TOKEN` still work for a one-off run (`mongoscoop gui
 --token ...`), but they are plaintext in the process list and in the unit file,
@@ -302,9 +310,10 @@ so the stored hash is the better default.
 ## Security
 
 - Loopback by default, and a POST from another origin is refused.
+- The first sign-in is `admin` / `admin`; until the password is changed, the
+  page allows only itself, its assets, `/api/state` and the password change.
 - The login password is stored as a salted PBKDF2-SHA256 hash in `config.json`
-  (mode 0600), so the service unit never needs a plaintext token.
-  `--token`/`MONGOSCOOP_TOKEN` still work for a one-off run.
+  (mode 0600). `--token`/`MONGOSCOOP_TOKEN` still work for a one-off run.
 - One query runs at a time, killed after `timeout_seconds`.
 - A script runs with the rights of its login, so use the read-only user from
   [step 2](#2-create-a-read-only-user). The "Are you sure you want to proceed?"

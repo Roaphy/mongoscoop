@@ -107,13 +107,24 @@ jobs:
           pid=$!
           ok=''
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
+            if curl -fsS -u admin:admin http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
             sleep 1
           done
           cat /tmp/mongoscoop.log
           test -n "$ok"
           cat /tmp/state.json
-          curl -fsS http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
+          grep -q '"must_change_password":true' /tmp/state.json
+          curl -fsS -u admin:admin http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
+
+          # The first sign-in must be able to replace the default password, and
+          # only then does the rest of the API open up.
+          curl -fsS -u admin:admin -X POST -H 'Content-Type: application/json' \
+            -d '{"new_password":"ci-password-123","confirm_password":"ci-password-123"}' \
+            http://127.0.0.1:8099/api/password > /tmp/password.json
+          cat /tmp/password.json
+          curl -fsS -u admin:ci-password-123 http://127.0.0.1:8099/api/state > /tmp/state2.json
+          cat /tmp/state2.json
+          grep -q '"must_change_password":false' /tmp/state2.json
           kill "$pid" || true
 
       - name: Say why it failed
@@ -208,13 +219,24 @@ jobs:
           pid=$!
           ok=''
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
+            if curl -fsS -u admin:admin http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
             sleep 1
           done
           cat /tmp/mongoscoop.log
           test -n "$ok"
           cat /tmp/state.json
-          curl -fsS http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
+          grep -q '"must_change_password":true' /tmp/state.json
+          curl -fsS -u admin:admin http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
+
+          # The first sign-in must be able to replace the default password, and
+          # only then does the rest of the API open up.
+          curl -fsS -u admin:admin -X POST -H 'Content-Type: application/json' \
+            -d '{"new_password":"ci-password-123","confirm_password":"ci-password-123"}' \
+            http://127.0.0.1:8099/api/password > /tmp/password.json
+          cat /tmp/password.json
+          curl -fsS -u admin:ci-password-123 http://127.0.0.1:8099/api/state > /tmp/state2.json
+          cat /tmp/state2.json
+          grep -q '"must_change_password":false' /tmp/state2.json
           kill "$pid" || true
 
           echo keepme > /var/lib/mongoscoop/marker

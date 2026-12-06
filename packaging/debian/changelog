@@ -1,7 +1,7 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
-  * A login password can be set with `mongoscoop passwd`; it is stored as a
-    salted hash in the config, so a LAN bind needs no plaintext token in the
+  * The first sign-in is admin/admin; the page forces a new password, stored as
+    a salted hash in the config, so a LAN bind needs no plaintext token in the
     systemd unit.
   * Ubuntu and Debian package (amd64), built with dpkg-deb, alongside the RPMs.
   * Same install layout as the RPM: /usr/bin/mongoscoop, the systemd unit, the

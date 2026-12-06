@@ -35,32 +35,43 @@ const (
 	maxBodyBytes = 8 << 20
 
 	appName = "mongoscoop"
+
+	// The first sign-in on a fresh install. The page forces a password change
+	// before anything else can be used.
+	DefaultUsername = "admin"
+	DefaultPassword = "admin"
 )
 
 // Server holds the state the handlers share.
 type Server struct {
-	mu           sync.Mutex
-	cfg          *config.Config
-	token        string
+	mu      sync.Mutex
+	cfg     *config.Config
+	token   string
+	version string
+	runs    *runStore
+	busy    chan struct{}
+
+	// authMu guards the password as it can change while the server runs.
+	authMu       sync.RWMutex
 	passwordHash string
-	version      string
-	runs         *runStore
-	busy         chan struct{}
-	verifiedMu   sync.Mutex
+	mustChange   bool
 	verified     map[string]struct{}
 }
 
 // New builds the server. token is a one-off plaintext password; when it is
-// empty, the salted hash saved by `mongoscoop passwd` is used instead.
+// empty, the salted hash saved by `mongoscoop passwd` is used, and a fresh
+// config starts on admin / admin with a required password change.
 func New(cfg *config.Config, token, version string) (*Server, error) {
 	dir, err := config.Dir()
 	if err != nil {
 		return nil, err
 	}
+	hash := strings.TrimSpace(cfg.PasswordHash)
 	return &Server{
 		cfg:          cfg,
 		token:        token,
-		passwordHash: cfg.PasswordHash,
+		passwordHash: hash,
+		mustChange:   strings.TrimSpace(token) == "" && hash == "",
 		version:      version,
 		runs:         &runStore{dir: filepath.Join(dir, "runs")},
 		busy:         make(chan struct{}, 1),
@@ -87,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/assets/", http.StripPrefix("/assets/", cacheable(files)))
 
 	mux.HandleFunc("/api/state", s.handleState)
+	mux.HandleFunc("/api/password", s.handlePasswordChange)
 	mux.HandleFunc("/api/connection", s.handleConnectionSave)
 	mux.HandleFunc("/api/connection/delete", s.handleConnectionDelete)
 	mux.HandleFunc("/api/connection/test", s.handleConnectionTest)
@@ -108,18 +120,26 @@ func cacheable(next http.Handler) http.Handler {
 	})
 }
 
-// guard is the login and the cross-origin check. The UI is on loopback by
-// default; --bind 0.0.0.0 is refused by the CLI unless a password is set with
-// `mongoscoop passwd` or the one-off --token.
+// guard is the login, the first-sign-in password change and the cross-origin
+// check. The default admin / admin login is accepted so a fresh install can be
+// reached, but only the password page works until that password is replaced.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 
-		if s.loginRequired() && !s.authorized(r) {
+		if !s.authorized(r) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="`+appName+`"`)
 			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		if s.mustChangePassword() && !passwordChangeAllowed(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"ok":                   false,
+				"error":                "change the default password before using the tool",
+				"must_change_password": true,
+			})
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
@@ -130,38 +150,63 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) loginRequired() bool {
-	return s.token != "" || s.passwordHash != ""
+// passwordChangeAllowed is the small surface a first sign-in can reach until
+// the default admin password has been replaced.
+func passwordChangeAllowed(r *http.Request) bool {
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/":
+		return true
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/assets/"):
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == "/api/state":
+		return true
+	case r.Method == http.MethodPost && r.URL.Path == "/api/password":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) authorized(r *http.Request) bool {
-	if !s.loginRequired() {
-		return true
-	}
-	_, password, ok := r.BasicAuth()
-	if !ok {
+	username, password, ok := r.BasicAuth()
+	if !ok || !strings.EqualFold(username, DefaultUsername) {
 		return false
 	}
 	if s.token != "" {
 		return subtle.ConstantTimeCompare([]byte(password), []byte(s.token)) == 1
 	}
+	s.authMu.RLock()
+	hash := s.passwordHash
+	s.authMu.RUnlock()
+	if hash == "" {
+		return subtle.ConstantTimeCompare([]byte(password), []byte(DefaultPassword)) == 1
+	}
 	// A page load asks for several assets with the same credentials. The KDF is
 	// deliberately slow, so remember a password once it has been verified
 	// instead of paying that cost on every request.
 	key := auth.CacheKey(password)
-	s.verifiedMu.Lock()
+	s.authMu.RLock()
 	_, seen := s.verified[key]
-	s.verifiedMu.Unlock()
+	s.authMu.RUnlock()
 	if seen {
 		return true
 	}
-	if !auth.Verify(s.passwordHash, password) {
+	if !auth.Verify(hash, password) {
 		return false
 	}
-	s.verifiedMu.Lock()
+	s.authMu.Lock()
+	if s.verified == nil {
+		s.verified = map[string]struct{}{}
+	}
 	s.verified[key] = struct{}{}
-	s.verifiedMu.Unlock()
+	s.authMu.Unlock()
 	return true
+}
+
+func (s *Server) mustChangePassword() bool {
+	s.authMu.RLock()
+	defer s.authMu.RUnlock()
+	return s.mustChange
 }
 
 // sameOrigin refuses a form posted by another site to this port. A request with
@@ -219,13 +264,89 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":         s.version,
-		"mongosh_bin":     mongoshBin,
-		"timeout_seconds": timeout,
-		"connections":     connections,
-		"scripts":         scripts,
-		"runs":            runs,
+		"version":              s.version,
+		"username":             DefaultUsername,
+		"must_change_password": s.mustChangePassword(),
+		"mongosh_bin":          mongoshBin,
+		"timeout_seconds":      timeout,
+		"connections":          connections,
+		"scripts":              scripts,
+		"runs":                 runs,
 	})
+}
+
+type passwordBody struct {
+	NewPassword     string `json:"new_password"`
+	ConfirmPassword string `json:"confirm_password"`
+}
+
+// handlePasswordChange replaces the default or stored login password. The
+// request is already authenticated, and the current password is checked again
+// here so a cached Basic credential cannot be used to rotate it blindly.
+func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body passwordBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if s.token != "" {
+		writeError(w, http.StatusBadRequest, "this instance uses --token; run `mongoscoop passwd` to set a stored password")
+		return
+	}
+	if err := auth.Check(body.NewPassword); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.NewPassword != body.ConfirmPassword {
+		writeError(w, http.StatusBadRequest, "the two passwords do not match")
+		return
+	}
+	_, current, ok := r.BasicAuth()
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	s.authMu.RLock()
+	hash := s.passwordHash
+	s.authMu.RUnlock()
+	if hash == "" {
+		if subtle.ConstantTimeCompare([]byte(current), []byte(DefaultPassword)) != 1 {
+			writeError(w, http.StatusUnauthorized, "the current password is wrong")
+			return
+		}
+	} else if !auth.Verify(hash, current) {
+		writeError(w, http.StatusUnauthorized, "the current password is wrong")
+		return
+	}
+	if current == body.NewPassword {
+		writeError(w, http.StatusBadRequest, "the new password must be different from the current one")
+		return
+	}
+	encoded, err := auth.Hash(body.NewPassword)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot hash the password: "+err.Error())
+		return
+	}
+
+	s.mu.Lock()
+	s.cfg.PasswordHash = encoded
+	err = s.cfg.Save()
+	s.mu.Unlock()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot save the password: "+err.Error())
+		return
+	}
+
+	s.authMu.Lock()
+	s.passwordHash = encoded
+	s.mustChange = false
+	s.verified = map[string]struct{}{}
+	s.authMu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 type connectionBody struct {

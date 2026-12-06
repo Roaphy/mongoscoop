@@ -13,7 +13,7 @@ const EXAMPLE = [
   "// and emitRow(doc) works inside a forEach() loop."
 ].join("\n");
 
-const state = { connections: [], scripts: [], runs: [], version: "" };
+const state = { connections: [], scripts: [], runs: [], version: "", mustChangePassword: false };
 const editing = { connectionId: "", scriptId: "" };
 
 const byId = (id) => document.getElementById(id);
@@ -27,6 +27,15 @@ function setBusy(busy) {
   byId("busy").classList.toggle("hidden", !busy);
   byId("run").disabled = busy;
   byId("conn-test").disabled = busy;
+}
+
+// The first sign-in with admin/admin must set a new password before anything
+// else on the page can be used; the server enforces the same rule.
+function setPasswordGate(show) {
+  byId("password-gate").classList.toggle("hidden", !show);
+  if (show) {
+    byId("password-new").focus();
+  }
 }
 
 async function api(path, body) {
@@ -71,6 +80,7 @@ async function loadState(connectionId, scriptId) {
   state.scripts = data.scripts || [];
   state.runs = data.runs || [];
   state.version = data.version || "";
+  state.mustChangePassword = Boolean(data.must_change_password);
   byId("version").textContent = state.version ? "v" + state.version : "";
 
   const connectionSelect = byId("conn-select");
@@ -110,6 +120,7 @@ async function loadState(connectionId, scriptId) {
 
   renderHistory();
   updateTarget();
+  setPasswordGate(state.mustChangePassword);
 }
 
 // Connection mode: the field grid, or one pasted connection string.
@@ -557,6 +568,33 @@ byId("run").addEventListener("click", async () => {
     setStatus(byId("run-status"), error.message, "bad");
   } finally {
     setBusy(false);
+  }
+});
+
+byId("password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = byId("password-status");
+  const newPassword = byId("password-new").value;
+  if (newPassword.length < 8) {
+    setStatus(status, "Use at least 8 characters.", "bad");
+    return;
+  }
+  if (newPassword !== byId("password-confirm").value) {
+    setStatus(status, "The two passwords do not match.", "bad");
+    return;
+  }
+  const save = byId("password-save");
+  save.disabled = true;
+  setStatus(status, "Saving…");
+  try {
+    await api("/api/password", { new_password: newPassword, confirm_password: newPassword });
+    setStatus(status, "Password changed. Sign in again with the new one…", "good");
+    setTimeout(() => {
+      window.location.href = "/?password-changed=" + Date.now();
+    }, 900);
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+    save.disabled = false;
   }
 });
 

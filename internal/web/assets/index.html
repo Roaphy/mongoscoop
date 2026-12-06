@@ -132,6 +132,21 @@
   </div>
 </main>
 
+<div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
+  <form id="password-form" class="gate-card">
+    <h2 id="password-gate-title">Set a new password</h2>
+    <p class="hint">The first sign-in is <code>admin</code> / <code>admin</code>. Change the password before using the tool.</p>
+    <label class="field">New password
+      <input id="password-new" type="password" autocomplete="new-password" required minlength="8" />
+    </label>
+    <label class="field">Repeat the new password
+      <input id="password-confirm" type="password" autocomplete="new-password" required minlength="8" />
+    </label>
+    <p id="password-status" class="status"></p>
+    <button id="password-save" class="primary" type="submit">Save the new password</button>
+  </form>
+</div>
+
 <footer>
   <span>&copy; 2026 Roaphy</span>
   <span class="dot">&middot;</span>

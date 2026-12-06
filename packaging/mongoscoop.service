@@ -9,10 +9,11 @@ Type=simple
 User=mongoscoop
 Group=mongoscoop
 Environment=MONGOSCOOP_HOME=/var/lib/mongoscoop
-# For access from another machine, set a login password once (it is stored as a
-# salted hash in the config, not here):
+# The first sign-in is admin / admin; the page asks for a new password, which is
+# stored as a salted hash in the config, not here. For access from another
+# machine, change the bind below to 0.0.0.0 (or the LAN address) and restart.
+# To reset the password later:
 #   sudo -u mongoscoop mongoscoop passwd --config /var/lib/mongoscoop/config.json
-# Then change the bind below to 0.0.0.0 (or the LAN address) and restart.
 # A plaintext MONGOSCOOP_TOKEN in a drop-in still works for a one-off.
 ExecStart=/usr/bin/mongoscoop gui --bind 127.0.0.1 --port 8787 --open=false
 Restart=on-failure

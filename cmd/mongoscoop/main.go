@@ -76,10 +76,12 @@ Usage:
 GUI options:
   --port N          port to listen on (default 8787)
   --bind ADDRESS    address to listen on (default 127.0.0.1)
-  --token PASSWORD  a one-off plaintext login; a non-loopback bind needs a
-                    password (or set MONGOSCOOP_TOKEN). Prefer 'mongoscoop passwd'.
+  --token PASSWORD  a one-off plaintext login instead of the stored password
+                    (or set MONGOSCOOP_TOKEN)
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
+
+The first sign-in is admin / admin; the page then asks for a new password.
 
 Passwd options:
   --config PATH     config file (default: %s)
@@ -135,8 +137,8 @@ func commandGUI(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := requireLogin(address, password, cfg); err != nil {
-		return err
+	if !isLoopback(address) && defaultLoginInUse(password, cfg) {
+		fmt.Fprintf(os.Stderr, "warning: %s is reachable from other machines with the default admin / admin login; the first sign-in asks for a new password\n", address)
 	}
 	server, err := web.New(cfg, password, version)
 	if err != nil {
@@ -154,8 +156,13 @@ func commandGUI(args []string) error {
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
 	fmt.Printf("mongoscoop %s — %s\n", version, url)
 	fmt.Printf("config: %s\n", cfg.Path())
-	if password != "" || cfg.PasswordHash != "" {
-		fmt.Printf("login:  any user name and the password you set\n")
+	switch {
+	case password != "":
+		fmt.Printf("login:  admin and the password from --token / MONGOSCOOP_TOKEN\n")
+	case cfg.PasswordHash != "":
+		fmt.Printf("login:  admin and the stored password\n")
+	default:
+		fmt.Printf("login:  admin / admin (the first sign-in asks for a new password)\n")
 	}
 	fmt.Printf("press Ctrl+C to stop\n\n")
 
@@ -273,13 +280,9 @@ func isLoopback(address string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// requireLogin is the non-loopback guard: a bind that other machines can reach
-// needs either a one-off token or the hash saved by `mongoscoop passwd`.
-func requireLogin(address, token string, cfg *config.Config) error {
-	if isLoopback(address) || strings.TrimSpace(token) != "" || strings.TrimSpace(cfg.PasswordHash) != "" {
-		return nil
-	}
-	return fmt.Errorf("refusing to listen on %s without a password: run `mongoscoop passwd` to set one, or pass --token / MONGOSCOOP_TOKEN", address)
+// defaultLoginInUse reports whether the first sign-in still uses admin / admin.
+func defaultLoginInUse(token string, cfg *config.Config) bool {
+	return strings.TrimSpace(token) == "" && strings.TrimSpace(cfg.PasswordHash) == ""
 }
 
 func openInBrowser(url string) {
