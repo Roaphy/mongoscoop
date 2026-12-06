@@ -168,8 +168,15 @@ jobs:
           version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
           tag="${{ github.ref_name }}"
 
-          awk '/^\* / { seen++; next } seen == 1 && NF { print }' \
-            packaging/mongoscoop.spec > "$RUNNER_TEMP/changes.md"
+          # The spec wraps its changelog at 80 columns, and GitHub turns every
+          # newline into a real line break, so join each entry back into one line.
+          awk '
+            /^\* / { seen++; next }
+            seen != 1 { next }
+            /^[[:space:]]+/ { sub(/^[[:space:]]+/, " ", $0); buf = buf $0; next }
+            { if (buf != "") print buf; buf = $0 }
+            END { if (buf != "") print buf }
+          ' packaging/mongoscoop.spec > "$RUNNER_TEMP/changes.md"
 
           : > "$RUNNER_TEMP/checksums.md"
           for rpmfile in dist/*.rpm; do
