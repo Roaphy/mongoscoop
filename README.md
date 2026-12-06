@@ -14,6 +14,9 @@ mongosh "mongodb://testuser:testpass@localhost:27018/?authSource=admin" --quiet 
 button. One static Go binary serves the page and runs `mongosh` as a child
 process — no Node, no driver, no database libraries.
 
+*The name?* `mongoscoop` came from **Scoopedo** — scoop the data out, hand it
+over. ^_^
+
 ---
 
 ## 1. Install
