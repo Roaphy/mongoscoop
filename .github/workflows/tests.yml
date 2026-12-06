@@ -119,7 +119,14 @@ jobs:
           }
           PATH="$PWD:$PATH" test/demo.sh 2>&1 | tee /tmp/demo.log || fail
           test -s test/out.csv || fail
-          grep -q '^month,orders,revenue' test/out.csv || fail
+          # The CSV carries a BOM for Excel, and MongoDB decides the field order
+          # of an aggregation result, so compare the header as a set.
+          header=$(head -n 1 test/out.csv | sed 's/^\xEF\xBB\xBF//' | tr ',' '\n' | sort | paste -sd, -)
+          echo "header: $header"
+          test "$header" = "month,orders,revenue" || {
+            echo "::error title=demo header::expected month,orders,revenue, got $header"
+            exit 1
+          }
           rows=$(awk -F, 'NR > 1 { n++ } END { print n }' test/out.csv)
           echo "data rows: $rows"
           test "$rows" = 12 || {
