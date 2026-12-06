@@ -25,19 +25,19 @@ jobs:
       - name: Build for linux/amd64
         run: |
           set -eux
-          version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongocsv.spec | head -n 1)
+          version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
           mkdir -p dist
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
             -ldflags "-s -w -X main.version=$version" \
-            -o dist/mongocsv ./cmd/mongocsv
-          file dist/mongocsv
-          chmod +x dist/mongocsv
-          ./dist/mongocsv --version
+            -o dist/mongoscoop ./cmd/mongoscoop
+          file dist/mongoscoop
+          chmod +x dist/mongoscoop
+          ./dist/mongoscoop --version
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mongocsv-binary
-          path: dist/mongocsv
+          name: mongoscoop-binary
+          path: dist/mongoscoop
           if-no-files-found: error
 
   rpm:
@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: mongocsv-binary
+          name: mongoscoop-binary
           path: dist
 
       - name: Install the packaging tools
@@ -66,41 +66,41 @@ jobs:
         run: |
           set -o pipefail
           chmod +x packaging/build-rpm.sh
-          MONGOCSV_BIN=dist/mongocsv packaging/build-rpm.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
+          MONGOSCOOP_BIN=dist/mongoscoop packaging/build-rpm.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Show the package
         run: |
           set -eux
           ls -l rpmbuild/RPMS/*/
-          rpm -qip rpmbuild/RPMS/*/mongocsv-*.rpm
-          rpm -qpR rpmbuild/RPMS/*/mongocsv-*.rpm
-          rpm -qlp rpmbuild/RPMS/*/mongocsv-*.rpm
+          rpm -qip rpmbuild/RPMS/*/mongoscoop-*.rpm
+          rpm -qpR rpmbuild/RPMS/*/mongoscoop-*.rpm
+          rpm -qlp rpmbuild/RPMS/*/mongoscoop-*.rpm
 
       # The gate: install it, start it, and ask it something, all with no
       # mongosh and no MongoDB anywhere.
       - name: Install and start it
         run: |
           set -eux
-          dnf -y install rpmbuild/RPMS/*/mongocsv-*.rpm
-          rpm -q mongocsv
-          mongocsv --version
-          id mongocsv
-          stat -c '%a %U' /var/lib/mongocsv
-          test -f /usr/lib/systemd/system/mongocsv.service
-          test -f /usr/share/applications/mongocsv.desktop
+          dnf -y install rpmbuild/RPMS/*/mongoscoop-*.rpm
+          rpm -q mongoscoop
+          mongoscoop --version
+          id mongoscoop
+          stat -c '%a %U' /var/lib/mongoscoop
+          test -f /usr/lib/systemd/system/mongoscoop.service
+          test -f /usr/share/applications/mongoscoop.desktop
 
-          MONGOCSV_HOME=/tmp/mongocsv-home /usr/bin/mongocsv gui --port 8099 --open=false \
-            > /tmp/mongocsv.log 2>&1 &
+          MONGOSCOOP_HOME=/tmp/mongoscoop-home /usr/bin/mongoscoop gui --port 8099 --open=false \
+            > /tmp/mongoscoop.log 2>&1 &
           pid=$!
           ok=''
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8099/api/state > /tmp/state.json; then ok=1; break; fi
             sleep 1
           done
-          cat /tmp/mongocsv.log
+          cat /tmp/mongoscoop.log
           test -n "$ok"
           cat /tmp/state.json
-          curl -fsS http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;CSV'
+          curl -fsS http://127.0.0.1:8099/ | grep -q 'Mongo&nbsp;Scoop'
           kill "$pid" || true
 
       - name: Say why it failed
@@ -115,12 +115,12 @@ jobs:
         run: |
           set -eux
           mkdir -p out
-          cp rpmbuild/RPMS/*/mongocsv-*.rpm out/
+          cp rpmbuild/RPMS/*/mongoscoop-*.rpm out/
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mongocsv-rpm
+          name: mongoscoop-rpm
           path: out/*.rpm
           if-no-files-found: error
 
@@ -134,7 +134,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: mongocsv-rpm
+          name: mongoscoop-rpm
           path: dist
 
       - name: Show what will be uploaded

@@ -1,13 +1,14 @@
 # build output
 /dist/
 /rpmbuild/
-/mongocsv
-/mongocsv.exe
+/mongoscoop
+/mongoscoop.exe
 *.rpm
 
 # local state (connections and passwords live here)
 config.json
 runs/
+test/out.csv
 
 # editor / OS
 .DS_Store

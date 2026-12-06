@@ -1,3 +1,3 @@
-module github.com/Habeeb556/mongocsv
+module github.com/Roaphy/mongoscoop
 
 go 1.21

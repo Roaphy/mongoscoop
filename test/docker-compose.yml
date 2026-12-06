@@ -1,0 +1,21 @@
+# A throwaway MongoDB with the same login and port as the example command:
+#
+#   docker compose -f test/docker-compose.yml up -d
+#   mongosh "mongodb://testuser:testpass@localhost:27018/?authSource=admin" --quiet test/seed.js
+#
+# Stop and wipe it with: docker compose -f test/docker-compose.yml down -v
+services:
+  mongo:
+    image: mongo:7
+    container_name: mongoscoop-demo
+    restart: unless-stopped
+    ports:
+      - "27018:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: testuser
+      MONGO_INITDB_ROOT_PASSWORD: testpass
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:

@@ -1,26 +1,26 @@
 [Unit]
-Description=mongocsv - MongoDB queries to CSV in a browser
-Documentation=https://github.com/Habeeb556/mongocsv
+Description=mongoscoop - MongoDB queries to CSV in a browser
+Documentation=https://github.com/Roaphy/mongoscoop
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=mongocsv
-Group=mongocsv
-Environment=MONGOCSV_HOME=/var/lib/mongocsv
+User=mongoscoop
+Group=mongoscoop
+Environment=MONGOSCOOP_HOME=/var/lib/mongoscoop
 # For access from another machine, change the bind to the server's LAN address
 # and set a password first, in this file or in a drop-in:
-#   Environment=MONGOCSV_TOKEN=change-me
+#   Environment=MONGOSCOOP_TOKEN=change-me
 # The tool refuses a non-loopback bind without one.
-ExecStart=/usr/bin/mongocsv gui --bind 127.0.0.1 --port 8787 --open=false
+ExecStart=/usr/bin/mongoscoop gui --bind 127.0.0.1 --port 8787 --open=false
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/mongocsv
+ReadWritePaths=/var/lib/mongoscoop
 
 [Install]
 WantedBy=multi-user.target

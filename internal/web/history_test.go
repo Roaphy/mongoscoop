@@ -1,0 +1,182 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The history is what a business user scrolls back through; it must not grow
+// without bound and must not leave orphaned CSVs behind.
+func TestHistoryKeepsTheLastFifty(t *testing.T) {
+	server, _ := newTestServer(t, "")
+
+	for i := 0; i < keepRuns+5; i++ {
+		record := runRecord{
+			ID:        fmt.Sprintf("20260101-%06d-abcd", i),
+			Label:     "query",
+			StartedAt: time.Now().UTC(),
+			Rows:      1,
+		}
+		if err := server.runs.add(record, []byte("a\n1\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runs, err := server.runs.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != keepRuns {
+		t.Fatalf("history = %d entries, want %d", len(runs), keepRuns)
+	}
+	if runs[0].ID != fmt.Sprintf("20260101-%06d-abcd", keepRuns+4) {
+		t.Errorf("newest entry = %s", runs[0].ID)
+	}
+
+	if _, err := os.Stat(server.runs.csvPath("20260101-000000-abcd")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of a pruned run is still on disk")
+	}
+	if _, err := os.Stat(server.runs.csvPath(runs[0].ID)); err != nil {
+		t.Errorf("the CSV of the newest run is missing: %v", err)
+	}
+}
+
+func TestBusyRunIsRefused(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	id := saveConnection(t, handler)
+
+	// pretend the one slot is taken by a query that is still running
+	server.busy <- struct{}{}
+	defer func() { <-server.busy }()
+
+	recorder := post(t, handler, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_ROWS"}`)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), "still running") {
+		t.Errorf("body = %s", recorder.Body)
+	}
+}
+
+func TestDownloadHasTheExcelBOM(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	recorder := post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"bom","excel":true}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
+	}
+	body := recorder.Body.String()
+	start := strings.Index(body, `"download":"`)
+	if start < 0 {
+		t.Fatalf("no download link: %s", body)
+	}
+	rest := body[start+len(`"download":"`):]
+	link := rest[:strings.Index(rest, `"`)]
+
+	csv := get(t, handler, link)
+	if !strings.HasPrefix(csv.Body.String(), "\ufeff") {
+		t.Errorf("the CSV does not start with a BOM: %q", csv.Body.String()[:10])
+	}
+}
+
+func TestRunIDsOutsideTheStoreAreRefused(t *testing.T) {
+	handler := newServer(t, "")
+	for _, path := range []string{
+		"/api/runs/nope/csv",
+		"/api/runs/../../etc/passwd/csv",
+		"/api/runs/20260101-000000-abcd/csv",
+		"/api/runs/20260101-000000-abcd/other",
+	} {
+		if recorder := get(t, handler, path); recorder.Code == http.StatusOK {
+			t.Errorf("%s was served", path)
+		}
+	}
+}
+
+func TestScriptsAreSavedRenamedAndDeleted(t *testing.T) {
+	handler := newServer(t, "")
+
+	recorder := post(t, handler, "/api/script", `{"name":"","code":"emit([]);"}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("a script without a name: %d", recorder.Code)
+	}
+
+	recorder = post(t, handler, "/api/script", `{"name":"Paid orders","code":"emit([]);"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", recorder.Code, recorder.Body)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := jsonUnmarshal(recorder.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.ID == "" {
+		t.Fatal("no id came back")
+	}
+
+	// the same id updates in place instead of adding a second entry
+	recorder = post(t, handler, "/api/script", `{"id":"`+saved.ID+`","name":"Paid orders v2","code":"emit([{a:1}]);"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", recorder.Code, recorder.Body)
+	}
+	state := get(t, handler, "/api/state")
+	if strings.Count(state.Body.String(), `"id":"`+saved.ID+`"`) != 1 {
+		t.Errorf("the script was duplicated: %s", state.Body)
+	}
+	if !strings.Contains(state.Body.String(), "Paid orders v2") {
+		t.Errorf("the rename did not stick: %s", state.Body)
+	}
+
+	recorder = post(t, handler, "/api/script/delete", `{"id":"`+saved.ID+`"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", recorder.Code, recorder.Body)
+	}
+	recorder = post(t, handler, "/api/script/delete", `{"id":"`+saved.ID+`"}`)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("deleting twice: %d", recorder.Code)
+	}
+}
+
+func TestConnectionDelete(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	if recorder := post(t, handler, "/api/connection/delete", `{"id":"missing"}`); recorder.Code != http.StatusNotFound {
+		t.Errorf("deleting an unknown connection: %d", recorder.Code)
+	}
+	if recorder := post(t, handler, "/api/connection/delete", `{"id":"`+id+`"}`); recorder.Code != http.StatusOK {
+		t.Errorf("delete: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := get(t, handler, "/api/state"); strings.Contains(state.Body.String(), id) {
+		t.Errorf("the connection is still listed: %s", state.Body)
+	}
+}
+
+func TestWrongMethodIsRefused(t *testing.T) {
+	handler := newServer(t, "")
+	recorder := get(t, handler, "/api/run")
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", recorder.Code)
+	}
+}
+
+func TestEmptyScriptIsRefusedBeforeSomethingRuns(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	recorder := post(t, handler, "/api/run", `{"connection_id":"`+id+`","code":"   "}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), "script") {
+		t.Errorf("body = %s", recorder.Body)
+	}
+}

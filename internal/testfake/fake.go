@@ -10,14 +10,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 const (
 	// ModeEnv switches the test binary into fake mongosh mode.
 	ModeEnv = "FAKE_MONGOSH"
 
-	columns = "__MONGOCSV_COLS__"
-	rows    = "__MONGOCSV_ROWS__"
+	columns = "__MONGOSCOOP_COLS__"
+	rows    = "__MONGOSCOOP_ROWS__"
 )
 
 // Enabled reports whether this process should act as mongosh.
@@ -48,6 +49,10 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "FAKE_SLOW"):
+		time.Sleep(5 * time.Second)
+		fmt.Println("finally")
+		return 0
 	case strings.Contains(script, "FAKE_FAIL"):
 		fmt.Fprintln(os.Stderr, "MongoServerError: Authentication failed.")
 		return 1

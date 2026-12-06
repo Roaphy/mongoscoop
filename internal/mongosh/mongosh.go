@@ -25,8 +25,8 @@ import (
 // The markers live on their own lines in stdout, so anything the script itself
 // prints is still just log output.
 const (
-	markerColumns = "__MONGOCSV_COLS__"
-	markerRows    = "__MONGOCSV_ROWS__"
+	markerColumns = "__MONGOSCOOP_COLS__"
+	markerRows    = "__MONGOSCOOP_ROWS__"
 )
 
 // ErrNotFound means the mongosh binary is missing on this host.
@@ -61,7 +61,7 @@ func (r Runner) bin() string {
 // Run executes code against uri. The caller's context carries the time limit:
 // when it expires mongosh is killed.
 func (r Runner) Run(ctx context.Context, uri, code string) (*Output, error) {
-	dir, err := os.MkdirTemp("", "mongocsv-*")
+	dir, err := os.MkdirTemp("", "mongoscoop-*")
 	if err != nil {
 		return nil, err
 	}
@@ -243,6 +243,11 @@ func tryJSON(text string) ([]map[string]any, bool) {
 	if err := dec.Decode(&raw); err != nil {
 		return nil, false
 	}
+	// More than one value in the text is the line-by-line case, not one
+	// document that happens to be followed by another.
+	if rest := strings.TrimSpace(trimmed[dec.InputOffset():]); rest != "" {
+		return nil, false
+	}
 	if trimmed[0] == '[' {
 		rows, err := decodeRows(string(raw))
 		if err != nil || len(rows) == 0 {
@@ -272,7 +277,7 @@ func objectsPerLine(lines []string) []map[string]any {
 }
 
 // prelude gives the script emit() and emitRow().
-const prelude = `// ----- added by mongocsv, keep your own code below -----
+const prelude = `// ----- added by mongoscoop, keep your own code below -----
 const __mcsv_rows = [];
 globalThis.emit = function (docs) {
   if (docs === null || docs === undefined) return;
@@ -305,7 +310,7 @@ function __mcsv_stringify(rows) {
 // ----- your script -----`
 
 // footer reports what emit() collected.
-const footer = `// ----- added by mongocsv -----
+const footer = `// ----- added by mongoscoop -----
 if (__mcsv_rows.length > 0) {
   const __mcsv_cols = [];
   for (let i = 0; i < __mcsv_rows.length; i++) {

@@ -12,9 +12,9 @@ import (
 // runRecord is one finished query: enough to find its CSV again, and to show a
 // history the business user can scroll.
 type runRecord struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Connection string `json:"connection"`
+	ID         string    `json:"id"`
+	Label      string    `json:"label"`
+	Connection string    `json:"connection"`
 	StartedAt  time.Time `json:"started_at"`
 	DurationMS int64     `json:"duration_ms"`
 	Rows       int       `json:"rows"`

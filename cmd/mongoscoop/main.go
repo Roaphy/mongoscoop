@@ -1,4 +1,4 @@
-// Command mongocsv runs a mongosh script from a browser and downloads the
+// Command mongoscoop runs a mongosh script from a browser and downloads the
 // result as a CSV. See README.md.
 package main
 
@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Habeeb556/mongocsv/internal/config"
-	"github.com/Habeeb556/mongocsv/internal/export"
-	"github.com/Habeeb556/mongocsv/internal/mongosh"
-	"github.com/Habeeb556/mongocsv/internal/web"
+	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/export"
+	"github.com/Roaphy/mongoscoop/internal/mongosh"
+	"github.com/Roaphy/mongoscoop/internal/web"
 )
 
 // version is replaced at build time by the release build.
@@ -28,7 +28,7 @@ var version = config.Version
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "mongocsv: %v\n", err)
+		fmt.Fprintf(os.Stderr, "mongoscoop: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -40,7 +40,7 @@ func run(args []string) error {
 			usage()
 			return nil
 		case "-v", "-V", "--version", "version":
-			fmt.Printf("mongocsv %s\n", version)
+			fmt.Printf("mongoscoop %s\n", version)
 			return nil
 		}
 	}
@@ -57,24 +57,24 @@ func run(args []string) error {
 	case "run":
 		return commandRun(args)
 	default:
-		return fmt.Errorf("unknown command %q, try: mongocsv --help", command)
+		return fmt.Errorf("unknown command %q, try: mongoscoop --help", command)
 	}
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `mongocsv %s — run a mongosh script and download the result as a CSV
+	fmt.Fprintf(os.Stderr, `mongoscoop %s — run a mongosh script and download the result as a CSV
 
 Usage:
-  mongocsv                      open the browser UI on http://127.0.0.1:8787
-  mongocsv gui [options]        the same, with options
-  mongocsv run [options]        run one script without the browser
-  mongocsv --version
+  mongoscoop                      open the browser UI on http://127.0.0.1:8787
+  mongoscoop gui [options]        the same, with options
+  mongoscoop run [options]        run one script without the browser
+  mongoscoop --version
 
 GUI options:
   --port N          port to listen on (default 8787)
   --bind ADDRESS    address to listen on (default 127.0.0.1)
   --token PASSWORD  require a login; a non-loopback bind needs it
-                    (or set MONGOCSV_TOKEN)
+                    (or set MONGOSCOOP_TOKEN)
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
 
@@ -95,7 +95,7 @@ The script uses the same mongosh syntax as always, plus emit(rows):
 func defaultConfigPath() string {
 	path, err := config.Path()
 	if err != nil {
-		return "~/.config/mongocsv/config.json"
+		return "~/.config/mongoscoop/config.json"
 	}
 	return path
 }
@@ -113,7 +113,7 @@ func commandGUI(args []string) error {
 
 	password := strings.TrimSpace(*token)
 	if password == "" {
-		password = strings.TrimSpace(os.Getenv("MONGOCSV_TOKEN"))
+		password = strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN"))
 	}
 
 	address := strings.TrimSpace(*bind)
@@ -121,7 +121,7 @@ func commandGUI(args []string) error {
 		address = "127.0.0.1"
 	}
 	if !isLoopback(address) && password == "" {
-		return fmt.Errorf("refusing to listen on %s without a password: add --token or set MONGOCSV_TOKEN", address)
+		return fmt.Errorf("refusing to listen on %s without a password: add --token or set MONGOSCOOP_TOKEN", address)
 	}
 
 	cfg, err := config.Load(*configPath)
@@ -142,7 +142,7 @@ func commandGUI(args []string) error {
 	}
 
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
-	fmt.Printf("mongocsv %s — %s\n", version, url)
+	fmt.Printf("mongoscoop %s — %s\n", version, url)
 	fmt.Printf("config: %s\n", cfg.Path())
 	if password != "" {
 		fmt.Printf("login:  any user name and the password you set\n")
@@ -194,7 +194,7 @@ func commandRun(args []string) error {
 	}
 	conn, ok := cfg.FindConnection(*connection)
 	if !ok {
-		return fmt.Errorf("no saved connection called %q; run `mongocsv` and add one, or check --connection", *connection)
+		return fmt.Errorf("no saved connection called %q; run `mongoscoop` and add one, or check --connection", *connection)
 	}
 	uri, err := conn.URI()
 	if err != nil {

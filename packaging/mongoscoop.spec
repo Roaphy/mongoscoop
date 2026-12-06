@@ -1,10 +1,10 @@
-Name:           mongocsv
-Version:        0.1.0
+Name:           mongoscoop
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
 License:        MIT
-URL:            https://github.com/Habeeb556/mongocsv
+URL:            https://github.com/Roaphy/mongoscoop
 Source0:        %{name}-%{version}.tar.gz
 # The static binary, built by packaging/build-rpm.sh (or by CI) and handed to
 # rpmbuild as a source. That keeps a Go toolchain off the build host.
@@ -24,7 +24,8 @@ Requires(postun): systemd
 Suggests:       mongodb-mongosh
 
 %description
-mongocsv gives a non-technical colleague a page in their browser where they pick
+mongoscoop is the export tool of the Roaphy platform for simple database
+operations. It gives a non-technical colleague a page in their browser where they pick
 a saved connection, paste or pick a JavaScript snippet and press one button. The
 snippet runs through the real mongosh on this server, exactly like
 
@@ -44,24 +45,24 @@ from the binary itself, and needs no Node, no Python and no database driver.
 
 %install
 install -d %{buildroot}%{_bindir}
-install -m 0755 %{SOURCE1} %{buildroot}%{_bindir}/mongocsv
+install -m 0755 %{SOURCE1} %{buildroot}%{_bindir}/mongoscoop
 
 install -d %{buildroot}%{_unitdir}
-install -m 0644 packaging/mongocsv.service %{buildroot}%{_unitdir}/mongocsv.service
+install -m 0644 packaging/mongoscoop.service %{buildroot}%{_unitdir}/mongoscoop.service
 
 install -d %{buildroot}%{_datadir}/applications
-install -m 0644 packaging/mongocsv.desktop %{buildroot}%{_datadir}/applications/mongocsv.desktop
+install -m 0644 packaging/mongoscoop.desktop %{buildroot}%{_datadir}/applications/mongoscoop.desktop
 
 install -d %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
-install -m 0644 packaging/mongocsv.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/mongocsv.svg
+install -m 0644 packaging/mongoscoop.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/mongoscoop.svg
 
-install -d -m 0750 %{buildroot}%{_localstatedir}/lib/mongocsv
+install -d -m 0750 %{buildroot}%{_localstatedir}/lib/mongoscoop
 
 %pre
-getent group mongocsv >/dev/null || groupadd -r mongocsv
-getent passwd mongocsv >/dev/null || useradd -r -g mongocsv \
-    -d %{_localstatedir}/lib/mongocsv -s /sbin/nologin \
-    -c "mongocsv web UI" mongocsv
+getent group mongoscoop >/dev/null || groupadd -r mongoscoop
+getent passwd mongoscoop >/dev/null || useradd -r -g mongoscoop \
+    -d %{_localstatedir}/lib/mongoscoop -s /sbin/nologin \
+    -c "mongoscoop web UI" mongoscoop
 exit 0
 
 %post
@@ -70,7 +71,7 @@ exit 0
 
 %preun
 if [ "${1:-0}" -eq 0 ]; then
-    systemctl --no-reload disable --now mongocsv.service >/dev/null 2>&1 || :
+    systemctl --no-reload disable --now mongoscoop.service >/dev/null 2>&1 || :
 fi
 exit 0
 
@@ -81,13 +82,23 @@ exit 0
 %files
 %license LICENSE
 %doc README.md
-%{_bindir}/mongocsv
-%{_unitdir}/mongocsv.service
-%{_datadir}/applications/mongocsv.desktop
-%{_datadir}/icons/hicolor/scalable/apps/mongocsv.svg
-%dir %attr(0750,mongocsv,mongocsv) %{_localstatedir}/lib/mongocsv
+%{_bindir}/mongoscoop
+%{_unitdir}/mongoscoop.service
+%{_datadir}/applications/mongoscoop.desktop
+%{_datadir}/icons/hicolor/scalable/apps/mongoscoop.svg
+%dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.2.0-1
+- Renamed to mongoscoop and moved under the Roaphy platform, which is what the
+  config directory, the environment variables, the service and the package name
+  follow.
+- Test coverage for the command line, the run history limit, the busy guard, the
+  Excel BOM, script and connection endpoints, HTTP parsing edge cases, deep
+  nesting, number precision, the timeout, and a live test against a real MongoDB.
+- Ships test/seed.js, two sample queries and test/demo.sh so the tool can be
+  tried against a throwaway database before it is installed anywhere.
+
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 0.1.0-1
 - First package: the browser UI, saved connections and scripts, the run history,
   the CSV download, a hardened systemd unit and a desktop entry.

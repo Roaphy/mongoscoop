@@ -21,9 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Habeeb556/mongocsv/internal/config"
-	"github.com/Habeeb556/mongocsv/internal/export"
-	"github.com/Habeeb556/mongocsv/internal/mongosh"
+	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/export"
+	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
 
 //go:embed assets
@@ -33,7 +33,7 @@ const (
 	previewRows  = 200
 	maxBodyBytes = 8 << 20
 
-	appName = "mongocsv"
+	appName = "mongoscoop"
 )
 
 // Server holds the state the handlers share.

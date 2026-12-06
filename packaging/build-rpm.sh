@@ -1,12 +1,12 @@
 #!/bin/sh
 #
-# Build the mongocsv RPM.
+# Build the mongoscoop RPM.
 #
 #   packaging/build-rpm.sh                          # build the binary here, then the RPM
-#   MONGOCSV_BIN=dist/mongocsv packaging/build-rpm.sh   # package an existing binary
+#   MONGOSCOOP_BIN=dist/mongoscoop packaging/build-rpm.sh   # package an existing binary
 #   RPMBUILD=/tmp/rpm packaging/build-rpm.sh            # somewhere else
 #
-# Needs: tar, gzip, rpm-build — and Go only when MONGOCSV_BIN is not given.
+# Needs: tar, gzip, rpm-build — and Go only when MONGOSCOOP_BIN is not given.
 # On a RHEL/Rocky/Alma host: sudo dnf install -y rpm-build tar gzip
 set -eu
 
@@ -15,26 +15,26 @@ root=$(dirname "$here")
 cd "$root"
 
 # The spec is the source of truth for the version; the binary reports the same
-# number so `mongocsv --version` and `rpm -q mongocsv` agree.
-version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongocsv.spec | head -n 1)
-[ -n "$version" ] || { echo "cannot read Version: from packaging/mongocsv.spec" >&2; exit 1; }
+# number so `mongoscoop --version` and `rpm -q mongoscoop` agree.
+version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
+[ -n "$version" ] || { echo "cannot read Version: from packaging/mongoscoop.spec" >&2; exit 1; }
 
-name=mongocsv
+name=mongoscoop
 top=${RPMBUILD:-$PWD/rpmbuild}
 
 mkdir -p "$top/SOURCES" "$top/SPECS" "$top/BUILD" "$top/BUILDROOT" "$top/RPMS" "$top/SRPMS"
 
-binary=${MONGOCSV_BIN:-}
+binary=${MONGOSCOOP_BIN:-}
 if [ -z "$binary" ]; then
     command -v go >/dev/null 2>&1 || {
-        echo "go is not installed; set MONGOCSV_BIN to a linux/amd64 binary" >&2
+        echo "go is not installed; set MONGOSCOOP_BIN to a linux/amd64 binary" >&2
         exit 1
     }
     echo "building the binary"
     CGO_ENABLED=0 go build -trimpath \
         -ldflags "-s -w -X main.version=$version" \
-        -o "$top/mongocsv" ./cmd/mongocsv
-    binary=$top/mongocsv
+        -o "$top/mongoscoop" ./cmd/mongoscoop
+    binary=$top/mongoscoop
 fi
 [ -f "$binary" ] || { echo "no binary at $binary" >&2; exit 1; }
 
@@ -46,7 +46,7 @@ tar czf "$top/SOURCES/$name-$version.tar.gz" \
 cp "$binary" "$top/SOURCES/$name-bin"
 chmod 0755 "$top/SOURCES/$name-bin"
 
-cp packaging/mongocsv.spec "$top/SPECS/$name.spec"
+cp packaging/mongoscoop.spec "$top/SPECS/$name.spec"
 rpmbuild -bb "$top/SPECS/$name.spec" \
     --define "_topdir $top" \
     --define "_sourcedir $top/SOURCES"

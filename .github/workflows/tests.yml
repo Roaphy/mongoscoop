@@ -1,7 +1,8 @@
 name: tests
 
-# Runs on every push and pull request, on Linux and Windows, so a change to the
-# CSV conversion or the handlers cannot land untested.
+# Runs on every push and pull request, so a change to the CSV conversion, the
+# handlers or the CLI cannot land untested. One job is hermetic (a fake mongosh),
+# one talks to a real MongoDB with the real mongosh.
 on:
   push:
   pull_request:
@@ -30,3 +31,47 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+  live:
+    name: live query against a real MongoDB
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        env:
+          MONGO_INITDB_ROOT_USERNAME: testuser
+          MONGO_INITDB_ROOT_PASSWORD: testpass
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MONGOSCOOP_LIVE_URI: mongodb://testuser:testpass@localhost:27018/?authSource=admin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - name: Install mongosh
+        run: |
+          set -eux
+          npm install -g mongodb-mongosh
+          mongosh --version
+
+      - name: Live tests
+        run: go test ./internal/mongosh -run 'TestLive' -v
+
+      - name: Seed the demo data and export a CSV through the CLI
+        run: |
+          set -eux
+          go build -trimpath -o "$PWD/mongoscoop" ./cmd/mongoscoop
+          chmod +x test/demo.sh packaging/build-rpm.sh
+          PATH="$PWD:$PATH" test/demo.sh
+          test -s test/out.csv
+          grep -q '^month,orders,revenue' test/out.csv
+          awk -F, 'NR > 1 { n++ } END { exit (n == 12 ? 0 : 1) }' test/out.csv

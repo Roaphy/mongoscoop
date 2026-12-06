@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Habeeb556/mongocsv/internal/testfake"
+	"github.com/Roaphy/mongoscoop/internal/testfake"
 )
 
 func TestMain(m *testing.M) {

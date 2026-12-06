@@ -1,8 +1,8 @@
-// Package config holds everything mongocsv remembers between runs: saved
+// Package config holds everything mongoscoop remembers between runs: saved
 // connections, saved scripts and the few settings there are.
 //
 // It is one JSON file, mode 0600, because it holds database passwords. Point
-// MONGOCSV_HOME at a directory to move it (the RPM's service does).
+// MONGOSCOOP_HOME at a directory to move it (the RPM's service does).
 package config
 
 import (
@@ -22,10 +22,10 @@ import (
 	"time"
 )
 
-// Version is what `mongocsv --version` prints for a plain `go build`. The RPM
+// Version is what `mongoscoop --version` prints for a plain `go build`. The RPM
 // spec is the source of truth for released builds, and the release build passes
 // its own value in.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 const (
 	DefaultMongoshBin     = "mongosh"
@@ -76,14 +76,14 @@ func Default() *Config {
 
 // Dir is where the config, the run history and the CSVs live.
 func Dir() (string, error) {
-	if home := strings.TrimSpace(os.Getenv("MONGOCSV_HOME")); home != "" {
+	if home := strings.TrimSpace(os.Getenv("MONGOSCOOP_HOME")); home != "" {
 		return home, nil
 	}
 	base, err := os.UserConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("cannot find a config directory (set MONGOCSV_HOME): %w", err)
+		return "", fmt.Errorf("cannot find a config directory (set MONGOSCOOP_HOME): %w", err)
 	}
-	return filepath.Join(base, "mongocsv"), nil
+	return filepath.Join(base, "mongoscoop"), nil
 }
 
 // Path is the default config file.
@@ -291,7 +291,7 @@ func (c *Config) FindConnection(idOrName string) (Connection, bool) {
 	return Connection{}, false
 }
 
-// FindScript accepts a name, for `mongocsv run --script-name`.
+// FindScript accepts a name, for `mongoscoop run --script-name`.
 func (c *Config) FindScript(idOrName string) (Script, bool) {
 	want := strings.TrimSpace(idOrName)
 	if want == "" {

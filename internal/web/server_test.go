@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Habeeb556/mongocsv/internal/config"
-	"github.com/Habeeb556/mongocsv/internal/testfake"
+	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/testfake"
 )
 
 func TestMain(m *testing.M) {
@@ -22,8 +22,14 @@ func TestMain(m *testing.M) {
 
 func newServer(t *testing.T, token string) http.Handler {
 	t.Helper()
+	_, handler := newTestServer(t, token)
+	return handler
+}
+
+func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
+	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("MONGOCSV_HOME", dir)
+	t.Setenv("MONGOSCOOP_HOME", dir)
 	t.Setenv(testfake.ModeEnv, "1")
 
 	cfg, err := config.Load(filepath.Join(dir, "config.json"))
@@ -38,7 +44,7 @@ func newServer(t *testing.T, token string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return server.Handler()
+	return server, server.Handler()
 }
 
 func post(t *testing.T, handler http.Handler, path, body string) *httptest.ResponseRecorder {
@@ -83,7 +89,7 @@ func TestPageAndState(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("page: %d", page.Code)
 	}
-	if !strings.Contains(page.Body.String(), "Mongo&nbsp;CSV") {
+	if !strings.Contains(page.Body.String(), "Mongo&nbsp;Scoop") {
 		t.Error("the page does not look like the UI")
 	}
 
@@ -220,7 +226,7 @@ func TestSavedPasswordSurvivesAnEmptyField(t *testing.T) {
 		t.Fatalf("save: %d %s", recorder.Code, recorder.Body)
 	}
 
-	dir := os.Getenv("MONGOCSV_HOME")
+	dir := os.Getenv("MONGOSCOOP_HOME")
 	cfg, err := config.Load(filepath.Join(dir, "config.json"))
 	if err != nil {
 		t.Fatal(err)
