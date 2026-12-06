@@ -89,14 +89,26 @@ jobs:
           "$HOME/.local/bin/mongosh" --version
 
       - name: Live tests
-        run: go test ./internal/mongosh -run 'TestLive' -v
+        run: |
+          set -o pipefail
+          if ! go test ./internal/mongosh -run 'TestLive' -v 2>&1 | tee /tmp/live.log; then
+            echo "::error title=live test failure::$(tail -c 1200 /tmp/live.log | tr '\n' '|' | sed 's/%/%25/g')"
+            exit 1
+          fi
 
       - name: Seed the demo data and export a CSV through the CLI
         run: |
-          set -eux
+          set -o pipefail
+          set -x
           go build -trimpath -o "$PWD/mongoscoop" ./cmd/mongoscoop
           chmod +x test/demo.sh packaging/build-rpm.sh
-          PATH="$PWD:$PATH" test/demo.sh
-          test -s test/out.csv
-          grep -q '^month,orders,revenue' test/out.csv
-          awk -F, 'NR > 1 { n++ } END { exit (n == 12 ? 0 : 1) }' test/out.csv
+          fail() {
+            echo "::error title=demo failure::$(tail -c 1200 /tmp/demo.log | tr '\n' '|' | sed 's/%/%25/g')"
+            exit 1
+          }
+          PATH="$PWD:$PATH" test/demo.sh 2>&1 | tee /tmp/demo.log || fail
+          test -s test/out.csv || fail
+          grep -q '^month,orders,revenue' test/out.csv || fail
+          rows=$(awk -F, 'NR > 1 { n++ } END { print n }' test/out.csv)
+          echo "data rows: $rows"
+          test "$rows" = 12 || { echo "::error title=demo rows::expected 12 months, got $rows"; exit 1; }
