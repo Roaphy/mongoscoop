@@ -185,7 +185,12 @@ with a green ping.
 ## 5. Paste a script
 
 In **2. Script**, give it a name, paste the JavaScript, **Save script**. It is
-normal `mongosh` code plus one function, `emit()`:
+normal `mongosh` code plus one function, `emit()`.
+
+**`emit(rows)` is what becomes the CSV.** Hand the documents you want in the
+file to `emit()` (or `emitRow()`). A query on its own is not exported, and
+`print()` output goes to **Script output**, not the file. The no-`emit()`
+fallback below is only a convenience.
 
 ```javascript
 const rows = db.getCollection("orders")
@@ -206,9 +211,10 @@ emit(rows);
 
 ## 6. Run and download
 
-Press **Run and make the CSV**. The table shows the first 200 rows; **Download
-CSV** has all of them. Anything the script `print()`s lands under **Script
-output**, not in the file.
+Press **Run and make the CSV**. The CSV is built from the rows the script
+handed to `emit()`; the table shows the first 200 rows and **Download CSV** has
+all of them. Anything the script `print()`s lands under **Script output**, not
+in the file.
 
 Under **History** there are two clean-up buttons, so nobody has to delete files
 over SSH: **Delete empty runs** removes the runs that exported no rows (a script
