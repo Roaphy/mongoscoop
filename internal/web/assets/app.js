@@ -396,17 +396,26 @@ byId("conn-delete").addEventListener("click", async () => {
   }
 });
 
+// Test and Databases work on the form as it is, without saving first. An empty
+// password box on a saved connection is filled by the server from the saved
+// one, so the browser never has to send a password back.
 byId("conn-test").addEventListener("click", async () => {
-  if (!editing.connectionId) {
-    setStatus(byId("conn-status"), "Save the connection first, then test it.", "bad");
+  const payload = currentConnectionPayload();
+  if (payload.mode === "uri") {
+    const saved = state.connections.find((c) => c.id === editing.connectionId);
+    if (!payload.uri && !(saved && saved.uri_set)) {
+      setStatus(byId("conn-status"), "Paste the connection string.", "bad");
+      byId("conn-uri").focus();
+      return;
+    }
+  } else if (!payload.host) {
+    setStatus(byId("conn-status"), "Host is required.", "bad");
     return;
   }
   setBusy(true);
   setStatus(byId("conn-status"), "Connecting…");
   try {
-    await api("/api/connection", currentConnectionPayload());
-    await loadState(editing.connectionId);
-    const answer = await api("/api/connection/test", { id: editing.connectionId });
+    const answer = await api("/api/connection/test", payload);
     if (answer.ok) {
       setStatus(byId("conn-status"), "Connected in " + formatMs(answer.duration_ms) + ".", "good");
     } else {
@@ -420,15 +429,21 @@ byId("conn-test").addEventListener("click", async () => {
 });
 
 byId("conn-databases").addEventListener("click", async () => {
-  if (!editing.connectionId) {
-    setStatus(byId("conn-status"), "Save the connection first.", "bad");
+  const payload = currentConnectionPayload();
+  if (payload.mode === "uri") {
+    const saved = state.connections.find((c) => c.id === editing.connectionId);
+    if (!payload.uri && !(saved && saved.uri_set)) {
+      setStatus(byId("conn-status"), "Paste the connection string.", "bad");
+      byId("conn-uri").focus();
+      return;
+    }
+  } else if (!payload.host) {
+    setStatus(byId("conn-status"), "Host is required.", "bad");
     return;
   }
   setBusy(true);
   try {
-    await api("/api/connection", currentConnectionPayload());
-    await loadState(editing.connectionId);
-    const answer = await api("/api/connection/databases", { id: editing.connectionId });
+    const answer = await api("/api/connection/databases", payload);
     const list = byId("db-list");
     list.replaceChildren();
     if (!answer.ok) {

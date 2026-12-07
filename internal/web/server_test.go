@@ -225,6 +225,63 @@ func TestConnectionTestListsDatabases(t *testing.T) {
 	}
 }
 
+func TestConnectionCanBeTestedBeforeSaving(t *testing.T) {
+	handler := newServer(t, "")
+
+	body := `{"name":"Unsaved","host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"testuser","password":"testpass","mode":"fields"}`
+	test := post(t, handler, "/api/connection/test", body)
+	if !strings.Contains(test.Body.String(), `"ok":true`) {
+		t.Fatalf("test = %s", test.Body)
+	}
+	databases := post(t, handler, "/api/connection/databases", body)
+	if !strings.Contains(databases.Body.String(), "warehouse") {
+		t.Fatalf("databases = %s", databases.Body)
+	}
+
+	// Testing must not create the connection.
+	state := get(t, handler, "/api/state")
+	if strings.Contains(state.Body.String(), "Unsaved") {
+		t.Errorf("a test saved the connection: %s", state.Body)
+	}
+
+	uri := `{"name":"Unsaved URI","mode":"uri","uri":"mongodb://testuser:testpass@localhost:27018/sales?authSource=admin"}`
+	test = post(t, handler, "/api/connection/test", uri)
+	if !strings.Contains(test.Body.String(), `"ok":true`) {
+		t.Fatalf("uri test = %s", test.Body)
+	}
+}
+
+func TestConnectionForTestInheritsTheSavedSecret(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	id := saveConnection(t, handler)
+
+	conn, _, ok := server.connectionForTest(connectionBody{
+		ID:       id,
+		Host:     "localhost",
+		Port:     "27018",
+		Username: "testuser",
+		Mode:     "fields",
+	})
+	if !ok {
+		t.Fatal("the entered connection was not built")
+	}
+	if conn.Password != "testpass" {
+		t.Errorf("password = %q, want the saved one", conn.Password)
+	}
+
+	// A URI connection with an empty box keeps the saved string.
+	saved := config.Connection{
+		ID:        "uri1",
+		Name:      "Pasted",
+		URIString: "mongodb://u:p@localhost:27018/sales?authSource=admin",
+	}
+	server.cfg.PutConnection(saved)
+	conn, _, ok = server.connectionForTest(connectionBody{ID: "uri1", Mode: "uri"})
+	if !ok || conn.URIString != saved.URIString {
+		t.Errorf("URI = %q, want the saved one", conn.URIString)
+	}
+}
+
 func TestPasswordIsNotEchoedBack(t *testing.T) {
 	handler := newServer(t, "")
 	saveConnection(t, handler)

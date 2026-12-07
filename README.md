@@ -158,8 +158,8 @@ ssh -N -L 8787:127.0.0.1:8787 root@dbserver
 
 ## 4. Connect it
 
-In **1. Connection** there are two ways to fill it in; either ends with **Save**,
-and **Test** proves the login works. Use the read-only user from
+In **1. Connection** there are two ways to fill it in; **Test** checks the
+values before you **Save** them. Use the read-only user from
 [step 2](#2-create-a-read-only-user).
 
 **Fields** — *Name* `Sales reporting`, *Host* `127.0.0.1`, *Port* `27017`,

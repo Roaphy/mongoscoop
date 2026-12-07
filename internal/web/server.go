@@ -456,16 +456,64 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID string `json:"id"`
+// connectionForTest returns what the form is showing without saving it: the
+// typed fields or pasted string, with an existing connection's saved password
+// filling an empty box, exactly as Save treats it. The old request shape, only
+// an id, still tests the saved connection.
+func (s *Server) connectionForTest(body connectionBody) (config.Connection, string, bool) {
+	uriMode := strings.TrimSpace(body.Mode) == "uri"
+	conn := config.Connection{
+		ID:           strings.TrimSpace(body.ID),
+		Name:         strings.TrimSpace(body.Name),
+		Host:         strings.TrimSpace(body.Host),
+		Port:         strings.TrimSpace(body.Port),
+		Database:     strings.Trim(strings.TrimSpace(body.Database), "/"),
+		AuthDatabase: strings.TrimSpace(body.AuthDatabase),
+		Username:     strings.TrimSpace(body.Username),
+		Password:     body.Password,
+		Options:      strings.TrimSpace(body.Options),
 	}
+	if uriMode {
+		conn.URIString = strings.TrimSpace(body.URI)
+	}
+	entered := conn.Host != ""
+	if uriMode {
+		entered = conn.URIString != ""
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bin := s.cfg.MongoshBin
+
+	if !entered {
+		if conn.ID == "" {
+			return config.Connection{}, bin, false
+		}
+		saved, ok := s.cfg.FindConnection(conn.ID)
+		if !ok {
+			return config.Connection{}, bin, false
+		}
+		return saved, bin, true
+	}
+
+	// An empty password box on an existing connection means "keep the saved
+	// one", so Test works on a form that was never saved again.
+	if conn.Password == "" && conn.ID != "" {
+		if saved, ok := s.cfg.FindConnection(conn.ID); ok {
+			conn.Password = saved.Password
+		}
+	}
+	return conn, bin, true
+}
+
+func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
+	var body connectionBody
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	conn, bin, ok := s.connection(body.ID)
+	conn, bin, ok := s.connectionForTest(body)
 	if !ok {
-		writeError(w, http.StatusNotFound, "no such connection")
+		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
 	}
 	uri, err := conn.URI()
@@ -490,15 +538,13 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID string `json:"id"`
-	}
+	var body connectionBody
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	conn, bin, ok := s.connection(body.ID)
+	conn, bin, ok := s.connectionForTest(body)
 	if !ok {
-		writeError(w, http.StatusNotFound, "no such connection")
+		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
 	}
 	uri, err := conn.URI()
