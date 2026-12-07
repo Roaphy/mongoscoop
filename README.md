@@ -1,8 +1,29 @@
 # mongoscoop
 
-MongoDB queries for people who do not use a shell: pick a saved connection, run a
-`mongosh` script in the browser, download the rows as a CSV. One static Go binary
-— no Node, no driver, no Python.
+[![packages](https://github.com/Roaphy/mongoscoop/actions/workflows/packages.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/packages.yml)
+[![latest release](https://img.shields.io/github/v/release/Roaphy/mongoscoop?display_name=tag&sort=semver)](https://github.com/Roaphy/mongoscoop/releases/latest)
+
+Export MongoDB query results to CSV from a browser page instead of a shell: pick
+a saved connection, run a `mongosh` script, download the rows as a CSV. One
+static Go binary — no Node, no driver, no Python.
+
+![The page: a saved connection, a mongosh script, and the Run card](docs/screenshot.png)
+
+Installed once on the database host with one command; after that everything —
+connections, scripts, CSVs — happens in the browser, and the command line is
+optional.
+
+Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone
+or replica set, including Atlas (`mongodb+srv://`). Every release is built and
+smoke-installed on RHEL 8, RHEL 9 and Ubuntu 22.04 in CI.
+
+## Why not `mongoexport`?
+
+`mongoexport` needs a `--fields` list for every export and the filter retyped
+for every run, and it is a shell command whoever holds the connection string has
+to remember. Here the query is a saved `mongosh` script that someone else can
+re-run from a page, and the CSV is one click — the same read-only login does the
+work either way, which is what keeps this safe to hand out.
 
 ## Install
 
@@ -10,10 +31,10 @@ The host needs `mongosh`, because mongoscoop runs it.
 
 ```bash
 # RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
-sudo dnf -y install ./mongoscoop-1.1.0-1.el9.x86_64.rpm
+sudo dnf -y install ./mongoscoop-*-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo apt-get install -y ./mongoscoop_1.1.0_amd64.deb
+sudo apt-get install -y ./mongoscoop_*_amd64.deb
 
 sudo systemctl enable --now mongoscoop
 ```
@@ -167,6 +188,11 @@ a time. The MongoDB login is what stops a write — the "Are you sure?" prompt i
 reminder, not a permission check. The password is passed to `mongosh` in its
 command line, so `ps` on the host can see it during a run: another reason for a
 read-only login.
+
+It makes no network calls of its own: the only outbound connection is the
+`mongosh` process talking to the server you configured. There is no telemetry and
+no update check. The page itself is plain HTTP with no TLS, so keep it on
+loopback or put it behind a reverse proxy that terminates TLS.
 
 ## Licence
 
