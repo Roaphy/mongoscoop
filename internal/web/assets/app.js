@@ -391,6 +391,12 @@ byId("conn-save").addEventListener("click", async () => {
     setStatus(byId("conn-status"), "Host is required.", "bad");
     return;
   }
+  // Saving an existing connection replaces it, so ask before doing that.
+  if (editing.connectionId) {
+    const saved = state.connections.find((c) => c.id === editing.connectionId);
+    const savedName = saved ? saved.name : "this connection";
+    if (!window.confirm("Overwrite the saved connection \"" + savedName + "\"? The saved values will be replaced.")) return;
+  }
   try {
     const answer = await api("/api/connection", payload);
     await loadState(answer.id);
@@ -514,6 +520,12 @@ byId("script-save").addEventListener("click", async () => {
     setStatus(byId("conn-status"), "Give the script a name before saving.", "warn");
     byId("script-name").focus();
     return;
+  }
+  // Saving an existing script replaces its code, so ask before doing that.
+  if (editing.scriptId) {
+    const saved = state.scripts.find((s) => s.id === editing.scriptId);
+    const savedName = saved ? saved.name : "this script";
+    if (!window.confirm("Overwrite the saved script \"" + savedName + "\"? The saved code will be replaced.")) return;
   }
   try {
     const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value });
