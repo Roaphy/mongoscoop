@@ -132,7 +132,7 @@ main {
 
 .row { display: flex; align-items: center; gap: 8px; }
 .row.wrap { flex-wrap: wrap; }
-.row + .row, .row + .fields, .fields + .row, .row + .status { margin-top: 10px; }
+.row + .row, .row + .fields, .fields + .row, .row + .status, .field + .row { margin-top: 10px; }
 .details + .row { margin-top: 14px; }
 .mode-row { margin-top: 12px; }
 #conn-uri-fields { margin-top: 12px; }

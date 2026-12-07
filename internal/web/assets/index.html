@@ -33,6 +33,8 @@
         <button id="conn-new" class="ghost" type="button">New</button>
       </div>
 
+      <label class="field">Name<input id="conn-name" placeholder="Reporting replica" /></label>
+
       <div class="row wrap mode-row">
         <label class="checkbox"><input type="radio" name="conn-mode" value="fields" checked /> Host, port, login</label>
         <label class="checkbox"><input type="radio" name="conn-mode" value="uri" /> Connection string</label>
@@ -41,7 +43,6 @@
       <details class="details" id="conn-fields" open>
         <summary>Settings</summary>
         <div class="fields">
-          <label>Name<input id="conn-name" placeholder="Reporting replica" /></label>
           <label>Host<input id="conn-host" placeholder="localhost" /></label>
           <label>Port<input id="conn-port" inputmode="numeric" placeholder="27017" /></label>
           <label>Database<input id="conn-db" placeholder="sales" /></label>
