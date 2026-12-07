@@ -37,7 +37,7 @@ instead of talking to MongoDB.
 
 ```bash
 mongosh --version                                        # 1. is mongosh there?
-sudo dnf -y install ./mongoscoop-1.0.0-1.el9.x86_64.rpm  # 2. install (.el8 for RHEL 8)
+sudo dnf -y install ./mongoscoop-1.1.0-1.el9.x86_64.rpm  # 2. install (.el8 for RHEL 8)
 sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
 systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 ```
@@ -46,7 +46,7 @@ systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 
 ```bash
 mongosh --version                                        # 1. is mongosh there?
-sudo apt-get install -y ./mongoscoop_1.0.0_amd64.deb     # 2. install
+sudo apt-get install -y ./mongoscoop_1.1.0_amd64.deb     # 2. install
 sudo systemctl enable --now mongoscoop                   # 3. start: 127.0.0.1:8787
 systemctl status mongoscoop --no-pager | head -n 5       # 4. active (running)
 ```
