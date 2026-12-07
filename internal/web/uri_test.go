@@ -51,7 +51,7 @@ func TestURIStringIsRequiredAndChecked(t *testing.T) {
 	}
 }
 
-func TestSwitchingBackToFieldsClearsTheURI(t *testing.T) {
+func TestSwitchingToFieldsKeepsTheSavedURI(t *testing.T) {
 	handler := newServer(t, "")
 
 	saved := post(t, handler, "/api/connection", `{"name":"Pasted","mode":"uri","uri":"`+pastedURI+`"}`)
@@ -65,12 +65,27 @@ func TestSwitchingBackToFieldsClearsTheURI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Reusing the id with the other mode cannot replace the URI.
 	fields := post(t, handler, "/api/connection",
 		`{"id":"`+answer.ID+`","name":"Pasted","mode":"fields","host":"localhost","port":"27018"}`)
-	if fields.Code != http.StatusOK {
-		t.Fatalf("save: %d %s", fields.Code, fields.Body)
+	if fields.Code != http.StatusBadRequest {
+		t.Fatalf("save over the uri: %d %s", fields.Code, fields.Body)
 	}
-	if body := get(t, handler, "/api/state").Body.String(); strings.Contains(body, `"uri_set":true`) {
-		t.Errorf("the connection string should be gone after switching to fields: %s", body)
+	if body := get(t, handler, "/api/state").Body.String(); !strings.Contains(body, `"uri_set":true`) {
+		t.Errorf("the connection string should still be there: %s", body)
+	}
+
+	// Without the id it is a new connection, and the URI stays.
+	fields = post(t, handler, "/api/connection",
+		`{"name":"Fields","mode":"fields","host":"localhost","port":"27018"}`)
+	if fields.Code != http.StatusOK {
+		t.Fatalf("save the new fields connection: %d %s", fields.Code, fields.Body)
+	}
+	body := get(t, handler, "/api/state").Body.String()
+	if !strings.Contains(body, `"uri_set":true`) {
+		t.Errorf("the connection string is gone after adding fields: %s", body)
+	}
+	if strings.Count(body, `"name":"Pasted"`) != 1 {
+		t.Errorf("the saved URI connection disappeared: %s", body)
 	}
 }

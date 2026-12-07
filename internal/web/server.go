@@ -394,18 +394,38 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
-		URIString:    strings.TrimSpace(body.URI),
 	}
+	var saved config.Connection
+	var exists bool
+	if conn.ID != "" {
+		for _, existing := range s.cfg.Connections {
+			if existing.ID == conn.ID {
+				saved, exists = existing, true
+				break
+			}
+		}
+	}
+
+	// A saved connection keeps its type. Turning a URI into host/port/login (or
+	// the reverse) would silently drop the saved connection string, so that is
+	// a new connection instead of an edit.
+	savedIsURI := exists && saved.URIString != ""
+	if exists && savedIsURI != uriMode {
+		s.mu.Unlock()
+		if savedIsURI {
+			writeError(w, http.StatusBadRequest, "this saved connection is a connection string; press New to save host, port and login as a separate connection")
+		} else {
+			writeError(w, http.StatusBadRequest, "this saved connection uses host, port and login; press New to save a connection string as a separate connection")
+		}
+		return
+	}
+
 	if uriMode {
+		conn.URIString = strings.TrimSpace(body.URI)
 		// An empty box on an existing connection means "keep the one you
 		// saved", exactly like the password field.
-		if conn.URIString == "" && conn.ID != "" {
-			for _, existing := range s.cfg.Connections {
-				if existing.ID == conn.ID {
-					conn.URIString = existing.URIString
-					break
-				}
-			}
+		if conn.URIString == "" && exists {
+			conn.URIString = saved.URIString
 		}
 		if conn.URIString == "" {
 			s.mu.Unlock()
@@ -420,13 +440,8 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// An empty password field means "leave the saved one alone", so the form
 	// never has to show a password back to the browser.
-	if conn.Password == "" && conn.ID != "" {
-		for _, existing := range s.cfg.Connections {
-			if existing.ID == conn.ID {
-				conn.Password = existing.Password
-				break
-			}
-		}
+	if conn.Password == "" && exists {
+		conn.Password = saved.Password
 	}
 	id := s.cfg.PutConnection(conn)
 	err := s.cfg.Save()

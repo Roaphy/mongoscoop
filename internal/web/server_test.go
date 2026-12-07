@@ -317,6 +317,76 @@ func TestSavedPasswordSurvivesAnEmptyField(t *testing.T) {
 	}
 }
 
+func TestChangingAConnectionsTypeNeedsANewConnection(t *testing.T) {
+	handler := newServer(t, "")
+
+	uriSave := post(t, handler, "/api/connection",
+		`{"name":"Pasted","mode":"uri","uri":"mongodb://u:p@localhost:27018/sales?authSource=admin"}`)
+	if uriSave.Code != http.StatusOK {
+		t.Fatalf("save uri: %d %s", uriSave.Code, uriSave.Body)
+	}
+	var answer struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(uriSave.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	fieldsSave := post(t, handler, "/api/connection",
+		`{"id":"`+answer.ID+`","name":"Pasted","host":"localhost","port":"27018","mode":"fields"}`)
+	if fieldsSave.Code != http.StatusBadRequest {
+		t.Fatalf("fields save over a uri: %d %s", fieldsSave.Code, fieldsSave.Body)
+	}
+	if !strings.Contains(fieldsSave.Body.String(), "press New") {
+		t.Errorf("message = %s", fieldsSave.Body)
+	}
+
+	// The saved connection string is still there.
+	dir := os.Getenv("MONGOSCOOP_HOME")
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, ok := cfg.FindConnection(answer.ID)
+	if !ok || conn.URIString == "" {
+		t.Errorf("the saved connection string was lost: %+v", conn)
+	}
+
+	// The reverse: a fields connection cannot become a URI in place.
+	fieldsID := saveConnection(t, handler)
+	uriOverFields := post(t, handler, "/api/connection",
+		`{"id":"`+fieldsID+`","name":"Reporting","mode":"uri","uri":"mongodb://u:p@localhost:27018/sales?authSource=admin"}`)
+	if uriOverFields.Code != http.StatusBadRequest {
+		t.Fatalf("uri save over fields: %d %s", uriOverFields.Code, uriOverFields.Body)
+	}
+	cfg, err = config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, ok = cfg.FindConnection(fieldsID)
+	if !ok || conn.URIString != "" {
+		t.Errorf("the fields connection changed: %+v", conn)
+	}
+}
+
+func TestFieldsSaveIgnoresAConnectionString(t *testing.T) {
+	handler := newServer(t, "")
+	recorder := post(t, handler, "/api/connection",
+		`{"name":"Fields","host":"localhost","port":"27018","mode":"fields","uri":"mongodb://u:p@localhost:27018/sales?authSource=admin"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", recorder.Code, recorder.Body)
+	}
+
+	dir := os.Getenv("MONGOSCOOP_HOME")
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Connections) != 1 || cfg.Connections[0].URIString != "" {
+		t.Errorf("a fields connection kept the string: %+v", cfg.Connections)
+	}
+}
+
 func TestCrossOriginPostIsRefused(t *testing.T) {
 	handler := newServer(t, "")
 	request := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{}`))

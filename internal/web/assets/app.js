@@ -85,9 +85,7 @@ async function loadState(connectionId, scriptId) {
 
   const connectionSelect = byId("conn-select");
   connectionSelect.replaceChildren();
-  if (!state.connections.length) {
-    connectionSelect.append(option("", "No connection saved yet"));
-  }
+  connectionSelect.append(option("", state.connections.length ? "— new connection —" : "No connection saved yet"));
   for (const connection of state.connections) {
     const where = connection.uri_set ? "connection string" : connection.host + ":" + connection.port;
     connectionSelect.append(option(connection.id, connection.name + "  ·  " + where));
@@ -95,7 +93,7 @@ async function loadState(connectionId, scriptId) {
   const wanted = connectionId !== undefined
     ? connectionId
     : editing.connectionId || (state.connections[0] ? state.connections[0].id : "");
-  editing.connectionId = state.connections.some((c) => c.id === wanted) ? wanted : (state.connections[0] ? state.connections[0].id : "");
+  editing.connectionId = state.connections.some((c) => c.id === wanted) ? wanted : "";
   connectionSelect.value = editing.connectionId;
   fillConnection(editing.connectionId);
 
@@ -136,6 +134,26 @@ function setConnectionMode(mode) {
   }
   byId("conn-fields").classList.toggle("hidden", isURI);
   byId("conn-uri-fields").classList.toggle("hidden", !isURI);
+}
+
+// Changing the kind of a saved connection is a new connection, not an edit:
+// the saved one keeps its connection string (or its host and login) untouched.
+function changeConnectionMode(mode) {
+  setConnectionMode(mode);
+  const saved = state.connections.find((c) => c.id === editing.connectionId);
+  if (!saved) return;
+  const savedMode = saved.uri_set ? "uri" : "fields";
+  if (savedMode === mode) return;
+
+  editing.connectionId = "";
+  byId("conn-select").value = "";
+  if (byId("conn-name").value.trim() === saved.name) {
+    byId("conn-name").value = "";
+  }
+  byId("conn-pass").placeholder = "password";
+  byId("conn-uri").placeholder = "mongodb://user:pass@host:27017/sales?authSource=admin";
+  setStatus(byId("conn-status"), "New connection — the saved one is unchanged.");
+  updateTarget();
 }
 
 function fillConnection(id) {
@@ -341,7 +359,9 @@ function renderResult(result) {
 }
 
 for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
-  radio.addEventListener("change", () => setConnectionMode(radio.value));
+  radio.addEventListener("change", () => {
+    if (radio.checked) changeConnectionMode(radio.value);
+  });
 }
 
 byId("conn-select").addEventListener("change", (event) => {
@@ -527,7 +547,7 @@ async function pruneHistory(mode, question) {
   const status = byId("history-status");
   try {
     const answer = await api("/api/runs/delete", { mode });
-    await loadState();
+    await loadState(editing.connectionId, editing.scriptId);
     setStatus(status, answer.deleted === 1 ? "Deleted 1 run and its CSV." : "Deleted " + answer.deleted + " runs and their CSVs.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
