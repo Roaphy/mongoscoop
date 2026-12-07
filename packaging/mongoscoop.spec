@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        1.1.1
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -90,17 +90,11 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
-* Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.1-1
+* Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
 - Fixed: a config.json written by 1.0.0 has no "bind" or "port" line, so the
   documented edit to open the page to the LAN matched nothing and the service
   stayed on 127.0.0.1:8787. The start-up now writes those two settings into an
   older config file.
-- Docs: the README is about half its length. Install, first sign-in, the
-  read-only user, a connection, a script and the network steps are short
-  sections, the settings and the troubleshooting notes are tables, and the LAN
-  steps end with `ss -tunlp | grep 8787` so the result is checked, not assumed.
-
-* Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
 - Fixed: a saved connection no longer loses its stored values when the form is
   switched between host fields and a pasted connection string; the switch
   detaches into a new unsaved connection instead of emptying the saved login.
@@ -133,7 +127,10 @@ exit 0
   remove and delete it on purge.
 - Docs: the README documents emit() as what fills the CSV, the first sign-in and
   `mongoscoop passwd`, and the config-based bind; the test instructions are gone
-  and the whole file is shorter.
+  and the whole file is about half its length. Install, first sign-in, the
+  read-only user, a connection, a script and the network steps are short
+  sections, the settings and the troubleshooting notes are tables, and the LAN
+  steps end with `ss -tunlp | grep 8787` so the result is checked, not assumed.
 - CI: artifacts are named per format (pkg-rpm-el8, pkg-rpm-el9, pkg-deb-22.04),
   and a v* tag attaches both formats to the release.
 

@@ -10,10 +10,10 @@ The host needs `mongosh`, because mongoscoop runs it.
 
 ```bash
 # RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
-sudo dnf -y install ./mongoscoop-1.1.1-1.el9.x86_64.rpm
+sudo dnf -y install ./mongoscoop-1.1.0-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo apt-get install -y ./mongoscoop_1.1.1_amd64.deb
+sudo apt-get install -y ./mongoscoop_1.1.0_amd64.deb
 
 sudo systemctl enable --now mongoscoop
 ```
