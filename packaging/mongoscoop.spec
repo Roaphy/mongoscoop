@@ -91,37 +91,40 @@ exit 0
 
 %changelog
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
-- Where the page listens moved out of the systemd unit and into the config:
-  "bind" and "port" in config.json. The file is written on the first start and
-  the packaged unit runs a plain `mongoscoop gui --open=false`, so opening it to
-  the LAN is one edit to /var/lib/mongoscoop/config.json and a restart, with no
-  drop-in. --bind/--port on the command line still override the file.
-- A connection can be tried before it is saved: Test runs the typed values and
-  Databases lists what they reach, and neither writes anything to the config.
-- mongosh errors now name the server they came from (host:port) and drop its
+- Fixed: a saved connection no longer loses its stored values when the form is
+  switched between host fields and a pasted connection string; the switch
+  detaches into a new unsaved connection instead of emptying the saved login.
+- Fixed: mongosh errors name the server they came from (host:port) and drop its
   "Connecting to:" preamble, and a probe gets 45 seconds so its own
   server-selection message shows instead of a bare timeout.
-- A saved connection keeps its stored values when the form is switched between
-  host fields and a pasted connection string: the switch detaches into a new
-  unsaved connection instead of emptying the saved login.
-- Saving over an existing connection or script asks before it replaces it.
-- The connection Name is visible in both connection modes, instead of hiding
-  behind whichever mode is not selected.
-- The history keeps the last 25 runs instead of 50, every row has its own
-  Delete for that run and its CSV, and "Delete empty runs" / "Clear history"
-  still prune in bulk. The CSV link and the Delete button no longer touch.
-- The first sign-in is admin/admin; the page blocks everything else until the
-  password is changed, and the new one is stored as a salted PBKDF2-SHA256 hash
-  in the config. A LAN bind no longer needs a plaintext MONGOSCOOP_TOKEN in the
-  unit, and `mongoscoop passwd` resets the password offline.
-- README: emit() is documented as what fills the CSV, with the print() and
-  JSON-array fallbacks spelled out, next to the first sign-in, the password
-  reset and the config-based bind. Test instructions are gone from it.
-- Ubuntu and Debian package: one .deb for amd64, assembled with dpkg-deb on
-  ubuntu:22.04 and installed, run and asked for its state in CI the same way the
-  RPMs are, with maintainer scripts that create the account and its data
-  directory, keep /var/lib/mongoscoop on remove and delete it on purge.
-- CI artifacts are named per format: pkg-rpm-el8, pkg-rpm-el9 and pkg-deb-22.04,
+- Fixed: saving over an existing connection or script asks first instead of
+  replacing it silently.
+- Fixed: the CSV link and the Delete button in a history row no longer touch.
+- Fixed: the release workflow checks the tag out before the notes are written, so
+  a v* tag publishes the release instead of failing at that step.
+- New: the bind and port moved out of the systemd unit into the config, as
+  "bind" and "port" in config.json. The file is written on the first start and
+  the unit runs a plain `mongoscoop gui --open=false`, so opening the page to the
+  LAN is one edit to /var/lib/mongoscoop/config.json and a restart, with no
+  drop-in. --bind/--port on the command line still override it.
+- New: a connection can be tried before it is saved. Test runs the typed values
+  and Databases lists what they reach; neither writes anything to the config.
+- Changed: the history keeps the last 25 runs instead of 50, every row has its
+  own Delete for that run and its CSV, and "Delete empty runs" / "Clear history"
+  still prune in bulk.
+- Changed: the connection Name is visible in both connection modes, instead of
+  hiding behind whichever mode is not selected.
+- Changed: the first sign-in is admin/admin and the page blocks everything else
+  until the password is changed; the new one is stored as a salted
+  PBKDF2-SHA256 hash, and `mongoscoop passwd` resets it offline.
+- New: an Ubuntu and Debian .deb for amd64, built with dpkg-deb on ubuntu:22.04
+  and installed, run and queried in CI like the RPMs, with maintainer scripts
+  that create the account and its data directory, keep /var/lib/mongoscoop on
+  remove and delete it on purge.
+- Docs: the README documents emit() as what fills the CSV, the first sign-in and
+  `mongoscoop passwd`, and the config-based bind; the test instructions are gone
+  and the whole file is shorter.
+- CI: artifacts are named per format (pkg-rpm-el8, pkg-rpm-el9, pkg-deb-22.04),
   and a v* tag attaches both formats to the release.
 
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.0.0-1
