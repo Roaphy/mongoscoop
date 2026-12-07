@@ -119,3 +119,61 @@ func TestTimeout(t *testing.T) {
 		t.Fatal("a cancelled run has to fail")
 	}
 }
+
+func TestTimeoutNamesTheServer(t *testing.T) {
+	t.Setenv(testfake.ModeEnv, "1")
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	_, err := Runner{Bin: os.Args[0]}.Run(ctx, "mongodb://testuser:s3cret@10.0.0.5:27017/sales", "// FAKE_SLOW")
+	if err == nil {
+		t.Fatal("a timed out run has to fail")
+	}
+	if !strings.Contains(err.Error(), "10.0.0.5:27017") {
+		t.Errorf("error = %v, want the server address", err)
+	}
+	if strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("error leaks the password: %v", err)
+	}
+}
+
+func TestErrorNamesTheServerWithoutCredentials(t *testing.T) {
+	_, err := runner(t).Run(context.Background(), "mongodb://testuser:s3cret@db.example:27017/sales", "// FAKE_FAIL")
+	if err == nil {
+		t.Fatal("a failing script has to return an error")
+	}
+	if !strings.Contains(err.Error(), "db.example:27017") {
+		t.Errorf("error = %v, want the server address", err)
+	}
+	if !strings.Contains(err.Error(), "Authentication failed") {
+		t.Errorf("error = %v, want mongosh's message", err)
+	}
+	if strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("error leaks the password: %v", err)
+	}
+}
+
+func TestFirstErrorLineSkipsThePreamble(t *testing.T) {
+	stderr := "Current Mongosh Log ID: abc\nConnecting to: mongodb://10.0.0.5:27017/\nMongoServerSelectionError: Socket 'connect' timed out after 30001ms\n"
+	if got := firstErrorLine(stderr, ""); !strings.Contains(got, "MongoServerSelectionError") {
+		t.Errorf("firstErrorLine = %q, want the server selection error", got)
+	}
+}
+
+func TestFirstErrorLineDoesNotLeakTheConnectionString(t *testing.T) {
+	stderr := "Current Mongosh Log ID: abc\nConnecting to: mongodb://testuser:s3cret@10.0.0.5:27017/\n"
+	if got := firstErrorLine(stderr, ""); got != "" {
+		t.Errorf("firstErrorLine = %q, want no preamble", got)
+	}
+}
+
+func TestFirstErrorLineRedactsCredentials(t *testing.T) {
+	stderr := "MongoServerError: failed for mongodb://testuser:s3cret@10.0.0.5:27017/\n"
+	got := firstErrorLine(stderr, "")
+	if strings.Contains(got, "s3cret") {
+		t.Errorf("firstErrorLine = %q, leaks the password", got)
+	}
+	if !strings.Contains(got, "10.0.0.5:27017") {
+		t.Errorf("firstErrorLine = %q, want the address", got)
+	}
+}

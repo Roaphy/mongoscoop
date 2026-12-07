@@ -34,6 +34,11 @@ const (
 	previewRows  = 200
 	maxBodyBytes = 8 << 20
 
+	// A probe is the Test button or the database list. mongosh's own server
+	// selection can spend 30s on a bad host, so give it room to report the
+	// address it tried instead of killing it with a vague time-limit error.
+	probeTimeout = 45 * time.Second
+
 	appName = "mongoscoop"
 
 	// The first sign-in on a fresh install. The page forces a password change
@@ -522,7 +527,7 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	started := time.Now()
 	answer, err := mongosh.Runner{Bin: bin}.Ping(ctx, uri)
@@ -553,7 +558,7 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	names, err := mongosh.Runner{Bin: bin}.Databases(ctx, uri)
 	if err != nil {

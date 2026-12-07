@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,14 +119,20 @@ func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, 
 		if errors.As(err, &execErr) {
 			return res, fmt.Errorf("%w (%s)", ErrNotFound, r.bin())
 		}
-		if ctx.Err() == context.DeadlineExceeded {
-			return res, errors.New("mongosh was still running when the time limit ran out")
-		}
+		// Name the server in every failure: a wrong host is the most common
+		// mistake, and "connection failed" alone does not say which one.
+		label := serverLabel(uri)
 		detail := firstErrorLine(res.Stderr, res.Stdout)
-		if detail == "" {
-			return res, fmt.Errorf("mongosh failed: %v", err)
+		if ctx.Err() == context.DeadlineExceeded {
+			if detail != "" {
+				return res, fmt.Errorf("mongosh did not finish before the time limit for %s: %s", label, detail)
+			}
+			return res, fmt.Errorf("mongosh did not finish before the time limit for %s; check the host/IP, port and network", label)
 		}
-		return res, errors.New(detail)
+		if detail == "" {
+			return res, fmt.Errorf("%s: mongosh failed: %v", label, err)
+		}
+		return res, fmt.Errorf("%s: %s", label, detail)
 	}
 
 	cols, rows, logLines, err := parse(res.Stdout)
@@ -147,17 +154,67 @@ func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, 
 	return res, nil
 }
 
+// serverLabel is the host and port from the connection string, without the
+// username and password, for error messages. mongosh's "server selection
+// timed out" error does not always include the address it tried.
+func serverLabel(uri string) string {
+	parsed, err := url.Parse(uri)
+	if err != nil || parsed.Host == "" {
+		return "the server"
+	}
+	return parsed.Host
+}
+
+// firstErrorLine finds the useful line in mongosh's output. It prints a log id
+// and the connection string before the actual error, and on a timeout the
+// useful line may be the last one.
 func firstErrorLine(stderr, stdout string) string {
-	for _, block := range []string{stderr, stdout} {
+	blocks := []string{stderr, stdout}
+	for _, block := range blocks {
 		for _, line := range strings.Split(block, "\n") {
 			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, markerColumns) || strings.HasPrefix(line, markerRows) {
+			if line == "" || isMongoshPreamble(line) || strings.HasPrefix(line, markerColumns) || strings.HasPrefix(line, markerRows) {
 				continue
 			}
-			return line
+			lower := strings.ToLower(line)
+			if strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "refused") || strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout") {
+				return redactCredentials(line)
+			}
+		}
+	}
+	for _, block := range blocks {
+		lines := strings.Split(block, "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := strings.TrimSpace(lines[i])
+			if line == "" || isMongoshPreamble(line) || strings.HasPrefix(line, markerColumns) || strings.HasPrefix(line, markerRows) {
+				continue
+			}
+			return redactCredentials(line)
 		}
 	}
 	return ""
+}
+
+// isMongoshPreamble skips the two lines mongosh prints before an error. The
+// "Connecting to" line contains the whole URI, including the password.
+func isMongoshPreamble(line string) bool {
+	return strings.HasPrefix(line, "Current Mongosh Log ID:") || strings.HasPrefix(line, "Connecting to:")
+}
+
+// redactCredentials hides a password if an error line happens to echo a
+// connection string.
+func redactCredentials(line string) string {
+	i := strings.Index(line, "://")
+	if i < 0 {
+		return line
+	}
+	rest := line[i+3:]
+	at := strings.Index(rest, "@")
+	slash := strings.IndexAny(rest, "/?")
+	if at < 0 || (slash >= 0 && slash < at) {
+		return line
+	}
+	return line[:i+3] + "****@" + rest[at+1:]
 }
 
 // parse cuts the marker lines out of stdout. Everything else is log output.
