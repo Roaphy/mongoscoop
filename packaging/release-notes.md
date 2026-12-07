@@ -8,19 +8,5 @@ One static Go binary that serves a small web page on the server and runs `mongos
 
 {{changes}}
 
-## Install
-
-```bash
-# RHEL, Rocky or Alma 9
-sudo dnf -y install ./mongoscoop-{{version}}-1.el9.x86_64.rpm
-
-# RHEL, Rocky or Alma 8
-sudo dnf -y install ./mongoscoop-{{version}}-1.el8.x86_64.rpm
-
-# Ubuntu 22.04/24.04 or Debian 12
-sudo apt-get install -y ./mongoscoop_{{version}}_amd64.deb
-
-sudo systemctl enable --now mongoscoop
-```
-
-It listens on `127.0.0.1:8787`. It needs `mongosh` on the same host and a **read-only** MongoDB user for the connection; the README covers both, the connection-string option, and opening the page to the LAN behind a password.
+The packages for RHEL 8, RHEL 9 and Ubuntu 22.04 are attached to this release;
+the README covers installing them, `mongosh`, and a read-only MongoDB user.
