@@ -1,5 +1,16 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
+  * Accounts and roles: an administrator adds people, their role and their
+    group, and a standard user only sees the connections given to them.
+  * Every export is private until it is shared with the owner's group or with
+    everyone signed in; the CSV download follows the same rule.
+  * A sign-in page with a session cookie replaces the browser's Basic-auth
+    pop-up, and administrators see every account's history.
+
+ -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Mon, 07 Dec 2026 21:30:00 +0000
+
+mongoscoop (1.1.0-1) jammy; urgency=medium
+
   * The first sign-in is admin/admin; the page forces a new password, stored as
     a salted hash in the config, so a LAN bind needs no plaintext token in the
     systemd unit.

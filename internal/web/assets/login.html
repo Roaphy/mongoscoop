@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in · Mongo Scoop</title>
+<link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+<main class="login-page">
+  <form id="login-form" class="gate-card login-card">
+    <div class="login-brand">
+      <img src="/assets/mongoscoop.svg" alt="" width="30" height="30" />
+      <h1>Mongo&nbsp;Scoop</h1>
+      <span class="brand-by">by <strong>Roaphy</strong></span>
+    </div>
+    <p class="hint">Sign in to run a script and take the CSV.</p>
+
+    <label class="field">Username
+      <input id="login-user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+    </label>
+    <label class="field">Password
+      <input id="login-pass" type="password" autocomplete="current-password" required />
+    </label>
+
+    <p id="login-status" class="status"></p>
+    <button id="login-button" class="primary" type="submit">Sign in</button>
+  </form>
+</main>
+
+<footer>
+  <span>&copy; 2026 Roaphy</span>
+  <span class="dot">&middot;</span>
+  <span>mongoscoop</span>
+</footer>
+
+<script>
+"use strict";
+
+const form = document.getElementById("login-form");
+const status = document.getElementById("login-status");
+const button = document.getElementById("login-button");
+
+document.getElementById("login-user").focus();
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  status.textContent = "";
+  status.className = "status";
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("login-user").value.trim(),
+        password: document.getElementById("login-pass").value
+      })
+    });
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = null;
+    }
+    if (!response.ok) {
+      status.textContent = (data && data.error) || "Cannot sign in.";
+      status.className = "status bad";
+      button.disabled = false;
+      document.getElementById("login-pass").value = "";
+      document.getElementById("login-pass").focus();
+      return;
+    }
+    window.location.href = "/";
+  } catch (error) {
+    status.textContent = "Cannot reach the server: " + error.message;
+    status.className = "status bad";
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

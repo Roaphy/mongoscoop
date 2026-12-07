@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        1.1.0
+Version:        2.0.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -37,6 +37,11 @@ and a history of the last 25 runs.
 
 The server listens on 127.0.0.1:8787 by default. The UI is plain HTML, comes
 from the binary itself, and needs no Node, no Python and no database driver.
+
+It is meant for a small team: an administrator adds the people who may sign in
+and the connections each of them may use, a standard user only sees what was
+given to them, and every export stays private until it is shared with the
+owner's group or with everyone.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -90,6 +95,35 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 2.0.0-1
+- New: accounts, in the People card. An administrator adds a person with a
+  username, a temporary password, a role and an optional group; a standard user
+  sees only the connections and scripts given to them and can only run them,
+  while adding and editing connections stays with the administrator.
+- New: every export is private to the person who ran it. Its Shared menu offers
+  only me, the owner's group, or public to anyone signed in, and the CSV
+  download follows the same rule, so somebody else's private export is a 404.
+- New: the administrator's history lists every account's runs with a Who column
+  and can download or delete them, while a standard user's Clear history only
+  clears their own runs.
+- New: a sign-in page in the same card as the password dialog, in place of the
+  browser's Basic-auth pop-up. A signed-in browser is remembered in an HttpOnly,
+  SameSite=Strict session cookie, and the header carries the name, Password and
+  Sign out.
+- Changed: the password dialog does both jobs. A first sign-in, or a temporary
+  password handed out by an administrator, asks only for the new one; a chosen
+  password has to be typed once more before it is replaced.
+- Changed: selecting a saved connection shows its configuration, with the
+  password in the connection string masked, instead of an empty box.
+- Changed: sessions live in memory, so restarting the service signs everyone
+  out, and connections, scripts and runs saved by 1.1 have no owner, so they
+  belong to the administrators until they are assigned.
+- Docs: the README gains a short People, and who sees what, section, and the
+  upgrade note about unowned 1.1 data.
+- CI: the package gate signs in through /api/login and a session cookie instead
+  of Basic auth, so the RPMs and the .deb are still installed, started and
+  queried against the real sign-in flow.
+
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
 - Fixed: a config.json written by 1.0.0 has no "bind" or "port" line, so the
   documented edit to open the page to the LAN matched nothing and the service

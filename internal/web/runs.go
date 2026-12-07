@@ -19,6 +19,13 @@ type runRecord struct {
 	DurationMS int64     `json:"duration_ms"`
 	Rows       int       `json:"rows"`
 	Columns    int       `json:"columns"`
+
+	// Owner is who ran it. Visibility is private, group or public; Group is the
+	// owner's group, kept with the run so a later move between groups does not
+	// re-share an old export.
+	Owner      string `json:"owner,omitempty"`
+	Visibility string `json:"visibility,omitempty"`
+	Group      string `json:"group,omitempty"`
 }
 
 // runStore keeps the CSV files and one index beside them. It keeps the last 25
@@ -133,6 +140,29 @@ func (rs *runStore) deleteOne(id string) (int, error) {
 // clear drops the whole history, CSVs included.
 func (rs *runStore) clear() (int, error) {
 	return rs.deleteMatching(func(runRecord) bool { return true })
+}
+
+// setVisibility records who a run is shared with and keeps the CSV where it is.
+func (rs *runStore) setVisibility(id, visibility, group string) (runRecord, bool, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+
+	runs, err := rs.load()
+	if err != nil {
+		return runRecord{}, false, err
+	}
+	for i := range runs {
+		if runs[i].ID != id {
+			continue
+		}
+		runs[i].Visibility = visibility
+		runs[i].Group = group
+		if err := rs.saveIndex(runs); err != nil {
+			return runRecord{}, false, err
+		}
+		return runs[i], true, nil
+	}
+	return runRecord{}, false, nil
 }
 
 func (rs *runStore) get(id string) (runRecord, bool) {

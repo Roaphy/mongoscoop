@@ -59,6 +59,19 @@ sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/confi
 sudo systemctl restart mongoscoop
 ```
 
+## People, and who sees what
+
+An administrator adds the people who may sign in in the **People** card: a
+username, a temporary password, and optionally a group. A standard user only sees
+the connections given to them and their own history; adding and editing
+connections stays with the administrator.
+
+Every run is private by default. Its **Shared** menu can open it to the owner's
+group, or to anyone signed in. Administrators see every account's history.
+
+Connections, scripts and runs saved by 1.1 have no owner, so they belong to the
+administrators until one is assigned in the owner menu.
+
 ## The MongoDB user
 
 Use a read-only login: a script is code, so it can only do what its login may do.
@@ -151,7 +164,7 @@ sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
 ## Config file
 
 `/var/lib/mongoscoop/config.json`, mode 0600 — it holds the connections **with
-their passwords** and the hashed login password.
+their passwords** and the hashed account passwords.
 
 | Key | Default | |
 | --- | --- | --- |

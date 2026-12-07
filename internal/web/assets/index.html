@@ -16,6 +16,12 @@
   </div>
   <div class="topbar-meta">
     <span id="busy" class="pill hidden">running&hellip;</span>
+    <span class="who">
+      <span id="who-name" class="who-name"></span>
+      <span id="who-role" class="who-role"></span>
+    </span>
+    <button id="who-password" class="mini ghost" type="button">Password</button>
+    <button id="who-signout" class="mini ghost" type="button">Sign out</button>
     <span id="version" class="muted"></span>
   </div>
 </header>
@@ -32,6 +38,8 @@
         <select id="conn-select" class="grow"></select>
         <button id="conn-new" class="ghost" type="button">New</button>
       </div>
+
+      <p id="conn-summary" class="conn-summary"></p>
 
       <label class="field">Name<input id="conn-name" placeholder="Reporting replica" /></label>
 
@@ -59,12 +67,17 @@
         </label>
       </div>
 
+      <label class="field" id="conn-owner-row">Visible to
+        <select id="conn-owner"></select>
+      </label>
+
       <div class="row wrap">
         <button id="conn-save" class="primary" type="button">Save</button>
         <button id="conn-test" type="button">Test</button>
         <button id="conn-databases" type="button">Databases</button>
         <button id="conn-delete" class="danger ghost" type="button">Delete</button>
       </div>
+      <p id="conn-readonly" class="hint hidden">An administrator set this connection up for you; it is read-only here.</p>
       <p id="conn-status" class="status"></p>
       <ul id="db-list" class="db-list hidden"></ul>
     </section>
@@ -121,7 +134,7 @@
     <section class="card">
       <header class="card-head">
         <h2>History</h2>
-        <span class="hint">the last 25 runs</span>
+        <span class="hint">your runs, and the ones shared with you</span>
       </header>
       <div class="row wrap history-actions">
         <button id="history-empty" class="ghost" type="button">Delete empty runs</button>
@@ -130,13 +143,45 @@
       </div>
       <div class="table-wrap"><table id="history"></table></div>
     </section>
+
+    <section id="users-card" class="card hidden">
+      <header class="card-head">
+        <h2>People</h2>
+        <span class="hint">who signs in, and their group</span>
+      </header>
+
+      <div class="table-wrap"><table id="users"></table></div>
+
+      <div class="fields">
+        <label>Username<input id="user-name" placeholder="sara" autocomplete="off" /></label>
+        <label>Temporary password<input id="user-pass" type="password" placeholder="leave empty to keep it" autocomplete="new-password" /></label>
+        <label>Role
+          <select id="user-role">
+            <option value="user">Standard user</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </label>
+        <label>Group<input id="user-group" placeholder="sales" /></label>
+      </div>
+
+      <div class="row wrap">
+        <button id="user-save" class="primary" type="button">Save person</button>
+        <button id="user-new" class="ghost" type="button">New person</button>
+        <button id="user-delete" class="danger ghost" type="button">Delete</button>
+      </div>
+      <p id="user-status" class="status"></p>
+      <p class="hint">A standard user only sees the connections and scripts given to them. A new password is temporary: the person replaces it at their next sign-in.</p>
+    </section>
   </div>
 </main>
 
 <div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
   <form id="password-form" class="gate-card">
-    <h2 id="password-gate-title">Set a new password</h2>
-    <p class="hint">The first sign-in is <code>admin</code> / <code>admin</code>. Change the password before using the tool.</p>
+    <h2 id="password-gate-title">Change your password</h2>
+    <p id="password-gate-hint" class="hint"></p>
+    <label class="field" id="password-current-row">Current password
+      <input id="password-current" type="password" autocomplete="current-password" />
+    </label>
     <label class="field">New password
       <input id="password-new" type="password" autocomplete="new-password" required minlength="8" />
     </label>
@@ -144,7 +189,10 @@
       <input id="password-confirm" type="password" autocomplete="new-password" required minlength="8" />
     </label>
     <p id="password-status" class="status"></p>
-    <button id="password-save" class="primary" type="submit">Save the new password</button>
+    <div class="row wrap gate-actions">
+      <button id="password-save" class="primary" type="submit">Save the new password</button>
+      <button id="password-cancel" class="ghost hidden" type="button">Cancel</button>
+    </div>
   </form>
 </div>
 

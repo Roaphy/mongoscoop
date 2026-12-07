@@ -25,13 +25,31 @@ import (
 // Version is what `mongoscoop --version` prints for a plain `go build`. The RPM
 // spec is the source of truth for released builds, and the release build passes
 // its own value in.
-const Version = "1.1.0"
+const Version = "2.0.0"
 
 const (
 	DefaultMongoshBin     = "mongosh"
 	DefaultTimeoutSeconds = 300
 	DefaultBind           = "127.0.0.1"
 	DefaultPort           = 8787
+)
+
+// DefaultUsername is the built-in administrator's name.
+const DefaultUsername = "admin"
+
+// The two kinds of account: an administrator runs the server, a standard user
+// only runs what was given to them.
+const (
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+)
+
+// Who a finished run is shared with. Private is the default: its owner and the
+// administrators, nobody else.
+const (
+	SharePrivate = "private"
+	ShareGroup   = "group"
+	SharePublic  = "public"
 )
 
 // Connection is one MongoDB server plus the login to use on it.
@@ -46,6 +64,10 @@ type Connection struct {
 	Password     string `json:"password"`
 	Options      string `json:"options"`
 
+	// Owner is the username this connection is for. An empty owner means the
+	// administrators only: a standard user never sees it.
+	Owner string `json:"owner,omitempty"`
+
 	// URIString is a whole connection string someone pasted (mongodb:// or
 	// mongodb+srv://), used instead of the fields above. It carries the
 	// password, so it is never sent back to the browser.
@@ -57,6 +79,24 @@ type Script struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Code string `json:"code"`
+
+	// Owner is the username that saved the script. Empty means it came from a
+	// release before accounts existed, so only an administrator sees it.
+	Owner string `json:"owner,omitempty"`
+}
+
+// User is one account that can sign in to the page.
+type User struct {
+	ID           string `json:"id"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"password_hash,omitempty"`
+	Role         string `json:"role"`
+	Group        string `json:"group,omitempty"`
+
+	// MustChange marks a password an administrator handed out: the page asks
+	// for a new one before the account can be used.
+	MustChange bool      `json:"must_change_password,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // Config is the whole state file.
@@ -66,6 +106,7 @@ type Config struct {
 	TimeoutSeconds int          `json:"timeout_seconds"`
 	Connections    []Connection `json:"connections"`
 	Scripts        []Script     `json:"scripts"`
+	Users          []User       `json:"users,omitempty"`
 
 	// Bind and Port are where the browser UI listens. They live here so a
 	// packaged install is moved to 0.0.0.0 or another port by editing this file
@@ -89,6 +130,7 @@ func Default() *Config {
 		TimeoutSeconds: DefaultTimeoutSeconds,
 		Connections:    []Connection{},
 		Scripts:        []Script{},
+		Users:          []User{},
 		Bind:           DefaultBind,
 		Port:           DefaultPort,
 	}
@@ -175,7 +217,38 @@ func (c *Config) normalize() {
 	}
 	for i := range c.Scripts {
 		c.Scripts[i].Name = strings.TrimSpace(c.Scripts[i].Name)
+		c.Scripts[i].Owner = strings.TrimSpace(c.Scripts[i].Owner)
 	}
+	c.normalizeUsers()
+}
+
+func (c *Config) normalizeUsers() {
+	kept := make([]User, 0, len(c.Users))
+	seen := map[string]bool{}
+	for _, user := range c.Users {
+		user.Username = strings.TrimSpace(user.Username)
+		if user.Username == "" {
+			continue
+		}
+		key := strings.ToLower(user.Username)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		user.Role = strings.ToLower(strings.TrimSpace(user.Role))
+		if user.Role != RoleAdmin {
+			user.Role = RoleUser
+		}
+		user.Group = strings.TrimSpace(user.Group)
+		if user.ID == "" {
+			user.ID = NewID()
+		}
+		if user.CreatedAt.IsZero() {
+			user.CreatedAt = time.Now().UTC()
+		}
+		kept = append(kept, user)
+	}
+	c.Users = kept
 }
 
 // Save writes the config privately: a temporary file, then a rename, so a
@@ -280,6 +353,60 @@ func (c Connection) URI() (string, error) {
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// Where is the readable half of a connection for menus and summaries: the host
+// and port for a pasted connection string, otherwise the typed host and port.
+func (c Connection) Where() string {
+	if raw := strings.TrimSpace(c.URIString); raw != "" {
+		if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+			return parsed.Host
+		}
+		return "connection string"
+	}
+	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
+	port := strings.TrimSpace(c.Port)
+	if port == "" {
+		port = "27017"
+	}
+	if host == "" {
+		return ""
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// DisplayURI is the connection string with its password masked. The page shows
+// this so a saved connection looks like what was saved, without the password
+// ever travelling back to the browser.
+func (c Connection) DisplayURI() string {
+	raw := strings.TrimSpace(c.URIString)
+	if raw == "" {
+		built, err := c.URI()
+		if err != nil {
+			return ""
+		}
+		raw = built
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if parsed.User == nil {
+		return raw
+	}
+	if _, hasPassword := parsed.User.Password(); !hasPassword {
+		return raw
+	}
+	// Rebuilt by hand: url.UserPassword would percent-encode the mask and show
+	// reader:%2A%2A%2A instead of reader:***.
+	masked := parsed.User.Username() + ":***"
+	if scheme := strings.Index(raw, "://"); scheme >= 0 {
+		prefix, remainder := raw[:scheme+3], raw[scheme+3:]
+		if at := strings.LastIndex(remainder, "@"); at >= 0 {
+			return prefix + masked + remainder[at:]
+		}
+	}
+	return raw
 }
 
 // checkURIString accepts a pasted connection string. Only the shape is
@@ -425,6 +552,100 @@ func (c *Config) RemoveConnection(id string) bool {
 		}
 	}
 	return false
+}
+
+// FindUser accepts a username or an id, ignoring case on the name.
+func (c *Config) FindUser(idOrName string) (User, bool) {
+	want := strings.TrimSpace(idOrName)
+	if want == "" {
+		return User{}, false
+	}
+	for _, user := range c.Users {
+		if user.ID == want {
+			return user, true
+		}
+	}
+	for _, user := range c.Users {
+		if strings.EqualFold(user.Username, want) {
+			return user, true
+		}
+	}
+	return User{}, false
+}
+
+// PutUser adds or replaces an account and returns its id. An existing account
+// keeps its id and creation date, so its history stays attached.
+func (c *Config) PutUser(user User) string {
+	user.Username = strings.TrimSpace(user.Username)
+	user.Role = strings.ToLower(strings.TrimSpace(user.Role))
+	if user.Role != RoleAdmin {
+		user.Role = RoleUser
+	}
+	user.Group = strings.TrimSpace(user.Group)
+	if user.ID == "" {
+		if existing, ok := c.FindUser(user.Username); ok {
+			user.ID = existing.ID
+			if user.PasswordHash == "" {
+				user.PasswordHash = existing.PasswordHash
+			}
+			if user.CreatedAt.IsZero() {
+				user.CreatedAt = existing.CreatedAt
+			}
+		}
+	}
+	if user.ID == "" {
+		user.ID = NewID()
+	}
+	if user.CreatedAt.IsZero() {
+		user.CreatedAt = time.Now().UTC()
+	}
+	for i := range c.Users {
+		if c.Users[i].ID == user.ID {
+			c.Users[i] = user
+			return user.ID
+		}
+	}
+	c.Users = append(c.Users, user)
+	return user.ID
+}
+
+// RemoveUser deletes an account by id or username.
+func (c *Config) RemoveUser(idOrName string) bool {
+	user, ok := c.FindUser(idOrName)
+	if !ok {
+		return false
+	}
+	for i := range c.Users {
+		if c.Users[i].ID == user.ID {
+			c.Users = append(c.Users[:i], c.Users[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// EnsureAdmin makes sure an administrator account exists, and reports whether
+// it had to write one. A config from 1.1 only carries a password hash, which
+// becomes the admin account's password.
+func (c *Config) EnsureAdmin() (User, bool) {
+	for _, user := range c.Users {
+		if user.Role == RoleAdmin {
+			if user.PasswordHash == "" && strings.TrimSpace(c.PasswordHash) != "" {
+				user.PasswordHash = c.PasswordHash
+				c.PutUser(user)
+				return user, true
+			}
+			return user, false
+		}
+	}
+	hash := strings.TrimSpace(c.PasswordHash)
+	admin := User{Username: DefaultUsername, Role: RoleAdmin, PasswordHash: hash, MustChange: hash == ""}
+	c.PutUser(admin)
+	saved, ok := c.FindUser(admin.Username)
+	if !ok {
+		return admin, true
+	}
+	return saved, true
 }
 
 // RemoveScript deletes by id and reports whether it was there.

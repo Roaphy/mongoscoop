@@ -6,7 +6,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -43,7 +42,7 @@ const (
 
 	// The first sign-in on a fresh install. The page forces a password change
 	// before anything else can be used.
-	DefaultUsername = "admin"
+	DefaultUsername = config.DefaultUsername
 	DefaultPassword = "admin"
 )
 
@@ -56,31 +55,40 @@ type Server struct {
 	runs    *runStore
 	busy    chan struct{}
 
-	// authMu guards the password as it can change while the server runs.
-	authMu       sync.RWMutex
-	passwordHash string
-	mustChange   bool
-	verified     map[string]struct{}
+	// sessionMu guards the signed-in browsers. Sessions live in memory, so
+	// restarting the service signs everyone out.
+	sessionMu sync.Mutex
+	sessions  map[string]session
 }
 
-// New builds the server. token is a one-off plaintext password; when it is
-// empty, the salted hash saved by `mongoscoop passwd` is used, and a fresh
-// config starts on admin / admin with a required password change.
+// New builds the server. token is a one-off plaintext password for the
+// administrator account; when it is empty the hashes in the config are used,
+// and a fresh install starts on admin / admin with a required password change.
 func New(cfg *config.Config, token, version string) (*Server, error) {
 	dir, err := config.Dir()
 	if err != nil {
 		return nil, err
 	}
-	hash := strings.TrimSpace(cfg.PasswordHash)
+	admin, changed := cfg.EnsureAdmin()
+	if strings.TrimSpace(token) != "" && admin.MustChange {
+		// --token is the password; there is nothing to replace, and the page
+		// would otherwise ask for a change it refuses to make.
+		admin.MustChange = false
+		cfg.PutUser(admin)
+		changed = true
+	}
+	if changed {
+		// A config from 1.1 carries only a password hash; writing the account
+		// now means the CLI and the page agree on who the administrator is.
+		_ = cfg.Save()
+	}
 	return &Server{
-		cfg:          cfg,
-		token:        token,
-		passwordHash: hash,
-		mustChange:   strings.TrimSpace(token) == "" && hash == "",
-		version:      version,
-		runs:         &runStore{dir: filepath.Join(dir, "runs")},
-		busy:         make(chan struct{}, 1),
-		verified:     map[string]struct{}{},
+		cfg:      cfg,
+		token:    strings.TrimSpace(token),
+		version:  version,
+		runs:     &runStore{dir: filepath.Join(dir, "runs")},
+		busy:     make(chan struct{}, 1),
+		sessions: map[string]session{},
 	}, nil
 }
 
@@ -104,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/password", s.handlePasswordChange)
+	mux.HandleFunc("/api/logout", s.handleLogout)
 	mux.HandleFunc("/api/connection", s.handleConnectionSave)
 	mux.HandleFunc("/api/connection/delete", s.handleConnectionDelete)
 	mux.HandleFunc("/api/connection/test", s.handleConnectionTest)
@@ -113,7 +122,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/run", s.handleRun)
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
+	mux.HandleFunc("/api/runs/share", s.handleRunShare)
 	mux.HandleFunc("/api/runs/", s.handleRunFile)
+	mux.HandleFunc("/api/user", s.handleUserSave)
+	mux.HandleFunc("/api/user/delete", s.handleUserDelete)
 
 	return s.guard(mux)
 }
@@ -125,24 +137,56 @@ func cacheable(next http.Handler) http.Handler {
 	})
 }
 
-// guard is the login, the first-sign-in password change and the cross-origin
-// check. The default admin / admin login is accepted so a fresh install can be
-// reached, but only the password page works until that password is replaced.
+// guard is the sign-in, the pending password change and the cross-origin
+// check. The login page, its assets and the login call are open; everything
+// else needs a session, and a session whose password change is still pending
+// only reaches the page and the password form.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 
-		if !s.authorized(r) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="`+appName+`"`)
-			writeError(w, http.StatusUnauthorized, "authentication required")
+		path := r.URL.Path
+		switch {
+		case strings.HasPrefix(path, "/assets/"):
+			// The sign-in page wears the same stylesheet as the page behind it.
+			next.ServeHTTP(w, r)
+			return
+		case path == "/login" && r.Method == http.MethodGet:
+			s.handleLoginPage(w, r)
+			return
+		case path == "/api/login" && r.Method == http.MethodPost:
+			if !sameOrigin(r) {
+				writeError(w, http.StatusForbidden, "cross-origin request refused")
+				return
+			}
+			s.handleLogin(w, r)
 			return
 		}
-		if s.mustChangePassword() && !passwordChangeAllowed(r) {
+
+		_, signedIn, ok := s.sessionFor(r)
+		if !ok {
+			if !strings.HasPrefix(path, "/api/") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			writeError(w, http.StatusUnauthorized, "sign in first")
+			return
+		}
+
+		user, ok := s.findUser(signedIn.username)
+		if !ok {
+			// The account was deleted while the browser was still signed in.
+			s.endSession(w, r)
+			writeError(w, http.StatusUnauthorized, "sign in first")
+			return
+		}
+		me := viewer{Username: user.Username, Role: user.Role, Group: user.Group, MustChange: user.MustChange}
+		if me.MustChange && !passwordChangeAllowed(r) {
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"ok":                   false,
-				"error":                "change the default password before using the tool",
+				"error":                "change the password before using the tool",
 				"must_change_password": true,
 			})
 			return
@@ -151,15 +195,17 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(withViewer(r.Context(), me)))
 	})
 }
 
-// passwordChangeAllowed is the small surface a first sign-in can reach until
-// the default admin password has been replaced.
+// passwordChangeAllowed is the small surface a first sign-in can reach until the
+// password it was given has been replaced.
 func passwordChangeAllowed(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/":
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == "/login":
 		return true
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/assets/"):
 		return true
@@ -167,51 +213,11 @@ func passwordChangeAllowed(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/api/password":
 		return true
+	case r.Method == http.MethodPost && r.URL.Path == "/api/logout":
+		return true
 	default:
 		return false
 	}
-}
-
-func (s *Server) authorized(r *http.Request) bool {
-	username, password, ok := r.BasicAuth()
-	if !ok || !strings.EqualFold(username, DefaultUsername) {
-		return false
-	}
-	if s.token != "" {
-		return subtle.ConstantTimeCompare([]byte(password), []byte(s.token)) == 1
-	}
-	s.authMu.RLock()
-	hash := s.passwordHash
-	s.authMu.RUnlock()
-	if hash == "" {
-		return subtle.ConstantTimeCompare([]byte(password), []byte(DefaultPassword)) == 1
-	}
-	// A page load asks for several assets with the same credentials. The KDF is
-	// deliberately slow, so remember a password once it has been verified
-	// instead of paying that cost on every request.
-	key := auth.CacheKey(password)
-	s.authMu.RLock()
-	_, seen := s.verified[key]
-	s.authMu.RUnlock()
-	if seen {
-		return true
-	}
-	if !auth.Verify(hash, password) {
-		return false
-	}
-	s.authMu.Lock()
-	if s.verified == nil {
-		s.verified = map[string]struct{}{}
-	}
-	s.verified[key] = struct{}{}
-	s.authMu.Unlock()
-	return true
-}
-
-func (s *Server) mustChangePassword() bool {
-	s.authMu.RLock()
-	defer s.authMu.RUnlock()
-	return s.mustChange
 }
 
 // sameOrigin refuses a form posted by another site to this port. A request with
@@ -240,9 +246,14 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	me := viewerOf(r)
+
 	s.mu.Lock()
 	connections := make([]map[string]any, 0, len(s.cfg.Connections))
 	for _, conn := range s.cfg.Connections {
+		if !canUseConnection(me, conn) {
+			continue
+		}
 		connections = append(connections, map[string]any{
 			"id":            conn.ID,
 			"name":          conn.Name,
@@ -252,42 +263,81 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"auth_database": conn.AuthDatabase,
 			"username":      conn.Username,
 			"options":       conn.Options,
+			"owner":         conn.Owner,
+			"where":         conn.Where(),
 			"has_password":  conn.Password != "",
-			// The connection string itself is a secret (it holds the
-			// password), so the page only learns that one is saved.
+			// The connection string carries the password, so the page is shown
+			// the same string with the password masked.
 			"uri_set": conn.URIString != "",
+			"display": conn.DisplayURI(),
 		})
 	}
-	scripts := append([]config.Script{}, s.cfg.Scripts...)
+	scripts := make([]config.Script, 0, len(s.cfg.Scripts))
+	for _, script := range s.cfg.Scripts {
+		if canUseScript(me, script) {
+			scripts = append(scripts, script)
+		}
+	}
 	mongoshBin := s.cfg.MongoshBin
 	timeout := s.cfg.TimeoutSeconds
+	users := []map[string]any{}
+	groups := []string{}
+	if me.isAdmin() {
+		seen := map[string]bool{}
+		for _, user := range s.cfg.Users {
+			users = append(users, map[string]any{
+				"username":             user.Username,
+				"role":                 user.Role,
+				"group":                user.Group,
+				"must_change_password": user.MustChange,
+				"has_password":         user.PasswordHash != "",
+				"created_at":           user.CreatedAt,
+			})
+			if name := strings.TrimSpace(user.Group); name != "" && !seen[strings.ToLower(name)] {
+				seen[strings.ToLower(name)] = true
+				groups = append(groups, name)
+			}
+		}
+	}
 	s.mu.Unlock()
 
 	runs, err := s.runs.list()
 	if err != nil {
 		runs = []runRecord{}
 	}
+	visibleRuns := make([]runRecord, 0, len(runs))
+	for _, run := range runs {
+		if canSeeRun(me, run) {
+			visibleRuns = append(visibleRuns, run)
+		}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":              s.version,
-		"username":             DefaultUsername,
-		"must_change_password": s.mustChangePassword(),
+		"username":             me.Username,
+		"role":                 me.Role,
+		"group":                me.Group,
+		"is_admin":             me.isAdmin(),
+		"must_change_password": me.MustChange,
 		"mongosh_bin":          mongoshBin,
 		"timeout_seconds":      timeout,
 		"connections":          connections,
 		"scripts":              scripts,
-		"runs":                 runs,
+		"runs":                 visibleRuns,
+		"users":                users,
+		"groups":               groups,
 	})
 }
 
 type passwordBody struct {
+	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
 	ConfirmPassword string `json:"confirm_password"`
 }
 
-// handlePasswordChange replaces the default or stored login password. The
-// request is already authenticated, and the current password is checked again
-// here so a cached Basic credential cannot be used to rotate it blindly.
+// handlePasswordChange replaces the password of the signed-in account. A
+// password an administrator handed out is changed without asking for the old
+// one; a chosen password has to be typed once more to be replaced.
 func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -297,7 +347,8 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if s.token != "" {
+	me := viewerOf(r)
+	if s.token != "" && strings.EqualFold(me.Username, DefaultUsername) {
 		writeError(w, http.StatusBadRequest, "this instance uses --token; run `mongoscoop passwd` to set a stored password")
 		return
 	}
@@ -309,24 +360,19 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the two passwords do not match")
 		return
 	}
-	_, current, ok := r.BasicAuth()
+
+	s.mu.Lock()
+	user, ok := s.cfg.FindUser(me.Username)
+	s.mu.Unlock()
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		writeError(w, http.StatusUnauthorized, "sign in again")
 		return
 	}
-	s.authMu.RLock()
-	hash := s.passwordHash
-	s.authMu.RUnlock()
-	if hash == "" {
-		if subtle.ConstantTimeCompare([]byte(current), []byte(DefaultPassword)) != 1 {
-			writeError(w, http.StatusUnauthorized, "the current password is wrong")
-			return
-		}
-	} else if !auth.Verify(hash, current) {
+	if !me.MustChange && !s.checkPassword(user, body.CurrentPassword) {
 		writeError(w, http.StatusUnauthorized, "the current password is wrong")
 		return
 	}
-	if current == body.NewPassword {
+	if user.PasswordHash != "" && s.checkPassword(user, body.NewPassword) {
 		writeError(w, http.StatusBadRequest, "the new password must be different from the current one")
 		return
 	}
@@ -337,19 +383,20 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	s.cfg.PasswordHash = encoded
+	user.PasswordHash = encoded
+	user.MustChange = false
+	s.cfg.PutUser(user)
+	if user.Role == config.RoleAdmin {
+		// Keep the older field in step, so `mongoscoop passwd` and the page
+		// always describe the same administrator password.
+		s.cfg.PasswordHash = encoded
+	}
 	err = s.cfg.Save()
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the password: "+err.Error())
 		return
 	}
-
-	s.authMu.Lock()
-	s.passwordHash = encoded
-	s.mustChange = false
-	s.verified = map[string]struct{}{}
-	s.authMu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -366,11 +413,19 @@ type connectionBody struct {
 	Options      string `json:"options"`
 	URI          string `json:"uri"`
 	Mode         string `json:"mode"`
+
+	// Owner is the username the connection is for; empty keeps it to the
+	// administrators.
+	Owner string `json:"owner"`
 }
 
 func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
+		return
+	}
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can add or change connections")
 		return
 	}
 	var body connectionBody
@@ -394,6 +449,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
+		Owner:        strings.TrimSpace(body.Owner),
 	}
 	var saved config.Connection
 	var exists bool
@@ -455,6 +511,10 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) {
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can delete connections")
+		return
+	}
 	var body struct {
 		ID string `json:"id"`
 	}
@@ -480,7 +540,7 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 // typed fields or pasted string, with an existing connection's saved password
 // filling an empty box, exactly as Save treats it. The old request shape, only
 // an id, still tests the saved connection.
-func (s *Server) connectionForTest(body connectionBody) (config.Connection, string, bool) {
+func (s *Server) connectionForTest(me viewer, body connectionBody) (config.Connection, string, bool) {
 	uriMode := strings.TrimSpace(body.Mode) == "uri"
 	conn := config.Connection{
 		ID:           strings.TrimSpace(body.ID),
@@ -505,12 +565,14 @@ func (s *Server) connectionForTest(body connectionBody) (config.Connection, stri
 	defer s.mu.Unlock()
 	bin := s.cfg.MongoshBin
 
-	if !entered {
+	// A standard user may only reach the connections given to them, so for
+	// anyone but an administrator the form is reduced to the saved connection.
+	if !entered || !me.isAdmin() {
 		if conn.ID == "" {
 			return config.Connection{}, bin, false
 		}
 		saved, ok := s.cfg.FindConnection(conn.ID)
-		if !ok {
+		if !ok || !canUseConnection(me, saved) {
 			return config.Connection{}, bin, false
 		}
 		return saved, bin, true
@@ -531,7 +593,7 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	conn, bin, ok := s.connectionForTest(body)
+	conn, bin, ok := s.connectionForTest(viewerOf(r), body)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
@@ -562,7 +624,7 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	conn, bin, ok := s.connectionForTest(body)
+	conn, bin, ok := s.connectionForTest(viewerOf(r), body)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
@@ -603,8 +665,21 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	me := viewerOf(r)
+	owner := me.Username
+
 	s.mu.Lock()
-	id := s.cfg.PutScript(config.Script{ID: body.ID, Name: body.Name, Code: body.Code})
+	if body.ID != "" {
+		if existing, found := s.cfg.FindScript(body.ID); found {
+			if !canUseScript(me, existing) {
+				s.mu.Unlock()
+				writeError(w, http.StatusForbidden, "that script belongs to another account")
+				return
+			}
+			owner = existing.Owner
+		}
+	}
+	id := s.cfg.PutScript(config.Script{ID: body.ID, Name: body.Name, Code: body.Code, Owner: owner})
 	err := s.cfg.Save()
 	s.mu.Unlock()
 
@@ -622,7 +697,13 @@ func (s *Server) handleScriptDelete(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	me := viewerOf(r)
 	s.mu.Lock()
+	if existing, found := s.cfg.FindScript(body.ID); found && !canUseScript(me, existing) {
+		s.mu.Unlock()
+		writeError(w, http.StatusForbidden, "that script belongs to another account")
+		return
+	}
 	removed := s.cfg.RemoveScript(body.ID)
 	err := s.cfg.Save()
 	s.mu.Unlock()
@@ -658,8 +739,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "write or pick a script first")
 		return
 	}
+	me := viewerOf(r)
 	conn, bin, ok := s.connection(body.ConnectionID)
-	if !ok {
+	if !ok || !canUseConnection(me, conn) {
 		writeError(w, http.StatusNotFound, "pick a connection first")
 		return
 	}
@@ -714,6 +796,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		DurationMS: time.Since(started).Milliseconds(),
 		Rows:       len(out.Rows),
 		Columns:    len(columns),
+		Owner:      me.Username,
+		Visibility: config.SharePrivate,
 	}
 	if err := s.runs.add(record, buffer.Bytes()); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the CSV: "+err.Error())
@@ -746,12 +830,19 @@ func logOf(out *mongosh.Output) []string {
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
+	me := viewerOf(r)
 	runs, err := s.runs.list()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot read the run history: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+	visible := make([]runRecord, 0, len(runs))
+	for _, run := range runs {
+		if canSeeRun(me, run) {
+			visible = append(visible, run)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": visible})
 }
 
 // handleRunsDelete prunes the history: mode "empty" drops the runs that
@@ -770,17 +861,26 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 		removed int
 		err     error
 	)
+	me := viewerOf(r)
 	switch body.Mode {
 	case "empty":
-		removed, err = s.runs.deleteEmpty()
+		// Everyone cleans up after themselves; an administrator cleans up after
+		// everyone, which is what the screenshot-and-clean-up workflow wants.
+		removed, err = s.runs.deleteMatching(func(run runRecord) bool {
+			return run.Rows == 0 && canDeleteRun(me, run)
+		})
 	case "one":
 		if !validRunID(body.ID) {
 			writeError(w, http.StatusBadRequest, `say which run to delete: {"mode":"one","id":"..."}`)
 			return
 		}
-		removed, err = s.runs.deleteOne(body.ID)
+		removed, err = s.runs.deleteMatching(func(run runRecord) bool {
+			return run.ID == body.ID && canDeleteRun(me, run)
+		})
 	case "all":
-		removed, err = s.runs.clear()
+		removed, err = s.runs.deleteMatching(func(run runRecord) bool {
+			return canDeleteRun(me, run)
+		})
 	default:
 		writeError(w, http.StatusBadRequest, `say what to delete: {"mode":"empty"}, {"mode":"one","id":"..."} or {"mode":"all"}`)
 		return
@@ -806,7 +906,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record, ok := s.runs.get(id)
-	if !ok {
+	if !ok || !canSeeRun(viewerOf(r), record) {
 		http.NotFound(w, r)
 		return
 	}

@@ -2,11 +2,13 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
@@ -57,33 +59,84 @@ func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
 	return server, server.Handler()
 }
 
-func post(t *testing.T, handler http.Handler, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	return postAs(t, handler, path, body, DefaultUsername, testPassword)
+// client is one browser, with or without a session.
+type client struct {
+	handler  http.Handler
+	username string
+	cookie   *http.Cookie
 }
 
-func postAs(t *testing.T, handler http.Handler, path, body, username, password string) *httptest.ResponseRecorder {
+func (c *client) do(t *testing.T, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	request.SetBasicAuth(username, password)
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if c != nil && c.cookie != nil {
+		request.AddCookie(c.cookie)
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
+	c.handler.ServeHTTP(recorder, request)
 	return recorder
+}
+
+func (c *client) get(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	return c.do(t, http.MethodGet, path, "", nil)
+}
+
+func (c *client) post(t *testing.T, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return c.do(t, http.MethodPost, path, body, nil)
+}
+
+func signedOut(handler http.Handler) *client { return &client{handler: handler} }
+
+// login signs in the way the page does and keeps the cookie.
+func login(t *testing.T, handler http.Handler, username, password string) *client {
+	t.Helper()
+	stranger := signedOut(handler)
+	body := fmt.Sprintf(`{"username":%q,"password":%q}`, username, password)
+	recorder := stranger.post(t, "/api/login", body)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("sign in as %s: %d %s", username, recorder.Code, recorder.Body)
+	}
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			return &client{handler: handler, username: username, cookie: cookie}
+		}
+	}
+	t.Fatal("the login answer set no session cookie")
+	return nil
+}
+
+// adminSessions remembers the administrator's session per test server. The
+// handlers are function values and cannot be map keys, so the config directory
+// (unique per test server) is the key; signing in costs a real PBKDF2 run.
+var adminSessions sync.Map
+
+func admin(t *testing.T, handler http.Handler) *client {
+	t.Helper()
+	key := os.Getenv("MONGOSCOOP_HOME")
+	if cached, ok := adminSessions.Load(key); ok {
+		return cached.(*client)
+	}
+	signed := login(t, handler, DefaultUsername, testPassword)
+	adminSessions.Store(key, signed)
+	return signed
+}
+
+func post(t *testing.T, handler http.Handler, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return admin(t, handler).post(t, path, body)
 }
 
 func get(t *testing.T, handler http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
-	return getAs(t, handler, path, DefaultUsername, testPassword)
-}
-
-func getAs(t *testing.T, handler http.Handler, path, username, password string) *httptest.ResponseRecorder {
-	t.Helper()
-	request := httptest.NewRequest(http.MethodGet, path, nil)
-	request.SetBasicAuth(username, password)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	return recorder
+	return admin(t, handler).get(t, path)
 }
 
 func saveConnection(t *testing.T, handler http.Handler) string {
@@ -107,8 +160,9 @@ func saveConnection(t *testing.T, handler http.Handler) string {
 
 func TestPageAndState(t *testing.T) {
 	handler := newServer(t, "")
+	me := admin(t, handler)
 
-	page := get(t, handler, "/")
+	page := me.get(t, "/")
 	if page.Code != http.StatusOK {
 		t.Fatalf("page: %d", page.Code)
 	}
@@ -116,12 +170,51 @@ func TestPageAndState(t *testing.T) {
 		t.Error("the page does not look like the UI")
 	}
 
-	state := get(t, handler, "/api/state")
+	state := me.get(t, "/api/state")
 	if state.Code != http.StatusOK {
 		t.Fatalf("state: %d", state.Code)
 	}
 	if !strings.Contains(state.Body.String(), `"version":"test"`) {
 		t.Errorf("state = %s", state.Body)
+	}
+	if !strings.Contains(state.Body.String(), `"is_admin":true`) {
+		t.Errorf("state = %s", state.Body)
+	}
+}
+
+// The sign-in is a page, not the browser's own password pop-up: the old guard
+// answered 401 with WWW-Authenticate.
+func TestSignInIsAPageNotAPopup(t *testing.T) {
+	handler := newServer(t, "")
+	stranger := signedOut(handler)
+
+	page := stranger.get(t, "/")
+	if page.Code != http.StatusSeeOther || page.Header().Get("Location") != "/login" {
+		t.Fatalf("an unsigned visitor: %d to %q", page.Code, page.Header().Get("Location"))
+	}
+
+	form := stranger.get(t, "/login")
+	if form.Code != http.StatusOK {
+		t.Fatalf("the sign-in page: %d", form.Code)
+	}
+	if !strings.Contains(form.Body.String(), "Sign in") || !strings.Contains(form.Body.String(), `id="login-pass"`) {
+		t.Error("the sign-in page has no form")
+	}
+
+	wrong := stranger.post(t, "/api/login", `{"username":"admin","password":"not-the-password"}`)
+	if wrong.Code != http.StatusUnauthorized {
+		t.Fatalf("a wrong password: %d", wrong.Code)
+	}
+	if wrong.Header().Get("WWW-Authenticate") != "" {
+		t.Error("the browser pop-up is still advertised")
+	}
+
+	state := stranger.get(t, "/api/state")
+	if state.Code != http.StatusUnauthorized {
+		t.Fatalf("the API without a session: %d", state.Code)
+	}
+	if state.Header().Get("WWW-Authenticate") != "" {
+		t.Error("the API still asks for a Basic login")
 	}
 }
 
@@ -143,9 +236,11 @@ func TestRunAndDownloadCSV(t *testing.T) {
 		Download string     `json:"download"`
 		Log      []string   `json:"log"`
 		Run      struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-			Rows  int    `json:"rows"`
+			ID         string `json:"id"`
+			Label      string `json:"label"`
+			Rows       int    `json:"rows"`
+			Owner      string `json:"owner"`
+			Visibility string `json:"visibility"`
 		} `json:"run"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
@@ -162,6 +257,12 @@ func TestRunAndDownloadCSV(t *testing.T) {
 	}
 	if len(answer.Log) != 1 {
 		t.Errorf("log = %v", answer.Log)
+	}
+	if answer.Run.Owner != DefaultUsername {
+		t.Errorf("owner = %q, want the person who ran it", answer.Run.Owner)
+	}
+	if answer.Run.Visibility != config.SharePrivate {
+		t.Errorf("visibility = %q, want private by default", answer.Run.Visibility)
 	}
 	if answer.Download != "/api/runs/"+answer.Run.ID+"/csv" {
 		t.Errorf("download = %q", answer.Download)
@@ -254,8 +355,9 @@ func TestConnectionCanBeTestedBeforeSaving(t *testing.T) {
 func TestConnectionForTestInheritsTheSavedSecret(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	id := saveConnection(t, handler)
+	boss := viewer{Username: DefaultUsername, Role: config.RoleAdmin}
 
-	conn, _, ok := server.connectionForTest(connectionBody{
+	conn, _, ok := server.connectionForTest(boss, connectionBody{
 		ID:       id,
 		Host:     "localhost",
 		Port:     "27018",
@@ -276,7 +378,7 @@ func TestConnectionForTestInheritsTheSavedSecret(t *testing.T) {
 		URIString: "mongodb://u:p@localhost:27018/sales?authSource=admin",
 	}
 	server.cfg.PutConnection(saved)
-	conn, _, ok = server.connectionForTest(connectionBody{ID: "uri1", Mode: "uri"})
+	conn, _, ok = server.connectionForTest(boss, connectionBody{ID: "uri1", Mode: "uri"})
 	if !ok || conn.URIString != saved.URIString {
 		t.Errorf("URI = %q, want the saved one", conn.URIString)
 	}
@@ -293,6 +395,35 @@ func TestPasswordIsNotEchoedBack(t *testing.T) {
 	}
 	if !strings.Contains(body, `"has_password":true`) {
 		t.Errorf("state = %s", body)
+	}
+}
+
+// A saved connection used to look empty in the form, because the secret fields
+// came back blank. The page now shows what is saved with the password masked.
+func TestSavedConnectionShowsItsConfiguration(t *testing.T) {
+	handler := newServer(t, "")
+
+	recorder := post(t, handler, "/api/connection",
+		`{"name":"Pasted","mode":"uri","uri":"mongodb://reader:s3cretpw@db.internal:27017/sales?authSource=admin"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", recorder.Code, recorder.Body)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+
+	state := get(t, handler, "/api/state").Body.String()
+	if !strings.Contains(state, `"where":"db.internal:27017"`) {
+		t.Errorf("the saved host is not in the state: %s", state)
+	}
+	if !strings.Contains(state, `"display":"mongodb://reader:***@db.internal:27017/sales?authSource=admin"`) {
+		t.Errorf("the masked connection string is not in the state: %s", state)
+	}
+	if strings.Contains(state, "s3cretpw") {
+		t.Error("the password came back to the browser")
 	}
 }
 
@@ -389,38 +520,40 @@ func TestFieldsSaveIgnoresAConnectionString(t *testing.T) {
 
 func TestCrossOriginPostIsRefused(t *testing.T) {
 	handler := newServer(t, "")
-	request := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{}`))
-	request.Header.Set("Content-Type", "application/json")
-	request.SetBasicAuth(DefaultUsername, testPassword)
-	request.Header.Set("Origin", "http://evil.example")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
+	me := admin(t, handler)
+	recorder := me.do(t, http.MethodPost, "/api/run", `{}`, map[string]string{"Origin": "http://evil.example"})
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", recorder.Code)
+	}
+
+	// The login call is guarded the same way.
+	stranger := signedOut(handler)
+	loginCrossOrigin := stranger.do(t, http.MethodPost, "/api/login",
+		`{"username":"admin","password":"`+testPassword+`"}`, map[string]string{"Origin": "http://evil.example"})
+	if loginCrossOrigin.Code != http.StatusForbidden {
+		t.Fatalf("a cross-origin login: %d", loginCrossOrigin.Code)
 	}
 }
 
 func TestTokenIsRequired(t *testing.T) {
 	handler := newServer(t, "s3cret")
+	stranger := signedOut(handler)
 
-	if recorder := get(t, handler, "/api/state"); recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("without a token: %d", recorder.Code)
+	if recorder := stranger.get(t, "/api/state"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("without a session: %d", recorder.Code)
 	}
 
-	wrongUser := httptest.NewRequest(http.MethodGet, "/api/state", nil)
-	wrongUser.SetBasicAuth("someone", "s3cret")
-	wrongUserRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(wrongUserRecorder, wrongUser)
-	if wrongUserRecorder.Code != http.StatusUnauthorized {
-		t.Fatalf("with a different user name: %d", wrongUserRecorder.Code)
+	wrongUser := stranger.post(t, "/api/login", `{"username":"someone","password":"s3cret"}`)
+	if wrongUser.Code != http.StatusUnauthorized {
+		t.Fatalf("with a different user name: %d", wrongUser.Code)
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "/api/state", nil)
-	request.SetBasicAuth(DefaultUsername, "s3cret")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
+	me := login(t, handler, DefaultUsername, "s3cret")
+	if recorder := me.get(t, "/api/state"); recorder.Code != http.StatusOK {
 		t.Fatalf("with the token: %d", recorder.Code)
+	}
+	if strings.Contains(me.get(t, "/api/state").Body.String(), `"must_change_password":true`) {
+		t.Error("a --token instance should not ask for a password change")
 	}
 }
 
@@ -449,33 +582,21 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 	}
 	handler := server.Handler()
 
-	unauth := httptest.NewRequest(http.MethodGet, "/api/state", nil)
-	unauthRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(unauthRecorder, unauth)
-	if unauthRecorder.Code != http.StatusUnauthorized {
-		t.Fatalf("without a password: %d", unauthRecorder.Code)
+	stranger := signedOut(handler)
+	if recorder := stranger.get(t, "/api/state"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("without a password: %d", recorder.Code)
+	}
+	if recorder := stranger.post(t, "/api/login", `{"username":"admin","password":"not-the-password"}`); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("with a wrong password: %d", recorder.Code)
 	}
 
-	wrong := httptest.NewRequest(http.MethodGet, "/api/state", nil)
-	wrong.SetBasicAuth(DefaultUsername, "not-the-password")
-	wrongRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(wrongRecorder, wrong)
-	if wrongRecorder.Code != http.StatusUnauthorized {
-		t.Fatalf("with a wrong password: %d", wrongRecorder.Code)
+	first := login(t, handler, DefaultUsername, "s3cret-password")
+	state := first.get(t, "/api/state")
+	if state.Code != http.StatusOK {
+		t.Fatalf("with the stored password: %d", state.Code)
 	}
-
-	first := getAs(t, handler, "/api/state", DefaultUsername, "s3cret-password")
-	if first.Code != http.StatusOK {
-		t.Fatalf("with the stored password: %d", first.Code)
-	}
-	if !strings.Contains(first.Body.String(), `"must_change_password":false`) {
-		t.Errorf("a stored password should not ask for a change: %s", first.Body)
-	}
-
-	// The second request is served from the verified-password cache.
-	second := getAs(t, handler, "/api/state", DefaultUsername, "s3cret-password")
-	if second.Code != http.StatusOK {
-		t.Fatalf("with the cached password: %d", second.Code)
+	if !strings.Contains(state.Body.String(), `"must_change_password":false`) {
+		t.Errorf("a stored password should not ask for a change: %s", state.Body)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
@@ -487,6 +608,11 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"password_hash"`) {
 		t.Error("config.json has no password_hash")
+	}
+
+	// The account was written too, so the CLI and the page agree.
+	if !strings.Contains(string(data), `"username": "admin"`) {
+		t.Errorf("config.json has no administrator account: %s", data)
 	}
 }
 
@@ -508,8 +634,9 @@ func TestDefaultLoginMustChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := server.Handler()
+	me := login(t, handler, DefaultUsername, DefaultPassword)
 
-	state := getAs(t, handler, "/api/state", DefaultUsername, DefaultPassword)
+	state := me.get(t, "/api/state")
 	if state.Code != http.StatusOK {
 		t.Fatalf("the default login: %d %s", state.Code, state.Body)
 	}
@@ -519,27 +646,28 @@ func TestDefaultLoginMustChange(t *testing.T) {
 
 	// Everything except the page, its assets, the state and the password
 	// change is closed until the default password is replaced.
-	if recorder := postAs(t, handler, "/api/connection", `{"name":"x","host":"localhost"}`, DefaultUsername, DefaultPassword); recorder.Code != http.StatusForbidden {
+	if recorder := me.post(t, "/api/connection", `{"name":"x","host":"localhost"}`); recorder.Code != http.StatusForbidden {
 		t.Fatalf("a write before the password change: %d", recorder.Code)
 	}
-	if recorder := getAs(t, handler, "/api/runs", DefaultUsername, DefaultPassword); recorder.Code != http.StatusForbidden {
+	if recorder := me.get(t, "/api/runs"); recorder.Code != http.StatusForbidden {
 		t.Fatalf("the history before the password change: %d", recorder.Code)
 	}
 
-	bad := postAs(t, handler, "/api/password", `{"new_password":"new-password-1","confirm_password":"different-1"}`, DefaultUsername, DefaultPassword)
+	bad := me.post(t, "/api/password", `{"new_password":"new-password-1","confirm_password":"different-1"}`)
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("a mismatched confirmation: %d", bad.Code)
 	}
 
-	changed := postAs(t, handler, "/api/password", `{"new_password":"new-password-1","confirm_password":"new-password-1"}`, DefaultUsername, DefaultPassword)
+	changed := me.post(t, "/api/password", `{"new_password":"new-password-1","confirm_password":"new-password-1"}`)
 	if changed.Code != http.StatusOK {
 		t.Fatalf("changing the password: %d %s", changed.Code, changed.Body)
 	}
 
-	if recorder := getAs(t, handler, "/api/state", DefaultUsername, DefaultPassword); recorder.Code != http.StatusUnauthorized {
+	if recorder := signedOut(handler).post(t, "/api/login", `{"username":"admin","password":"admin"}`); recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("the old default password still works: %d", recorder.Code)
 	}
-	state = getAs(t, handler, "/api/state", DefaultUsername, "new-password-1")
+	fresh := login(t, handler, DefaultUsername, "new-password-1")
+	state = fresh.get(t, "/api/state")
 	if state.Code != http.StatusOK {
 		t.Fatalf("the new password: %d", state.Code)
 	}
@@ -556,6 +684,49 @@ func TestDefaultLoginMustChange(t *testing.T) {
 	}
 	if strings.Contains(again.PasswordHash, "new-password-1") {
 		t.Error("the new password was stored in plain text")
+	}
+	admin, ok := again.FindUser(DefaultUsername)
+	if !ok || !auth.Verify(admin.PasswordHash, "new-password-1") {
+		t.Error("the administrator account kept the old password")
+	}
+}
+
+// A chosen password has to be typed once more to be replaced; that is the
+// difference between "Password" in the header and a first sign-in.
+func TestChangingAChosenPasswordNeedsTheCurrentOne(t *testing.T) {
+	handler := newServer(t, "")
+	me := admin(t, handler)
+
+	if recorder := me.post(t, "/api/password", `{"new_password":"another-password","confirm_password":"another-password"}`); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("without the current password: %d %s", recorder.Code, recorder.Body)
+	}
+	if recorder := me.post(t, "/api/password", `{"current_password":"wrong-one","new_password":"another-password","confirm_password":"another-password"}`); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("with a wrong current password: %d", recorder.Code)
+	}
+	if recorder := me.post(t, "/api/password", `{"current_password":"`+testPassword+`","new_password":"`+testPassword+`","confirm_password":"`+testPassword+`"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("reusing the same password: %d", recorder.Code)
+	}
+
+	changed := me.post(t, "/api/password",
+		`{"current_password":"`+testPassword+`","new_password":"another-password","confirm_password":"another-password"}`)
+	if changed.Code != http.StatusOK {
+		t.Fatalf("changing it: %d %s", changed.Code, changed.Body)
+	}
+	login(t, handler, DefaultUsername, "another-password")
+}
+
+func TestSignOutEndsTheSession(t *testing.T) {
+	handler := newServer(t, "")
+	me := login(t, handler, DefaultUsername, testPassword)
+
+	if recorder := me.get(t, "/api/state"); recorder.Code != http.StatusOK {
+		t.Fatalf("signed in: %d", recorder.Code)
+	}
+	if recorder := me.post(t, "/api/logout", `{}`); recorder.Code != http.StatusOK {
+		t.Fatalf("sign out: %d", recorder.Code)
+	}
+	if recorder := me.get(t, "/api/state"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("after signing out: %d", recorder.Code)
 	}
 }
 

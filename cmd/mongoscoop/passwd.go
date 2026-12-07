@@ -60,6 +60,13 @@ func commandPasswd(args []string) error {
 		return err
 	}
 	cfg.PasswordHash = hash
+	// Keep the administrator account in step: since 1.2 the page signs in
+	// against accounts, and this command sets the administrator's password.
+	if admin, ok := cfg.FindUser(config.DefaultUsername); ok {
+		admin.PasswordHash = hash
+		admin.MustChange = false
+		cfg.PutUser(admin)
+	}
 	if err := cfg.Save(); err != nil {
 		return err
 	}
