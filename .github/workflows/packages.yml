@@ -300,9 +300,13 @@ jobs:
       # the tool is and how to install it, the newest spec changelog entry lists
       # what changed, and the version is filled in.
       - name: Write the release notes
+        id: notes
         run: |
           set -eux
           version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
+          # The release title is "mongoscoop 1.1.0", the same number the packages
+          # carry; the leading v belongs to the git tag only.
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
           # The spec wraps its changelog at 80 columns and GitHub turns every
           # newline into a real line break, so join each entry back into one line.
@@ -330,6 +334,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          name: mongoscoop ${{ steps.notes.outputs.version }}
           body_path: ${{ runner.temp }}/body.md
           files: |
             dist/*.rpm
