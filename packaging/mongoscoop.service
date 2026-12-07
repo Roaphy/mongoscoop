@@ -10,12 +10,18 @@ User=mongoscoop
 Group=mongoscoop
 Environment=MONGOSCOOP_HOME=/var/lib/mongoscoop
 # The first sign-in is admin / admin; the page asks for a new password, which is
-# stored as a salted hash in the config, not here. For access from another
-# machine, change the bind below to 0.0.0.0 (or the LAN address) and restart.
-# To reset the password later:
+# stored as a salted hash in the config, not here. To reset the password later:
 #   sudo -u mongoscoop mongoscoop passwd --config /var/lib/mongoscoop/config.json
 # A plaintext MONGOSCOOP_TOKEN in a drop-in still works for a one-off.
-ExecStart=/usr/bin/mongoscoop gui --bind 127.0.0.1 --port 8787 --open=false
+#
+# Where it listens is in the config, not here: "bind" and "port" in
+# /var/lib/mongoscoop/config.json. For access from another machine set
+#   "bind": "0.0.0.0"
+# there (the file is created on the first start) and restart the service:
+#   sudo systemctl restart mongoscoop
+# --bind/--port on the command line would override it, and a drop-in that edits
+# this ExecStart line brings the old behaviour back.
+ExecStart=/usr/bin/mongoscoop gui --open=false
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

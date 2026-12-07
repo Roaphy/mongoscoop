@@ -74,8 +74,9 @@ Usage:
   mongoscoop --version
 
 GUI options:
-  --port N          port to listen on (default 8787)
-  --bind ADDRESS    address to listen on (default 127.0.0.1)
+  --port N          port to listen on (default: "port" in config.json, else 8787)
+  --bind ADDRESS    address to listen on (default: "bind" in config.json, else
+                    127.0.0.1)
   --token PASSWORD  a one-off plaintext login instead of the stored password
                     (or set MONGOSCOOP_TOKEN)
   --open=false      do not start a browser
@@ -112,8 +113,8 @@ func defaultConfigPath() string {
 func commandGUI(args []string) error {
 	flags := flag.NewFlagSet("gui", flag.ContinueOnError)
 	configPath := flags.String("config", "", "config file")
-	bind := flags.String("bind", "127.0.0.1", "address to listen on")
-	port := flags.Int("port", 8787, "port to listen on")
+	bind := flags.String("bind", "", "address to listen on (default: config.json, else 127.0.0.1)")
+	port := flags.Int("port", 0, "port to listen on (default: config.json, else 8787)")
 	token := flags.String("token", "", "one-off plaintext password; prefer 'mongoscoop passwd'")
 	openBrowser := flags.Bool("open", true, "open the browser")
 	if err := flags.Parse(args); err != nil {
@@ -128,15 +129,13 @@ func commandGUI(args []string) error {
 		password = strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN"))
 	}
 
-	address := strings.TrimSpace(*bind)
-	if address == "" {
-		address = "127.0.0.1"
-	}
-
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
 	}
+	ensureConfigFile(cfg)
+
+	address, listenPort := listenAddress(*bind, *port, cfg)
 	if !isLoopback(address) && defaultLoginInUse(password, cfg) {
 		fmt.Fprintf(os.Stderr, "warning: %s is reachable from other machines with the default admin / admin login; the first sign-in asks for a new password\n", address)
 	}
@@ -145,12 +144,12 @@ func commandGUI(args []string) error {
 		return err
 	}
 
-	if *port < 1 || *port > 65535 {
-		return fmt.Errorf("port %d is not between 1 and 65535", *port)
+	if listenPort < 1 || listenPort > 65535 {
+		return fmt.Errorf("port %d is not between 1 and 65535 (set it in %s or with --port)", listenPort, cfg.Path())
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort(address, fmt.Sprint(*port)))
+	listener, err := net.Listen("tcp", net.JoinHostPort(address, fmt.Sprint(listenPort)))
 	if err != nil {
-		return fmt.Errorf("cannot listen on %s:%d: %w", address, *port, err)
+		return fmt.Errorf("cannot listen on %s:%d (from %s or --bind/--port): %w", address, listenPort, cfg.Path(), err)
 	}
 
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
@@ -269,6 +268,37 @@ func commandRun(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "%s: %d rows, %d columns\n", *out, len(result.Rows), len(columns))
 	return nil
+}
+
+// ensureConfigFile writes the config on the first start, so the bind and the
+// port can be changed there without touching the systemd unit. A file that is
+// already there is never rewritten here, and a read-only home is not an error.
+func ensureConfigFile(cfg *config.Config) {
+	if _, err := os.Stat(cfg.Path()); errors.Is(err, os.ErrNotExist) {
+		_ = cfg.Save()
+	}
+}
+
+// listenAddress picks where the UI listens: the command line first, then the
+// config file, then the built-in default. A packaged install keeps the bind and
+// port in config.json, so moving it to the LAN needs no systemd drop-in.
+func listenAddress(flagBind string, flagPort int, cfg *config.Config) (string, int) {
+	address := strings.TrimSpace(flagBind)
+	if address == "" && cfg != nil {
+		address = strings.TrimSpace(cfg.Bind)
+	}
+	if address == "" {
+		address = config.DefaultBind
+	}
+
+	port := flagPort
+	if port == 0 && cfg != nil {
+		port = cfg.Port
+	}
+	if port == 0 {
+		port = config.DefaultPort
+	}
+	return address, port
 }
 
 func isLoopback(address string) bool {

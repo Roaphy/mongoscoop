@@ -30,6 +30,53 @@ func TestIsLoopback(t *testing.T) {
 	}
 }
 
+func TestListenAddress(t *testing.T) {
+	// The config file wins over the built-in default, and a flag wins over both,
+	// so a packaged install is moved to the LAN by editing config.json only.
+	cfg := config.Default()
+	if address, port := listenAddress("", 0, cfg); address != "127.0.0.1" || port != 8787 {
+		t.Fatalf("defaults = %s:%d", address, port)
+	}
+
+	cfg.Bind = "0.0.0.0"
+	cfg.Port = 9000
+	if address, port := listenAddress("", 0, cfg); address != "0.0.0.0" || port != 9000 {
+		t.Fatalf("config = %s:%d", address, port)
+	}
+
+	if address, port := listenAddress(" 10.0.0.5 ", 8080, cfg); address != "10.0.0.5" || port != 8080 {
+		t.Fatalf("flags = %s:%d", address, port)
+	}
+
+	if address, port := listenAddress("", 0, nil); address != "127.0.0.1" || port != 8787 {
+		t.Fatalf("no config = %s:%d", address, port)
+	}
+}
+
+// TestGUIFirstStartWritesTheConfig checks the file a packaged admin edits: the
+// first start leaves config.json behind with bind and port in it.
+func TestGUIFirstStartWritesTheConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MONGOSCOOP_HOME", home)
+	path := filepath.Join(home, "config.json")
+
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ensureConfigFile(cfg)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s does not contain %s", path, want)
+		}
+	}
+}
+
 func TestVersionAndHelp(t *testing.T) {
 	for _, args := range [][]string{{"--version"}, {"-V"}, {"version"}, {"help"}, {"--help"}, {"-h"}} {
 		if err := run(args); err != nil {

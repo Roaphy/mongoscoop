@@ -91,6 +91,11 @@ exit 0
 
 %changelog
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
+- Where the page listens is now in the config instead of the unit file: the GUI
+  reads "bind" and "port" from config.json (written on the first start) and the
+  packaged unit no longer passes --bind/--port, so opening it to the LAN is one
+  edit to /var/lib/mongoscoop/config.json and a restart, with no drop-in.
+  --bind/--port on the command line still override the file.
 - The first sign-in is admin/admin; the page blocks everything else until the
   password is changed, and the new one is stored as a salted PBKDF2-SHA256 hash
   in the config. A LAN bind no longer needs a plaintext MONGOSCOOP_TOKEN in the

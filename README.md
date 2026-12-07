@@ -256,7 +256,7 @@ stdout and the row count to stderr.
 | config file | `~/.config/mongoscoop/config.json` | `MONGOSCOOP_HOME`, `--config` |
 | `mongosh_bin` | `mongosh` | `config.json` |
 | `timeout_seconds` | `300` | `config.json` |
-| bind and port | `127.0.0.1:8787` | `--bind`, `--port` |
+| bind and port | `127.0.0.1:8787` | `bind` and `port` in `config.json`; `--bind`, `--port` override |
 | login user | `admin` | fixed; the browser asks for it |
 | login password | `admin` on the first sign-in | changed in the page, then hashed in `config.json` |
 | one-off password | none | `--token` or `MONGOSCOOP_TOKEN` (plaintext) |
@@ -279,21 +279,32 @@ and the password form. On a network you do not fully control, set the password
 with `mongoscoop passwd` before exposing it: until the first sign-in changes
 admin/admin, that login is public knowledge.
 
-To open it to the LAN, move the bind into a drop-in and restart:
+To open it to the LAN, change `bind` in the service's config and restart:
 
 ```bash
-sudo systemctl edit mongoscoop
-```
-
-```ini
-[Service]
-ExecStart=
-ExecStart=/usr/bin/mongoscoop gui --bind 0.0.0.0 --port 8787 --open=false
-```
-
-```bash
+sudo sed -i 's/"bind": "127.0.0.1"/"bind": "0.0.0.0"/' \
+  /var/lib/mongoscoop/config.json
 sudo systemctl restart mongoscoop
 ```
+
+The file is created on the first start, so on a brand-new install it is
+already there; `"bind"` and `"port"` sit next to the saved connections and the
+hashed password:
+
+```json
+{
+  "version": 1,
+  "bind": "0.0.0.0",
+  "port": 8787,
+  "mongosh_bin": "mongosh",
+  "timeout_seconds": 300
+}
+```
+
+Nothing in the systemd unit has to change, and no drop-in is needed: edit the
+file, `sudo systemctl restart mongoscoop`, and the page is on the new address.
+`--bind` and `--port` on the command line still win over the file, for a one-off
+run.
 
 The browser asks for the user name `admin` and the password. A fresh install
 starts on `admin` / `admin`; set a new one when the page asks. The hash lives in

@@ -30,6 +30,8 @@ const Version = "1.1.0"
 const (
 	DefaultMongoshBin     = "mongosh"
 	DefaultTimeoutSeconds = 300
+	DefaultBind           = "127.0.0.1"
+	DefaultPort           = 8787
 )
 
 // Connection is one MongoDB server plus the login to use on it.
@@ -65,6 +67,13 @@ type Config struct {
 	Connections    []Connection `json:"connections"`
 	Scripts        []Script     `json:"scripts"`
 
+	// Bind and Port are where the browser UI listens. They live here so a
+	// packaged install is moved to 0.0.0.0 or another port by editing this file
+	// and restarting the service, not by editing the systemd unit. The command
+	// line still wins when --bind or --port is given.
+	Bind string `json:"bind"`
+	Port int    `json:"port"`
+
 	// PasswordHash is the login password as a salted PBKDF2-SHA256 hash, set
 	// with `mongoscoop passwd`. It is never sent to the browser.
 	PasswordHash string `json:"password_hash,omitempty"`
@@ -80,6 +89,8 @@ func Default() *Config {
 		TimeoutSeconds: DefaultTimeoutSeconds,
 		Connections:    []Connection{},
 		Scripts:        []Script{},
+		Bind:           DefaultBind,
+		Port:           DefaultPort,
 	}
 }
 
@@ -146,6 +157,12 @@ func (c *Config) normalize() {
 	}
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = DefaultTimeoutSeconds
+	}
+	if strings.TrimSpace(c.Bind) == "" {
+		c.Bind = DefaultBind
+	}
+	if c.Port == 0 {
+		c.Port = DefaultPort
 	}
 	if c.Connections == nil {
 		c.Connections = []Connection{}

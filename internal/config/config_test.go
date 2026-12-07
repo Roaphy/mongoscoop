@@ -132,6 +132,47 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
+// TestBindAndPortRoundTrip covers where the UI listens: the file keeps what was
+// written, and an old file without the keys falls back to the defaults.
+func TestBindAndPortRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Bind != DefaultBind || cfg.Port != DefaultPort {
+		t.Fatalf("defaults = %s:%d", cfg.Bind, cfg.Port)
+	}
+
+	cfg.Bind = "0.0.0.0"
+	cfg.Port = 9443
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Bind != "0.0.0.0" || again.Port != 9443 {
+		t.Fatalf("round trip = %s:%d", again.Bind, again.Port)
+	}
+
+	old := filepath.Join(dir, "old.json")
+	if err := os.WriteFile(old, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Bind != DefaultBind || loaded.Port != DefaultPort {
+		t.Fatalf("a file without bind and port = %s:%d", loaded.Bind, loaded.Port)
+	}
+}
+
 func TestRemove(t *testing.T) {
 	cfg := Default()
 	id := cfg.PutConnection(Connection{Host: "localhost"})
