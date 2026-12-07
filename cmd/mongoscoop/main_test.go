@@ -77,6 +77,61 @@ func TestGUIFirstStartWritesTheConfig(t *testing.T) {
 	}
 }
 
+// TestStartAddsBindAndPortToAnOlderConfig covers the file 1.0.0 left behind: no
+// bind and no port, so the README's edit changed nothing. The next start writes
+// them, and a user's own values are kept.
+func TestStartAddsBindAndPortToAnOlderConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MONGOSCOOP_HOME", home)
+	path := filepath.Join(home, "config.json")
+	older := `{"version":1,"mongosh_bin":"mongosh","timeout_seconds":300,"connections":[],"scripts":[]}
+`
+	if err := os.WriteFile(path, []byte(older), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ensureConfigFile(cfg)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s does not contain %s", path, want)
+		}
+	}
+
+	// A file that already has both is not rewritten, so hand edits survive.
+	cfg.Bind = "0.0.0.0"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ensureConfigFile(again)
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("a complete config was rewritten")
+	}
+	if loaded, err := config.Load(path); err != nil || loaded.Bind != "0.0.0.0" {
+		t.Fatalf("bind after reload = %q, %v", loaded.Bind, err)
+	}
+}
+
 func TestVersionAndHelp(t *testing.T) {
 	for _, args := range [][]string{{"--version"}, {"-V"}, {"version"}, {"help"}, {"--help"}, {"-h"}} {
 		if err := run(args); err != nil {

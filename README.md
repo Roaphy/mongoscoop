@@ -1,67 +1,44 @@
 # mongoscoop
 
-MongoDB queries for people who do not use a shell: a browser page in, a CSV out.
-Part of the [Roaphy](https://github.com/Roaphy) platform for simple database
-operations.
+MongoDB queries for people who do not use a shell: pick a saved connection, run a
+`mongosh` script in the browser, download the rows as a CSV. One static Go binary
+— no Node, no driver, no Python.
 
-One static Go binary serves the page and runs `mongosh` for it. Connections and
-scripts are saved once, then a button runs the query and hands back a CSV. The
-server needs no Node, no driver and no database libraries.
+## Install
 
-## Quick start
-
-1. [Install the package](#1-install) on the server that has `mongosh`.
-2. [Create a read-only MongoDB user](#2-create-a-read-only-user) for it.
-3. Open `http://127.0.0.1:8787`, sign in as `admin` / `admin`, set a new password
-   when asked, [add the connection](#4-connect-it), paste a script and press
-   **Run and make the CSV**.
-
----
-
-## 1. Install
-
-The host needs `mongosh` on `PATH`, because mongoscoop runs it instead of
-talking to MongoDB itself.
-
-**RHEL, Rocky, Alma, Oracle** — one package per major:
+The host needs `mongosh`, because mongoscoop runs it.
 
 ```bash
-sudo dnf -y install ./mongoscoop-1.1.0-1.el9.x86_64.rpm   # .el8 on RHEL 8
-sudo systemctl enable --now mongoscoop                    # 127.0.0.1:8787
-```
+# RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
+sudo dnf -y install ./mongoscoop-1.1.1-1.el9.x86_64.rpm
 
-**Ubuntu, Debian** — one `.deb`, amd64, built on Ubuntu 22.04:
+# Ubuntu 22.04+ / Debian 12
+sudo apt-get install -y ./mongoscoop_1.1.1_amd64.deb
 
-```bash
-sudo apt-get install -y ./mongoscoop_1.1.0_amd64.deb
 sudo systemctl enable --now mongoscoop
 ```
 
-Use `apt-get` rather than `dpkg -i`, so its dependency (`adduser`) comes along.
-Every package carries the same static binary and runs on any x86_64 host of that
-family. Get the file from the **Releases** page, or build it with
-`packaging/build-rpm.sh` and `packaging/build-deb.sh`.
-
-No `mongosh` yet? Install the `mongodb-mongosh` package from MongoDB's repository
-([RHEL family](https://www.mongodb.com/docs/mongodb-shell/install/#std-label-mdb-shell-install-on-redhat),
-[Ubuntu/Debian](https://www.mongodb.com/docs/mongodb-shell/install/#std-label-mdb-shell-install-on-ubuntu)),
-or set `mongosh_bin` in `config.json` to the binary's full path.
+The packages are on the Releases page. No `mongosh`? Install `mongodb-mongosh`
+from MongoDB's repository, or set `mongosh_bin` in `config.json` to its path.
 
 | Path | What |
 | --- | --- |
-| `/usr/bin/mongoscoop` | the program (static, no dependencies) |
-| `/usr/lib/systemd/system/mongoscoop.service` | the service (`/lib/systemd/system` in the deb) |
-| `/var/lib/mongoscoop` | connections, scripts, runs, CSVs (owned by `mongoscoop`) |
+| `/usr/bin/mongoscoop` | the binary |
+| `/var/lib/mongoscoop` | config, run history, CSVs (owned by `mongoscoop`) |
 
----
+## First sign-in
 
-## 2. Create a read-only user
+Open `http://127.0.0.1:8787` and sign in as `admin` / `admin`. It asks for a new
+password and serves nothing else until you set one. Forgot it?
 
-The tool reads and exports, so its login should not be able to change anything: a
-script is just code, and `db.orders.deleteMany({})` would run with whatever
-rights that login has.
+```bash
+sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/config.json
+sudo systemctl restart mongoscoop
+```
 
-On the MongoDB server, as an admin login:
+## The MongoDB user
+
+Use a read-only login: a script is code, so it can only do what its login may do.
 
 ```javascript
 // mongosh "mongodb://admin:PASSWORD@127.0.0.1:27017/admin?authSource=admin"
@@ -69,73 +46,35 @@ db.getSiblingDB("admin").createUser({
   user: "reporting",
   pwd: "a-long-password-here",
   roles: [
-    { role: "read", db: "sales" },          // the only data it can export
-    { role: "clusterMonitor", db: "admin" } // lets the Databases button list names
+    { role: "read", db: "sales" },          // what it may export
+    { role: "clusterMonitor", db: "admin" } // lists names for Databases
   ]
 })
 ```
 
-For read-only everywhere, use `{ role: "readAnyDatabase", db: "admin" }` instead
-of the `read` role. Then check both sides:
+Use `readAnyDatabase` instead of `read` to cover every database. Never give it
+`readWrite`, `dbAdmin` or `root`. The user lives in `admin`, so the connection
+needs `authSource=admin`.
 
-```javascript
-db.getSiblingDB("sales").orders.countDocuments({})                     // works
-db.getSiblingDB("sales").orders.updateOne({}, { $set: { oops: true } }) // not authorized
-```
+## Add a connection
 
-Never give it `readWrite`, `readWriteAnyDatabase`, `dbAdmin` or `root`. The user
-lives in `admin`, so the connection needs `authSource=admin`.
-
----
-
-## 3. Open it
-
-On a workstation, run it as yourself and it opens the browser:
-
-```bash
-mongoscoop
-```
-
-On a server, keep it on loopback and tunnel in:
-
-```bash
-ssh -N -L 8787:127.0.0.1:8787 root@dbserver   # then http://127.0.0.1:8787
-```
-
----
-
-## 4. Connect it
-
-In **1. Connection**, fill it in one of two ways; **Test** checks the values
-before you **Save** them. Use the read-only user from [step 2](#2-create-a-read-only-user).
-
-**Fields** — *Name* `Sales reporting`, *Host* `127.0.0.1`, *Port* `27017`,
-*Database* `sales`, *Auth database* `admin`, *User* `reporting`, *Password*.
-Later, leave the password box empty to keep the saved one.
-
-**Connection string** — if someone handed you the whole thing, pick
-**Connection string** and paste it:
+In **1. Connection** either fill in *Name*, *Host*, *Port*, *Database*,
+*Auth database*, *User*, *Password*, or switch to **Connection string** and paste
+the whole thing:
 
 ```
 mongodb://reporting:a-long-password-here@db.internal:27017/sales?authSource=admin
 ```
 
-It is stored as one value and passed to `mongosh` untouched, so replica sets,
-`mongodb+srv://` and TLS options all work. The string holds the password, so the
-page never shows it back.
+Replica sets, `mongodb+srv://` and TLS options pass through untouched. **Test**
+runs the values, **Databases** lists what they reach, **Save** keeps them. A saved
+password is reused when the box is left empty.
 
-Either way the connection appears in the dropdown, marked with a green ping.
+## Run a query
 
----
-
-## 5. Paste a script
-
-In **2. Script**, give it a name, paste the JavaScript and **Save script**. It is
-normal `mongosh` code plus one function, `emit()`.
-
-**`emit(rows)` is what becomes the CSV.** Hand it the documents you want in the
-file. A query on its own is not exported, and `print()` goes to **Script
-output**, not the file.
+Paste normal `mongosh` code in **2. Script**. One function is added: `emit(rows)`
+is what becomes the CSV. A query on its own exports nothing, and `print()` goes to
+**Script output**.
 
 ```javascript
 const rows = db.getCollection("orders")
@@ -146,135 +85,88 @@ const rows = db.getCollection("orders")
 emit(rows);
 ```
 
-- `emit(db.orders.find({}))` is fine too — a cursor works.
-- `emitRow({...})` hands over one row at a time, for very large results.
-- No `emit()`? A printed JSON array becomes the rows, and plain text becomes a
-  column called `output`; the page says which happened.
+A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over
+one row at a time. Without `emit()`, a printed JSON array becomes the rows and
+plain text becomes a column called `output`.
 
----
+**Run and make the CSV** shows the first 200 rows; **Download CSV** has all of
+them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,
+dates are ISO 8601 UTC, arrays stay JSON in one cell, and **Excel-friendly** adds
+a UTF-8 BOM (turn it off when the file feeds another tool).
 
-## 6. Run and download
+**History** keeps the last 25 runs, each with its own **Delete**; **Delete empty
+runs** and **Clear history** both ask first.
 
-Press **Run and make the CSV**. The table shows the first 200 rows, **Download
-CSV** has all of them.
+## Reach it from another machine
 
-The CSV keeps one column per field, flattens nested documents into dotted columns
-(`customer.name`), writes `ObjectId` as hex, `Decimal128`/`Long` as their number
-and dates as ISO 8601 UTC; arrays stay in one cell as JSON. **Excel-friendly** is
-on by default (UTF-8 BOM); turn it off when the file feeds another script.
+It listens on `127.0.0.1:8787` by default. Three steps:
 
-**History** keeps the last 25 runs, each with a **Delete** button for that run and
-its CSV. Above the table, **Delete empty runs** drops the runs that exported no
-rows and **Clear history** removes all of them; both ask first.
+1. Set the password (see above) — until then the login is `admin` / `admin`.
+2. Point `bind` at the network in `/var/lib/mongoscoop/config.json`:
 
----
+   ```bash
+   sudo sed -i 's/"bind": *"[^"]*"/"bind": "0.0.0.0"/' /var/lib/mongoscoop/config.json
+   ```
 
-## Command line
+   Is there no `"bind"` line in the file? Restart once and the service writes it
+   into an older config, or add `"bind": "0.0.0.0",` by hand next to `"port"`.
 
-Same engine, no browser:
+3. Restart and check it:
+
+   ```bash
+   sudo systemctl restart mongoscoop
+   ss -tunlp | grep 8787     # want *:8787, not 127.0.0.1:8787
+   ```
+
+`--bind` and `--port` on the command line still win over the file. If a firewall
+is running, open the port:
 
 ```bash
-mongoscoop passwd --config /var/lib/mongoscoop/config.json   # reset the login password
+sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
+```
+
+## Config file
+
+`/var/lib/mongoscoop/config.json`, mode 0600 — it holds the connections **with
+their passwords** and the hashed login password.
+
+| Key | Default | |
+| --- | --- | --- |
+| `bind`, `port` | `127.0.0.1`, `8787` | where the page listens |
+| `mongosh_bin` | `mongosh` | the binary or its full path |
+| `timeout_seconds` | `300` | the query is killed after this |
+| `password_hash` | — | set by the page or `mongoscoop passwd` |
+
+The location comes from `MONGOSCOOP_HOME` (the service sets
+`/var/lib/mongoscoop`) or `--config`.
+
+## Without the browser
+
+```bash
 mongoscoop run --connection Reporting --script extract.js --out data.csv
 mongoscoop run --connection Reporting --code 'emit(db.orders.find({}).limit(10).toArray());'
 ```
 
-`--connection` takes the name or id from the page. Without `--out` the CSV goes to
-stdout and the row count to stderr.
-
----
-
-## Settings
-
-| Setting | Default | Where |
-| --- | --- | --- |
-| config file | `~/.config/mongoscoop/config.json` | `MONGOSCOOP_HOME`, `--config` |
-| `bind`, `port` | `127.0.0.1`, `8787` | `config.json`; `--bind`, `--port` override |
-| `mongosh_bin` | `mongosh` | `config.json` |
-| `timeout_seconds` | `300` | `config.json` |
-| login | `admin` / `admin` on the first sign-in | password changed in the page, stored hashed |
-| one-off login | none | `--token` or `MONGOSCOOP_TOKEN` (plaintext) |
-
-`config.json` is mode 0600 and holds the saved connections **with their
-passwords** plus the hashed login password; the service's copy is
-`/var/lib/mongoscoop/config.json`. The 25 kept runs live in
-`/var/lib/mongoscoop/runs/`.
-
----
-
-## Access from another machine
-
-The first sign-in is **admin / admin**, and the page closes everything else until
-that password is changed — so it is public knowledge until you change it. On a
-network you do not fully control, set it first:
-
-```bash
-sudo -u mongoscoop /usr/bin/mongoscoop passwd \
-  --config /var/lib/mongoscoop/config.json
-```
-
-Then move the bind, and restart:
-
-```bash
-sudo sed -i 's/"bind": "127.0.0.1"/"bind": "0.0.0.0"/' \
-  /var/lib/mongoscoop/config.json
-sudo systemctl restart mongoscoop
-```
-
-The file is written on the first start, and the two settings sit next to the rest:
-
-```json
-{
-  "bind": "0.0.0.0",
-  "port": 8787
-}
-```
-
-No systemd drop-in is needed: edit the file, restart, and the page is on the new
-address. `--bind` and `--port` on the command line still win over the file.
-
-The password is stored as a salted PBKDF2-SHA256 hash, so no unit file ever holds
-a secret. Forgot it? The `passwd` command above resets it offline, then restart.
-
----
-
-## Security
-
-- Loopback by default, and a POST from another origin is refused.
-- Until the first sign-in changes `admin` / `admin`, the page serves only itself,
-  its assets, `/api/state` and the password form.
-- One query runs at a time, killed after `timeout_seconds`.
-- A script runs with the rights of its login, so use the read-only user. The
-  "Are you sure you want to proceed?" prompt is a reminder, not a permission
-  check; the MongoDB login is what stops a write.
-- The password reaches `mongosh` in its command line, so `ps` on this host can see
-  it during a run — another reason for a read-only login.
-
----
+Without `--out` the CSV goes to stdout and the row count to stderr.
 
 ## Troubleshooting
 
-**mongosh is not installed or not on PATH** — the service account cannot see it:
-`sudo -u mongoscoop mongosh --version`, or set an absolute path in `mongosh_bin`.
+| Symptom | Fix |
+| --- | --- |
+| `mongosh is not installed` | `sudo -u mongoscoop mongosh --version`, or set `mongosh_bin` |
+| `Authentication failed` | `authSource` must be where the user was created (`admin`) |
+| `not authorized ... to execute command` | the login is read-only and the script tried a write |
+| Killed at the time limit | narrow the query or raise `timeout_seconds` |
+| The CSV has only a header | no rows exported; check **Script output** and use `emit()` |
+| The page does not load | `journalctl -u mongoscoop -n 30 --no-pager`, check `bind` and `port` |
 
-**Authentication failed** — `authSource` must be the database the user was created
-in (`admin` here).
+## Security
 
-**`not authorized on sales to execute command`** — the login is read-only, which
-is the point: the script tried an `update`, `delete` or `drop`. Rewrite it to read
-only, or ask the DBA for the role you actually need.
-
-**Still running when the time limit ran out** — add `.limit()` or a date filter,
-or raise `timeout_seconds` and restart the service.
-
-**Nothing in the CSV but the header** — the script returned no rows; check
-**Script output** and use `emit()`.
-
-**Page does not load** — `systemctl status mongoscoop`,
-`journalctl -u mongoscoop -n 30 --no-pager`, and check `port` and `bind` in
-`/var/lib/mongoscoop/config.json`.
-
----
+Loopback by default, and a POST from another origin is refused. One query runs at
+a time. The MongoDB login is what stops a write — the "Are you sure?" prompt is a
+reminder, not a permission check. The password is passed to `mongosh` in its
+command line, so `ps` on the host can see it during a run: another reason for a
+read-only login.
 
 ## Licence
 

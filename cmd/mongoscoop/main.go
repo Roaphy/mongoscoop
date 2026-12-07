@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -271,10 +272,25 @@ func commandRun(args []string) error {
 }
 
 // ensureConfigFile writes the config on the first start, so the bind and the
-// port can be changed there without touching the systemd unit. A file that is
-// already there is never rewritten here, and a read-only home is not an error.
+// port can be changed there without touching the systemd unit. A config from an
+// older release is missing those two keys entirely, which makes the documented
+// edit match nothing and leaves the page on 127.0.0.1, so the settings it lacks
+// are written into the file here. A read-only home is not an error.
 func ensureConfigFile(cfg *config.Config) {
-	if _, err := os.Stat(cfg.Path()); errors.Is(err, os.ErrNotExist) {
+	data, err := os.ReadFile(cfg.Path())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			_ = cfg.Save()
+		}
+		return
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return // leave a file we cannot read alone
+	}
+	_, hasBind := keys["bind"]
+	_, hasPort := keys["port"]
+	if !hasBind || !hasPort {
 		_ = cfg.Save()
 	}
 }
