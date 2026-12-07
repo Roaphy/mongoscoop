@@ -9,7 +9,7 @@ Export MongoDB query results to CSV from a browser page instead of a shell: pick
 a saved connection, run a `mongosh` script, download the rows as a CSV. One
 static Go binary — no Node, no driver, no Python.
 
-![The page: a saved connection, a mongosh script, and the Run card](docs/screenshot.png)
+![The page after a run: a saved connection, the mongosh script, and 50 exported rows with the Download CSV button](docs/screenshot.png)
 
 Installed once on the database host with one command; after that everything —
 connections, scripts, CSVs — happens in the browser, and the command line is
