@@ -21,14 +21,14 @@ type runRecord struct {
 	Columns    int       `json:"columns"`
 }
 
-// runStore keeps the CSV files and one index beside them. It keeps the last 50
+// runStore keeps the CSV files and one index beside them. It keeps the last 25
 // runs and deletes the CSV of everything older.
 type runStore struct {
 	dir string
 	mu  sync.Mutex
 }
 
-const keepRuns = 50
+const keepRuns = 25
 
 func (rs *runStore) indexPath() string { return filepath.Join(rs.dir, "runs.json") }
 
@@ -123,6 +123,11 @@ func (rs *runStore) deleteMatching(drop func(runRecord) bool) (int, error) {
 // a mistake in it leaves behind.
 func (rs *runStore) deleteEmpty() (int, error) {
 	return rs.deleteMatching(func(record runRecord) bool { return record.Rows == 0 })
+}
+
+// deleteOne drops a single run and its CSV.
+func (rs *runStore) deleteOne(id string) (int, error) {
+	return rs.deleteMatching(func(record runRecord) bool { return record.ID == id })
 }
 
 // clear drops the whole history, CSVs included.

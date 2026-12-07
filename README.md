@@ -216,10 +216,12 @@ handed to `emit()`; the table shows the first 200 rows and **Download CSV** has
 all of them. Anything the script `print()`s lands under **Script output**, not
 in the file.
 
-Under **History** there are two clean-up buttons, so nobody has to delete files
-over SSH: **Delete empty runs** removes the runs that exported no rows (a script
-with a mistake in it usually leaves one), and **Clear history** removes all 50
-runs and their CSVs. Both ask before they do anything.
+Under **History**, each row has a small **Delete** button for that one run and
+its CSV, so a single unwanted file can go without touching the rest. Two
+clean-up buttons sit above the table: **Delete empty runs** removes the runs
+that exported no rows (a script with a mistake in it usually leaves one), and
+**Clear history** removes the 25 kept runs and their CSVs. All of them ask
+before they do anything.
 
 What the CSV looks like:
 
@@ -261,8 +263,9 @@ stdout and the row count to stderr.
 
 `config.json` holds the saved connections **with their passwords**, plus the
 hashed login password, in a `0600` file; the service's copy is
-`/var/lib/mongoscoop/config.json`. The last 50 runs
-are kept in `/var/lib/mongoscoop/runs/`, older CSVs are deleted.
+`/var/lib/mongoscoop/config.json`. The last 25 runs
+are kept in `/var/lib/mongoscoop/runs/`, older CSVs are deleted; any single run
+can be deleted from the history in the page.
 
 ---
 

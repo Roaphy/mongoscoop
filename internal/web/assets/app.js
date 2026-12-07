@@ -278,12 +278,21 @@ function renderHistory() {
     row.append(rows);
 
     const linkCell = document.createElement("td");
+    const actions = document.createElement("div");
+    actions.className = "run-actions";
     const link = document.createElement("a");
     link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
     link.textContent = "CSV";
     link.className = "hint";
     link.setAttribute("download", "");
-    linkCell.append(link);
+    // One run at a time, so a single CSV can go without clearing the rest.
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini danger ghost";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteHistoryRun(run));
+    actions.append(link, remove);
+    linkCell.append(actions);
     row.append(linkCell);
 
     body.append(row);
@@ -561,6 +570,20 @@ async function pruneHistory(mode, question) {
     const answer = await api("/api/runs/delete", { mode });
     await loadState(editing.connectionId, editing.scriptId);
     setStatus(status, answer.deleted === 1 ? "Deleted 1 run and its CSV." : "Deleted " + answer.deleted + " runs and their CSVs.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+// A single run, so one bad or unwanted CSV can go without touching the rest.
+async function deleteHistoryRun(run) {
+  const name = run.label || run.connection || "query";
+  if (!window.confirm("Delete \"" + name + "\" and its CSV from the history?")) return;
+  const status = byId("history-status");
+  try {
+    await api("/api/runs/delete", { mode: "one", id: run.id });
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status, "Deleted the run and its CSV.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }

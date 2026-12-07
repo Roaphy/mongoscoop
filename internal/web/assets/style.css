@@ -191,6 +191,8 @@ button.ghost { background: #fff; color: var(--ink); }
 button.ghost:hover { background: #f3f6f9; color: var(--ink); }
 button.danger { color: var(--danger); border-color: #e8cdcb; }
 button.danger.ghost:hover { background: #fdf3f2; }
+button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+.run-actions { display: inline-flex; align-items: center; gap: 10px; }
 
 .details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 550; }

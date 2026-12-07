@@ -755,10 +755,12 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRunsDelete prunes the history: mode "empty" drops the runs that
-// exported no rows, mode "all" clears it. The CSVs go with the records.
+// exported no rows, mode "one" drops the run named by id, mode "all" clears it.
+// The CSVs go with the records.
 func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Mode string `json:"mode"`
+		ID   string `json:"id"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -771,10 +773,16 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 	switch body.Mode {
 	case "empty":
 		removed, err = s.runs.deleteEmpty()
+	case "one":
+		if !validRunID(body.ID) {
+			writeError(w, http.StatusBadRequest, `say which run to delete: {"mode":"one","id":"..."}`)
+			return
+		}
+		removed, err = s.runs.deleteOne(body.ID)
 	case "all":
 		removed, err = s.runs.clear()
 	default:
-		writeError(w, http.StatusBadRequest, `say what to delete: {"mode":"empty"} or {"mode":"all"}`)
+		writeError(w, http.StatusBadRequest, `say what to delete: {"mode":"empty"}, {"mode":"one","id":"..."} or {"mode":"all"}`)
 		return
 	}
 	if err != nil {

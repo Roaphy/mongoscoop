@@ -33,7 +33,7 @@ snippet runs through the real mongosh on this server, exactly like
   mongosh "mongodb://user:pass@host:port/?authSource=admin" --quiet query.js
 
 and the rows it collects are handed back as a CSV download, plus a preview table
-and a history of the last 50 runs.
+and a history of the last 25 runs.
 
 The server listens on 127.0.0.1:8787 by default. The UI is plain HTML, comes
 from the binary itself, and needs no Node, no Python and no database driver.

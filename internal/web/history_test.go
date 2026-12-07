@@ -12,7 +12,7 @@ import (
 
 // The history is what a business user scrolls back through; it must not grow
 // without bound and must not leave orphaned CSVs behind.
-func TestHistoryKeepsTheLastFifty(t *testing.T) {
+func TestHistoryKeepsOnlyTheNewestRuns(t *testing.T) {
 	server, _ := newTestServer(t, "")
 
 	for i := 0; i < keepRuns+5; i++ {
@@ -46,8 +46,50 @@ func TestHistoryKeepsTheLastFifty(t *testing.T) {
 	}
 }
 
+// One run can go without touching the rest of the history.
+func TestHistoryCanDeleteOneRun(t *testing.T) {
+	server, handler := newTestServer(t, "")
+
+	for i := 0; i < 3; i++ {
+		record := runRecord{
+			ID:        fmt.Sprintf("20260103-%06d-abcd", i),
+			Label:     "query",
+			StartedAt: time.Now().UTC(),
+			Rows:      1,
+		}
+		if err := server.runs.add(record, []byte("a\n1\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if recorder := post(t, handler, "/api/runs/delete", `{"mode":"one","id":"nope"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("an unacceptable id: %d", recorder.Code)
+	}
+
+	recorder := post(t, handler, "/api/runs/delete", `{"mode":"one","id":"20260103-000001-abcd"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("delete one: %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), `"deleted":1`) {
+		t.Errorf("body = %s", recorder.Body)
+	}
+	runs, err := server.runs.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("history = %d entries, want 2", len(runs))
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260103-000001-abcd")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of the deleted run is still on disk")
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260103-000000-abcd")); err != nil {
+		t.Errorf("another run lost its CSV: %v", err)
+	}
+}
+
 // The clean-up lives in the page, because the person running it is not expected
-// to delete files over SSH. Empty runs and the whole history are the two cases.
+// to delete files over SSH. Empty runs, one run and the whole history are the cases.
 func TestHistoryCanDeleteEmptyRunsAndBeCleared(t *testing.T) {
 	server, handler := newTestServer(t, "")
 
