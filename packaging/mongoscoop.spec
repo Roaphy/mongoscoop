@@ -114,8 +114,19 @@ exit 0
   It shows in the top bar, in the tab title and on the sign-in page.
 - New: Users and Profile show the date and the time an account was made. An
   account from an older config shows a dash instead of a wrong date.
+- New: Activity is its own page in the bar for an administrator, with When, Who,
+  What and Detail, the days kept, and Clear the log. It is read again each time
+  it is opened, and a standard user never reaches it.
+- New: Settings has a Backup card for Save a config backup, beside the rules.
+- New: the tick lists for a user's groups, a data source's groups and a group's
+  accounts have a Find box and All and None buttons.
 - Changed: on the History page the CSV and Delete buttons and the file tag sit
   on one line, so a row keeps one height.
+- Fixed: a group rename that only changed the case of the name was refused.
+- Fixed: the page stopped drawing when the first activity-log read was refused,
+  which happens while a password change is still owed.
+- Fixed: the Windows test cleanup flake; the web tests now try the temporary
+  folder a few times instead of once.
 - Docs: the README covers groups, the company name, the account lock and the
   checks to run before a commit or a release.
 
