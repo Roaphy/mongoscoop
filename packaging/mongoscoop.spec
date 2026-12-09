@@ -98,37 +98,56 @@ exit 0
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an
-  export is open to everyone in any of them. A data source that 2.0.0 gave to
-  one person now goes to that person's first group, so the other people in
-  that group can use it too; a source whose person was deleted stays with the
+  export is open to everyone in any of them. A source that 2.0.0 gave to one
+  person now belongs to that person's first group, so the other people in that
+  group can use it too, and a source whose person was deleted stays with the
   administrators. An administrator gives each data source its groups in the
   data source form or on the Groups page.
 - New: the Groups page. An administrator adds a group with at least one
   account, renames it, changes who is in it, and deletes it. A rename follows
-  the accounts, data sources, scripts and runs that use it; a delete moves the
-  accounts to public, unshares the data sources and makes their exports private.
-- New: an account locks after too many wrong passwords in a short time. The
-  administrator sees Locked in Users and clears it with Unlock, or gives a new
-  password, which unlocks the account as well.
-- Changed: the site name is gone, and an optional company name takes its place.
-  It shows in the top bar, in the tab title and on the sign-in page.
-- New: Users and Profile show the date and the time an account was made. An
-  account from an older config shows a dash instead of a wrong date.
-- New: Activity is its own page in the bar for an administrator, with When, Who,
-  What and Detail, the days kept, and Clear the log. It is read again each time
-  it is opened, and a standard user never reaches it.
+  the accounts, data sources, scripts and runs that use it. A delete moves the
+  accounts to public, unshares the data sources and makes their shared exports
+  private. public cannot be deleted, and an empty group cannot be saved.
+- New: an account locks after the wrong-password limit for that one account in
+  fifteen minutes. Users shows Locked beside it and an Unlock button; a new
+  password from the administrator unlocks it as well; the sign-in answer is
+  423 while the account is shut.
+- New: Activity is its own page in the bar for an administrator, with When,
+  Who, What and Detail, the days it is kept, and Clear the log. It is read
+  again each time the page is opened, and a standard user never reaches it.
+- New: Users and Profile show the Created date and time of an account. An
+  account from an older config shows a dash instead of a made-up date, and the
+  config no longer fills one in.
 - New: Settings has a Backup card for Save a config backup, beside the rules.
-- New: the tick lists for a user's groups, a data source's groups and a group's
-  accounts have a Find box and All and None buttons.
-- Changed: on the History page the CSV and Delete buttons and the file tag sit
-  on one line, so a row keeps one height.
+- New: the three tick lists (a user's groups, a data source's groups, a group's
+  accounts) have a Find box and All and None buttons, and the filter is applied
+  again after every redraw.
+- New: a password field in the user form, and a password card in Profile that
+  asks for the current password only when the account chose its own.
+- New: the version is 3.0.0 in the code and in the spec, with a check that the
+  two agree.
+- Changed: the site name is gone, and an optional company name takes its place.
+  It shows in the top bar, in the browser tab and on the sign-in page.
+- Changed: the Activity log moved out of Settings into a page of its own; the
+  days it is kept stay in Settings.
+- Changed: on the History page the file tag comes first, then the CSV and
+  Delete buttons on one line, at the same height.
+- Changed: a connection string fills the server, database and login columns,
+  for mongodb:// and mongodb+srv:// alike.
+- Changed: an error from the user form shows inside the form, not as a page
+  message.
+- Changed: the sign-in page puts the company name between two rules, with one
+  help line under the Sign in button that says who to ask on a first sign-in.
 - Fixed: a group rename that only changed the case of the name was refused.
 - Fixed: the page stopped drawing when the first activity-log read was refused,
   which happens while a password change is still owed.
 - Fixed: the Windows test cleanup flake; the web tests now try the temporary
   folder a few times instead of once.
-- Docs: the README covers groups, the company name, the account lock and the
-  checks to run before a commit or a release.
+- Docs: the README covers groups, the company name, the Activity page, the
+  account lock, what the 2.0.0 upgrade changes, and the checks to run before a
+  commit or a release.
+- CI: test/check.sh runs gofmt, the version agreement, go vet, every test and
+  the app.js syntax, and prints ALL CHECKS PASSED at the end.
 
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 2.0.0-1
 - New: accounts, in the People card. An administrator adds a person with a
