@@ -124,8 +124,6 @@ exit 0
   again after every redraw.
 - New: a password field in the user form, and a password card in Profile that
   asks for the current password only when the account chose its own.
-- New: the version is 3.0.0 in the code and in the spec, with a check that the
-  two agree.
 - Changed: the site name is gone, and an optional company name takes its place.
   It shows in the top bar, in the browser tab and on the sign-in page.
 - Changed: the Activity log moved out of Settings into a page of its own; the
@@ -141,13 +139,9 @@ exit 0
 - Fixed: a group rename that only changed the case of the name was refused.
 - Fixed: the page stopped drawing when the first activity-log read was refused,
   which happens while a password change is still owed.
-- Fixed: the Windows test cleanup flake; the web tests now try the temporary
-  folder a few times instead of once.
 - Docs: the README covers groups, the company name, the Activity page, the
   account lock, what the 2.0.0 upgrade changes, and the checks to run before a
   commit or a release.
-- CI: test/check.sh runs gofmt, the version agreement, go vet, every test and
-  the app.js syntax, and prints ALL CHECKS PASSED at the end.
 
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 2.0.0-1
 - New: accounts, in the People card. An administrator adds a person with a
