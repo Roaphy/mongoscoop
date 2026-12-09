@@ -109,6 +109,17 @@ account's history.
 Connections, scripts and runs saved by 1.1 have no owner, so they belong to the
 administrators until one is assigned in the owner menu.
 
+### Upgrading from 2.0.0
+
+A data source that 2.0.0 gave to one person now belongs to that person's first
+group, so the other people in that group can use it too. After the upgrade, open
+each data source and untick the groups that should not have it. A source whose
+person was deleted stays with the administrators.
+
+An account that was made before 3.0.0 shows a dash for **Created**: the date was
+not kept, and the page does not make one up. The Activity page starts empty on
+the first start.
+
 ## The MongoDB user
 
 Use a read-only login: a script is code, so it can only do what its login may do.
