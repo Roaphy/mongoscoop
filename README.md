@@ -59,15 +59,52 @@ sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/confi
 sudo systemctl restart mongoscoop
 ```
 
-## People, and who sees what
+## Users, and who sees what
 
-An administrator adds the people who may sign in in the **People** card: a
-username, a temporary password, and optionally a group. A standard user only sees
-the connections given to them and their own history; adding and editing
-connections stays with the administrator.
+The left bar is the whole page: **Export**, **History** and **Profile** for
+everyone, and **Data sources**, **Users**, **Activity** and **Settings** for an
+administrator.
+An administrator adds the accounts that may sign in there: a username, a
+password, a type (administrator or standard user) and one or **more
+groups** —
+tick none and the account joins **public**. The password given here is
+temporary: the user chooses a new one at the next sign-in, or in **Profile**. A username is 2 to 32 letters,
+digits, dots, dashes or underscores, and one name belongs to one account. A
+password needs 8 characters or more, with a letter and a digit or a symbol. A
+data source is given to a
+**group**, not to one person, so a whole team gets it at once and a new account
+in that group gets it too. A data source can also be given to **more than one
+group**, and an account in two groups sees the data sources of both. A standard user only sees the data sources of their group and their own
+history; adding, editing and deleting them stays with the administrator.
+
+One account is signed in on one browser at a time: a new sign-in ends the older
+session, and that browser goes back to the sign-in page at once. The same page
+watches its own session, so an idle sign-out also shows at once, not at the next
+click.
+
+**Users** also shows the **Created** date and time of every account, and a
+**Status**:
+**Active**, or **Locked** after too many wrong passwords. **Unlock** in that row opens it again, and so
+does a new password from the administrator.
+
+The **Groups** table under the accounts lists every group and who is in it.
+**New group** makes one, **Edit** renames it and changes who is in it, and
+**Delete** removes it: its accounts join **public**, the data sources given to it
+stop using it, and runs or scripts shared with it become private. A rename
+follows the group everywhere: accounts, data sources, scripts and runs.
+**public** is the default group and stays. Every list of tick boxes has a
+**Find** box above it, and **All** / **None** buttons that work on the names in
+view, so a long list is still quick to set.
+
+**Profile** is your own account: your username, the date and time it was made,
+your groups, the data sources you may export from, and a form to set your password. The name and the group are the
+administrator's to set.
 
 Every run is private by default. Its **Shared** menu can open it to the owner's
-group, or to anyone signed in. Administrators see every account's history.
+group, or to anyone signed in. A saved script has the same three choices on the
+Export page: **private**, **my group**, or **public** to anyone signed in —
+sharing a script lets others run it, never change it. Administrators see every
+account's history.
 
 Connections, scripts and runs saved by 1.1 have no owner, so they belong to the
 administrators until one is assigned in the owner menu.
@@ -94,21 +131,27 @@ needs `authSource=admin`.
 
 ## Add a connection
 
-In **1. Connection** either fill in *Name*, *Host*, *Port*, *Database*,
-*Auth database*, *User*, *Password*, or switch to **Connection string** and paste
-the whole thing:
+An administrator adds it under **Data sources** → **New data source**: fill in
+*Name*, *Host*, *Port*, *Database*, *Auth database*, *User*, *Password*, or switch
+to **Connection string** and paste the whole thing:
 
 ```
 mongodb://reporting:a-long-password-here@db.internal:27017/sales?authSource=admin
 ```
 
-Replica sets, `mongodb+srv://` and TLS options pass through untouched. **Test**
+Replica sets, `mongodb+srv://` and TLS options pass through untouched. A source
+saved as one string still shows its server, database and login in the table:
+they are read out of the string. A string with no `/database` has no database
+to show, and that column stays empty. **Test**
 runs the values, **Databases** lists what they reach, **Save** keeps them. A saved
-password is reused when the box is left empty.
+password is reused when the box is left empty. The **Groups** tick boxes say who
+may use it. A new data source starts with **public** ticked, the same way a new
+account joins public; untick every box to keep it to the administrators, who see
+every data source anyway.
 
 ## Run a query
 
-Paste normal `mongosh` code in **2. Script**. One function is added: `emit(rows)`
+Paste normal `mongosh` code in **Export** → **Script**. One function is added: `emit(rows)`
 is what becomes the CSV. A query on its own exports nothing, and `print()` goes to
 **Script output**.
 
@@ -127,11 +170,53 @@ plain text becomes a column called `output`.
 
 **Run and make the CSV** shows the first 200 rows; **Download CSV** has all of
 them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,
-dates are ISO 8601 UTC, arrays stay JSON in one cell, and **Excel-friendly** adds
-a UTF-8 BOM (turn it off when the file feeds another tool).
+dates are ISO 8601 UTC, and arrays stay JSON in one cell. **Excel-friendly** is on
+by default: it adds a UTF-8 BOM so accented text opens right, and it writes a code
+like `007` as the text `="007"` so Excel shows 007 instead of 7. Turn it off when
+the file feeds another tool — a plain CSV keeps the raw `007`. The History page
+says on every run which file it holds: **plain CSV** or **Excel-friendly**.
 
 **History** keeps the last 25 runs, each with its own **Delete**; **Delete empty
-runs** and **Clear history** both ask first.
+runs** and **Clear history** both ask first. An administrator sees every account's
+runs, and a **Delete** there removes the run, and its CSV, for its owner too.
+
+## Settings
+
+**Settings** holds the rules for the whole server, saved in `config.json`:
+
+- **Sign out after idle minutes** (default 5, `idle_minutes`): a browser that
+  sends nothing for that long goes back to the sign-in page at once. `0` turns
+  it off.
+- **Failed sign-ins before a wait** (default 10, `signin_attempts`): after that
+  many wrong passwords in fifteen minutes, the computer must wait and the
+  account is locked. An administrator presses **Unlock** in **Users**, or gives
+  the account a new password; a good sign-in opens it too. `0` turns it off.
+- **Company name** (`company_name`): shown beside **Mongo Scoop** in the top
+  bar, in the browser tab and on the sign-in page. Empty shows nothing.
+- **Help address** (`help_email`): the contact under the **Sign in** button,
+  for a first sign-in or an account with no access.
+- **Keep history days** (default 30, `keep_days`) and **Keep runs** (default 25,
+  `keep_runs`): older runs, and the runs over the count, go with their CSV
+  files. `0` keeps everything.
+- **Preview rows** (default 200, `preview_rows`): the rows shown under a run;
+  the CSV keeps every row.
+- **Most rows in one run** (default 1,000,000, `max_rows`): a bigger result is
+  refused, so one query cannot fill the disk. `0` means no limit.
+- **Keep activity log days** (default 30, `audit_days`): how long the log on the
+  **Activity** page is kept. `0` keeps everything.
+- **Excel-friendly by default** (`excel_default`): the state of the box on the
+  Export page when it is opened.
+
+**Save a config backup** copies `config.json` to `backups/config-<date>.json`
+beside it and says the path.
+
+## Activity
+
+The **Activity** page is the administrator's log of what happened on the
+server: who signed in, who failed, and who added, changed or deleted an account,
+a data source, a group or the history. It never holds a password. The newest
+line is first, and the page is read again each time it is opened. **Clear the
+log** empties it. The days kept are the **Keep activity log days** setting.
 
 ## Reach it from another machine
 
@@ -195,6 +280,19 @@ Without `--out` the CSV goes to stdout and the row count to stderr.
 | Killed at the time limit | narrow the query or raise `timeout_seconds` |
 | The CSV has only a header | no rows exported; check **Script output** and use `emit()` |
 | The page does not load | `journalctl -u mongoscoop -n 30 --no-pager`, check `bind` and `port` |
+
+## Before a commit or a release
+
+One command runs every check, from the repository root:
+
+```bash
+bash test/check.sh
+```
+
+It runs `gofmt`, `go vet ./...`, `go test ./...`, and a syntax check of
+`app.js` with `bun` or `node` when one is on the machine. It stops at the first
+failing step and prints `ALL CHECKS PASSED` at the end. A red line is a stop, not
+a warning: nothing is committed, tagged or released while a check fails.
 
 ## Security
 

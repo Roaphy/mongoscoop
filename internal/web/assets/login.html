@@ -12,10 +12,13 @@
   <form id="login-form" class="gate-card login-card">
     <div class="login-brand">
       <img src="/assets/mongoscoop.svg" alt="" width="30" height="30" />
-      <h1>Mongo&nbsp;Scoop</h1>
-      <span class="brand-by">by <strong>Roaphy</strong></span>
+      <div class="login-names">
+        <h1>Mongo Scoop</h1>
+        <span class="brand-by">by <strong>Roaphy</strong></span>
+      </div>
     </div>
-    <p class="hint">Sign in to run a script and take the CSV.</p>
+    {{company}}
+    <p class="hint login-lead">Sign in to run a script and take the CSV.</p>
 
     <label class="field">Username
       <input id="login-user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required />
@@ -26,6 +29,7 @@
 
     <p id="login-status" class="status"></p>
     <button id="login-button" class="primary" type="submit">Sign in</button>
+    <p class="hint login-help" id="login-help">{{help}}</p>
   </form>
 </main>
 

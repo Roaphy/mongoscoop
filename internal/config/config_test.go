@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -184,5 +185,32 @@ func TestRemove(t *testing.T) {
 	}
 	if cfg.RemoveConnection(id) {
 		t.Fatal("removing twice should report false")
+	}
+}
+
+// A connection saved for one person becomes an assignment for that person's
+// group, so a move from people to groups keeps every source where it belongs.
+func TestLegacyOwnerBecomesTheGroup(t *testing.T) {
+	cfg := &Config{
+		Connections: []Connection{
+			{ID: "a", Host: "localhost", Owner: "sara"},
+			{ID: "b", Host: "localhost", Owner: "gone"},
+			{ID: "c", Host: "localhost"},
+		},
+		Users: []User{{Username: "sara", Role: RoleUser, Group: "sales"}},
+	}
+	cfg.normalize()
+
+	if got := strings.Join(cfg.Connections[0].Groups, ","); got != "sales" {
+		t.Errorf("groups of a source given to sara = %q, want sales", got)
+	}
+	if got := cfg.Connections[0].Owner; got != "" {
+		t.Errorf("the old owner key stayed: %q", got)
+	}
+	if got := strings.Join(cfg.Connections[1].Groups, ","); got != "" {
+		t.Errorf("a source given to a deleted account = %q, want no group", got)
+	}
+	if got := strings.Join(cfg.Connections[2].Groups, ","); got != "" {
+		t.Errorf("a source with no assignment = %q, want no group", got)
 	}
 }

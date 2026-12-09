@@ -25,17 +25,44 @@ import (
 // Version is what `mongoscoop --version` prints for a plain `go build`. The RPM
 // spec is the source of truth for released builds, and the release build passes
 // its own value in.
-const Version = "2.0.0"
+const Version = "3.0.0"
 
 const (
 	DefaultMongoshBin     = "mongosh"
 	DefaultTimeoutSeconds = 300
 	DefaultBind           = "127.0.0.1"
 	DefaultPort           = 8787
+
+	// DefaultIdleMinutes signs a browser out after this long without a request.
+	DefaultIdleMinutes = 5
+
+	// DefaultKeepDays is how long the run history and its CSVs are kept.
+	DefaultKeepDays = 30
+
+	// DefaultKeepRuns is how many finished runs the history holds.
+	DefaultKeepRuns = 25
+
+	// DefaultPreviewRows is how many rows the page shows under a run.
+	DefaultPreviewRows = 200
+
+	// DefaultSigninAttempts is how many failed sign-ins one address may make in
+	// fifteen minutes.
+	DefaultSigninAttempts = 10
+
+	// DefaultAuditDays is how long the audit log is kept.
+	DefaultAuditDays = 30
+
+	// DefaultMaxRows refuses a run bigger than this. A CSV of a million rows is
+	// about 100 MB, which one query should not put on the disk by accident.
+	DefaultMaxRows = 1000000
 )
 
 // DefaultUsername is the built-in administrator's name.
 const DefaultUsername = "admin"
+
+// DefaultGroup is the group an account joins when it is created without one,
+// so "share with my group" always has a group to share with.
+const DefaultGroup = "public"
 
 // The two kinds of account: an administrator runs the server, a standard user
 // only runs what was given to them.
@@ -64,8 +91,15 @@ type Connection struct {
 	Password     string `json:"password"`
 	Options      string `json:"options"`
 
-	// Owner is the username this connection is for. An empty owner means the
-	// administrators only: a standard user never sees it.
+	// Groups are the groups this connection is for: every account in one of them
+	// may use it. No group keeps it to the administrators.
+	Groups []string `json:"groups,omitempty"`
+
+	// Group is the older single-group key; it is read into Groups once.
+	Group string `json:"group,omitempty"`
+
+	// Owner is the key an older version used to give a connection to one person.
+	// It is read once into Group and then dropped from the file.
 	Owner string `json:"owner,omitempty"`
 
 	// URIString is a whole connection string someone pasted (mongodb:// or
@@ -83,6 +117,12 @@ type Script struct {
 	// Owner is the username that saved the script. Empty means it came from a
 	// release before accounts existed, so only an administrator sees it.
 	Owner string `json:"owner,omitempty"`
+
+	// Visibility is who may open the script: private (its owner and the
+	// administrators), group (the owner's group too) or public (anyone signed
+	// in). Group is the owner's group as it was when the script was shared.
+	Visibility string `json:"visibility,omitempty"`
+	Group      string `json:"group,omitempty"`
 }
 
 // User is one account that can sign in to the page.
@@ -91,7 +131,15 @@ type User struct {
 	Username     string `json:"username"`
 	PasswordHash string `json:"password_hash,omitempty"`
 	Role         string `json:"role"`
-	Group        string `json:"group,omitempty"`
+
+	// Groups are the groups this account belongs to. An account can be in more
+	// than one, and it is in at least one: "public" unless an administrator
+	// picks others.
+	Groups []string `json:"groups,omitempty"`
+
+	// Group is the older single-group key. It is read into Groups once and then
+	// dropped from the file.
+	Group string `json:"group,omitempty"`
 
 	// MustChange marks a password an administrator handed out: the page asks
 	// for a new one before the account can be used.
@@ -119,6 +167,44 @@ type Config struct {
 	// with `mongoscoop passwd`. It is never sent to the browser.
 	PasswordHash string `json:"password_hash,omitempty"`
 
+	// IdleMinutes signs a browser out after this many minutes without a request,
+	// so an unattended screen does not stay open. 0 turns it off.
+	IdleMinutes int `json:"idle_minutes"`
+
+	// KeepDays drops run history older than this many days, CSVs included. 0
+	// keeps everything.
+	KeepDays int `json:"keep_days"`
+
+	// KeepRuns is how many finished runs the history holds; the oldest goes when
+	// a new one arrives.
+	KeepRuns int `json:"keep_runs"`
+
+	// PreviewRows is how many rows the page shows under a finished run. The CSV
+	// keeps every row either way.
+	PreviewRows int `json:"preview_rows"`
+
+	// ExcelDefault ticks the Excel-friendly box when a page is opened.
+	ExcelDefault bool `json:"excel_default"`
+
+	// SigninAttempts is how many failed sign-ins one address may make in fifteen
+	// minutes before it has to wait. 0 turns the limit off.
+	SigninAttempts int `json:"signin_attempts"`
+
+	// AuditDays is how long the audit log is kept. 0 keeps everything.
+	AuditDays int `json:"audit_days"`
+
+	// MaxRows refuses a run with more rows than this. 0 means no limit.
+	MaxRows int `json:"max_rows"`
+
+	// CompanyName is the organisation that runs this server. It is shown beside
+	// "Mongo Scoop" in the top bar, in the browser tab and on the sign-in page.
+	// Empty means it shows nothing.
+	CompanyName string `json:"company_name"`
+
+	// HelpEmail is the address the sign-in page points at for help. Empty means
+	// it shows nothing.
+	HelpEmail string `json:"help_email"`
+
 	path string
 }
 
@@ -133,6 +219,14 @@ func Default() *Config {
 		Users:          []User{},
 		Bind:           DefaultBind,
 		Port:           DefaultPort,
+		IdleMinutes:    DefaultIdleMinutes,
+		KeepDays:       DefaultKeepDays,
+		KeepRuns:       DefaultKeepRuns,
+		PreviewRows:    DefaultPreviewRows,
+		ExcelDefault:   true,
+		SigninAttempts: DefaultSigninAttempts,
+		AuditDays:      DefaultAuditDays,
+		MaxRows:        DefaultMaxRows,
 	}
 }
 
@@ -206,20 +300,105 @@ func (c *Config) normalize() {
 	if c.Port == 0 {
 		c.Port = DefaultPort
 	}
+	if c.IdleMinutes < 0 {
+		c.IdleMinutes = 0
+	}
+	if c.KeepDays < 0 {
+		c.KeepDays = 0
+	}
+	if c.KeepRuns <= 0 {
+		c.KeepRuns = DefaultKeepRuns
+	}
+	if c.PreviewRows <= 0 {
+		c.PreviewRows = DefaultPreviewRows
+	}
+	if c.SigninAttempts < 0 {
+		c.SigninAttempts = 0
+	}
+	if c.AuditDays < 0 {
+		c.AuditDays = 0
+	}
+	if c.MaxRows < 0 {
+		c.MaxRows = 0
+	}
+	c.CompanyName = strings.TrimSpace(c.CompanyName)
 	if c.Connections == nil {
 		c.Connections = []Connection{}
 	}
 	if c.Scripts == nil {
 		c.Scripts = []Script{}
 	}
+	// The accounts come first: an old per-person assignment is turned into that
+	// person's group below, which needs the accounts to be readable already.
+	c.normalizeUsers()
 	for i := range c.Connections {
+		c.foldLegacyOwner(&c.Connections[i])
 		c.Connections[i].normalize()
 	}
 	for i := range c.Scripts {
 		c.Scripts[i].Name = strings.TrimSpace(c.Scripts[i].Name)
 		c.Scripts[i].Owner = strings.TrimSpace(c.Scripts[i].Owner)
+		c.Scripts[i].Visibility = strings.ToLower(strings.TrimSpace(c.Scripts[i].Visibility))
+		switch c.Scripts[i].Visibility {
+		case ShareGroup, SharePublic:
+		default:
+			c.Scripts[i].Visibility = SharePrivate
+		}
+		c.Scripts[i].Group = strings.TrimSpace(c.Scripts[i].Group)
 	}
-	c.normalizeUsers()
+}
+
+// userGroups is the group list of an account: the names it was given, plus the
+// older single group, and "public" when it would otherwise have none, so every
+// account is in at least one group.
+func userGroups(groups []string, legacy string) []string {
+	out := normalizeGroups(groups)
+	if name := strings.TrimSpace(legacy); name != "" {
+		out = normalizeGroups(append(out, name))
+	}
+	if len(out) == 0 {
+		out = []string{DefaultGroup}
+	}
+	return out
+}
+
+// normalizeGroups trims the names, drops the empties and the repeats, and sorts
+// them so the same set always reads the same way.
+func normalizeGroups(names []string) []string {
+	out := make([]string, 0, len(names))
+	seen := map[string]bool{}
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// foldLegacyOwner turns a connection saved for one person under the older
+// "owner" key into an assignment for that person's group. An owner who is no
+// longer an account leaves the connection to the administrators, so it cannot
+// end up with a group that only looks like a name.
+func (c *Config) foldLegacyOwner(conn *Connection) {
+	owner := strings.TrimSpace(conn.Owner)
+	conn.Owner = ""
+	if owner == "" {
+		return
+	}
+	if len(conn.Groups) > 0 || strings.TrimSpace(conn.Group) != "" {
+		return
+	}
+	if user, ok := c.FindUser(owner); ok && len(user.Groups) > 0 {
+		conn.Groups = []string{strings.TrimSpace(user.Groups[0])}
+	}
 }
 
 func (c *Config) normalizeUsers() {
@@ -239,13 +418,13 @@ func (c *Config) normalizeUsers() {
 		if user.Role != RoleAdmin {
 			user.Role = RoleUser
 		}
-		user.Group = strings.TrimSpace(user.Group)
+		user.Groups = userGroups(user.Groups, user.Group)
+		user.Group = ""
 		if user.ID == "" {
 			user.ID = NewID()
 		}
-		if user.CreatedAt.IsZero() {
-			user.CreatedAt = time.Now().UTC()
-		}
+		// An account from before the date was kept stays without one: the page
+		// shows a dash, which is truer than today's date.
 		kept = append(kept, user)
 	}
 	c.Users = kept
@@ -296,6 +475,9 @@ func (c *Connection) normalize() {
 	}
 	c.Username = strings.TrimSpace(c.Username)
 	c.Options = strings.TrimSpace(c.Options)
+	c.Groups = normalizeGroups(append(append([]string{}, c.Groups...), c.Group))
+	c.Group = ""
+	c.Owner = ""
 	c.URIString = strings.TrimSpace(c.URIString)
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Name == "" {
@@ -355,11 +537,25 @@ func (c Connection) URI() (string, error) {
 	return u.String(), nil
 }
 
+// parsedURI reads the pasted connection string, so a source saved as one string
+// shows its server, database and login in the table as well.
+func (c Connection) parsedURI() (*url.URL, bool) {
+	raw := strings.TrimSpace(c.URIString)
+	if raw == "" {
+		return nil, false
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nil, false
+	}
+	return parsed, true
+}
+
 // Where is the readable half of a connection for menus and summaries: the host
 // and port for a pasted connection string, otherwise the typed host and port.
 func (c Connection) Where() string {
-	if raw := strings.TrimSpace(c.URIString); raw != "" {
-		if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+	if parsed, ok := c.parsedURI(); ok {
+		if parsed.Host != "" {
 			return parsed.Host
 		}
 		return "connection string"
@@ -373,6 +569,28 @@ func (c Connection) Where() string {
 		return ""
 	}
 	return net.JoinHostPort(host, port)
+}
+
+// DatabaseName is the database of a connection: the one in the pasted
+// connection string, or the typed one. An empty answer means the string names
+// no database, and mongosh uses the login's own.
+func (c Connection) DatabaseName() string {
+	if parsed, ok := c.parsedURI(); ok {
+		return strings.Trim(parsed.Path, "/")
+	}
+	return strings.Trim(strings.TrimSpace(c.Database), "/")
+}
+
+// LoginName is the user of a connection: the one in the pasted connection
+// string, or the typed one. The password stays in the string.
+func (c Connection) LoginName() string {
+	if parsed, ok := c.parsedURI(); ok {
+		if parsed.User == nil {
+			return ""
+		}
+		return parsed.User.Username()
+	}
+	return strings.TrimSpace(c.Username)
 }
 
 // DisplayURI is the connection string with its password masked. The page shows
@@ -581,7 +799,8 @@ func (c *Config) PutUser(user User) string {
 	if user.Role != RoleAdmin {
 		user.Role = RoleUser
 	}
-	user.Group = strings.TrimSpace(user.Group)
+	user.Groups = userGroups(user.Groups, user.Group)
+	user.Group = ""
 	if user.ID == "" {
 		if existing, ok := c.FindUser(user.Username); ok {
 			user.ID = existing.ID

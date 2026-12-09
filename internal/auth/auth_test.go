@@ -27,7 +27,7 @@ func TestPBKDF2KnownVectors(t *testing.T) {
 }
 
 func TestHashAndVerify(t *testing.T) {
-	const password = "correct horse battery staple"
+	const password = "correct horse battery staple 9"
 	hash, err := Hash(password)
 	if err != nil {
 		t.Fatal(err)
@@ -75,11 +75,17 @@ func TestVerifyRejectsMalformedHashes(t *testing.T) {
 	}
 }
 
-func TestCheckRequiresEightCharacters(t *testing.T) {
-	if err := Check("short"); err == nil {
-		t.Error("a short password was accepted")
+func TestCheckRequiresEightCharactersAndTwoKinds(t *testing.T) {
+	refused := []string{"short", "onlyletters", "1234567890", "!!!!!!!!", "long enough"}
+	for _, password := range refused {
+		if err := Check(password); err == nil {
+			t.Errorf("Check(%q) accepted a weak password", password)
+		}
 	}
-	if err := Check("long enough"); err != nil {
-		t.Errorf("a long password was refused: %v", err)
+	allowed := []string{"long enough!", "letters9", "Sales-2026", "pässwörd1"}
+	for _, password := range allowed {
+		if err := Check(password); err != nil {
+			t.Errorf("Check(%q) refused a good password: %v", password, err)
+		}
 	}
 }

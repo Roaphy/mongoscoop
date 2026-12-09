@@ -46,6 +46,48 @@ func TestHistoryKeepsOnlyTheNewestRuns(t *testing.T) {
 	}
 }
 
+// The administrator sets how many days the history is kept; a run past that is
+// dropped with its CSV when anyone opens the page.
+func TestHistoryOlderThanTheKeepDaysIsDropped(t *testing.T) {
+	server, handler := newTestServer(t, "")
+
+	old := runRecord{ID: "20250101-000000-old1", Label: "old", StartedAt: time.Now().UTC().AddDate(0, 0, -40), Rows: 1}
+	new := runRecord{ID: "20260101-000000-new1", Label: "new", StartedAt: time.Now().UTC().AddDate(0, 0, -2), Rows: 1}
+	for _, record := range []runRecord{old, new} {
+		if err := server.runs.add(record, []byte("a\n1\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A setting of 0 keeps everything, however old.
+	if gone, err := server.runs.prune(0); err != nil || gone != 0 {
+		t.Fatalf("prune with 0: %d gone, %v", gone, err)
+	}
+	if gone, err := server.runs.prune(30); err != nil || gone != 1 {
+		t.Fatalf("prune with 30: %d gone, %v", gone, err)
+	}
+	if _, err := os.Stat(server.runs.csvPath(old.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of an old run is still on disk")
+	}
+	if _, err := os.Stat(server.runs.csvPath(new.ID)); err != nil {
+		t.Errorf("a fresh run lost its CSV: %v", err)
+	}
+
+	// The setting is applied when the page is opened, not only when it is saved.
+	another := runRecord{ID: "20250101-000001-old2", Label: "old", StartedAt: time.Now().UTC().AddDate(0, 0, -10), Rows: 1}
+	if err := server.runs.add(another, []byte("a\n1\n")); err != nil {
+		t.Fatal(err)
+	}
+	server.cfg.KeepDays = 7
+	state := get(t, handler, "/api/state")
+	if strings.Contains(state.Body.String(), another.ID) {
+		t.Errorf("a run past the keep days is still listed: %s", state.Body)
+	}
+	if !strings.Contains(state.Body.String(), new.ID) {
+		t.Errorf("a run inside the keep days was dropped: %s", state.Body)
+	}
+}
+
 // One run can go without touching the rest of the history.
 func TestHistoryCanDeleteOneRun(t *testing.T) {
 	server, handler := newTestServer(t, "")
@@ -193,6 +235,55 @@ func TestDownloadHasTheExcelBOM(t *testing.T) {
 	if !strings.HasPrefix(csv.Body.String(), "\ufeff") {
 		t.Errorf("the CSV does not start with a BOM: %q", csv.Body.String()[:10])
 	}
+}
+
+// Excel-friendly keeps a code like 007 as text, and the history says the run was
+// made that way, so the download is not a surprise.
+func TestDownloadKeepsLeadingZeros(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	recorder := post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"zeros","excel":true}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, `"excel":true`) {
+		t.Errorf("the history does not say the run was Excel-friendly: %s", body)
+	}
+	csv := get(t, handler, downloadLink(t, body)).Body.String()
+	if !strings.Contains(csv, `"=""007"""`) {
+		t.Errorf("007 was not kept as text: %q", csv)
+	}
+	if !strings.Contains(csv, `"=""0042"""`) {
+		t.Errorf("0042 was not kept as text: %q", csv)
+	}
+
+	// With the box cleared the file is a plain CSV, raw values and no BOM.
+	recorder = post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"raw","excel":false}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
+	}
+	raw := get(t, handler, downloadLink(t, recorder.Body.String())).Body.String()
+	if strings.HasPrefix(raw, "\ufeff") {
+		t.Errorf("a plain CSV has a BOM: %q", raw)
+	}
+	if !strings.Contains(raw, "\n007,12.5") {
+		t.Errorf("a plain CSV must hold the raw 007: %q", raw)
+	}
+}
+
+// downloadLink is the /api/runs/<id>/csv path in a run answer.
+func downloadLink(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `"download":"`)
+	if start < 0 {
+		t.Fatalf("no download link: %s", body)
+	}
+	rest := body[start+len(`"download":"`):]
+	return rest[:strings.Index(rest, `"`)]
 }
 
 func TestRunIDsOutsideTheStoreAreRefused(t *testing.T) {

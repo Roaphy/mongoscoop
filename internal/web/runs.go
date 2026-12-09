@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/Roaphy/mongoscoop/internal/config"
 )
 
 // runRecord is one finished query: enough to find its CSV again, and to show a
@@ -26,18 +29,60 @@ type runRecord struct {
 	Owner      string `json:"owner,omitempty"`
 	Visibility string `json:"visibility,omitempty"`
 	Group      string `json:"group,omitempty"`
+
+	// Excel is whether the CSV was written for Excel: a UTF-8 BOM, and leading
+	// zeros kept as text so 007 does not open as 7.
+	Excel bool `json:"excel,omitempty"`
 }
 
-// runStore keeps the CSV files and one index beside them. It keeps the last 25
-// runs and deletes the CSV of everything older.
+// runStore keeps the CSV files and one index beside them. The administrator sets
+// how many runs it holds; the CSV of everything older goes.
 type runStore struct {
 	dir string
 	mu  sync.Mutex
+
+	// keep is the run limit, 0 means the built-in default.
+	keep int
 }
 
 const keepRuns = 25
 
 func (rs *runStore) indexPath() string { return filepath.Join(rs.dir, "runs.json") }
+
+// setKeep records the run limit the administrator chose.
+func (rs *runStore) setKeep(limit int) {
+	rs.mu.Lock()
+	rs.keep = limit
+	rs.mu.Unlock()
+}
+
+// limit is the run limit in force.
+func (rs *runStore) limit() int {
+	if rs.keep > 0 {
+		return rs.keep
+	}
+	return keepRuns
+}
+
+// trim keeps only the newest limit runs, CSVs included, and says how many went.
+func (rs *runStore) trim(limit int) (int, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	runs, err := rs.load()
+	if err != nil {
+		return 0, err
+	}
+	if len(runs) <= limit {
+		return 0, nil
+	}
+	for _, old := range runs[limit:] {
+		_ = os.Remove(rs.csvPath(old.ID))
+	}
+	return len(runs) - limit, rs.saveIndex(runs[:limit])
+}
 
 func (rs *runStore) csvPath(id string) string { return filepath.Join(rs.dir, id+".csv") }
 
@@ -89,11 +134,12 @@ func (rs *runStore) add(record runRecord, csv []byte) error {
 		runs = []runRecord{}
 	}
 	runs = append([]runRecord{record}, runs...)
-	if len(runs) > keepRuns {
-		for _, old := range runs[keepRuns:] {
+	limit := rs.limit()
+	if len(runs) > limit {
+		for _, old := range runs[limit:] {
 			_ = os.Remove(rs.csvPath(old.ID))
 		}
-		runs = runs[:keepRuns]
+		runs = runs[:limit]
 	}
 	return rs.saveIndex(runs)
 }
@@ -126,6 +172,18 @@ func (rs *runStore) deleteMatching(drop func(runRecord) bool) (int, error) {
 	return removed, rs.saveIndex(kept)
 }
 
+// prune drops the runs older than the given number of days, CSVs included. A
+// setting of 0 keeps everything.
+func (rs *runStore) prune(days int) (int, error) {
+	if days <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -days)
+	return rs.deleteMatching(func(record runRecord) bool {
+		return record.StartedAt.Before(cutoff)
+	})
+}
+
 // deleteEmpty drops the runs that exported no rows, which is what a script with
 // a mistake in it leaves behind.
 func (rs *runStore) deleteEmpty() (int, error) {
@@ -140,6 +198,53 @@ func (rs *runStore) deleteOne(id string) (int, error) {
 // clear drops the whole history, CSVs included.
 func (rs *runStore) clear() (int, error) {
 	return rs.deleteMatching(func(runRecord) bool { return true })
+}
+
+// renameGroup follows a renamed group on every run shared with it: the same
+// people still see the run, under the new name.
+func (rs *runStore) renameGroup(from, to string) error {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+
+	runs, err := rs.load()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range runs {
+		if runs[i].Visibility == config.ShareGroup && strings.EqualFold(runs[i].Group, from) {
+			runs[i].Group = to
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return rs.saveIndex(runs)
+}
+
+// dropGroup takes a deleted group off every run shared with it. Such a run goes
+// back to private, because the group it named is gone.
+func (rs *runStore) dropGroup(name string) (int, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+
+	runs, err := rs.load()
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
+	for i := range runs {
+		if runs[i].Visibility == config.ShareGroup && strings.EqualFold(runs[i].Group, name) {
+			runs[i].Visibility = config.SharePrivate
+			runs[i].Group = ""
+			changed++
+		}
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	return changed, rs.saveIndex(runs)
 }
 
 // setVisibility records who a run is shared with and keeps the CSV where it is.

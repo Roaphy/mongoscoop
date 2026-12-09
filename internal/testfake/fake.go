@@ -69,6 +69,10 @@ func Main() int {
 	case strings.Contains(script, "FAKE_JSON"):
 		fmt.Println(`[{"name":"cid","total":5},{"name":"dee","total":7}]`)
 		return 0
+	case strings.Contains(script, "FAKE_ZEROS"):
+		fmt.Println(columns + `["invoice","amount"]`)
+		fmt.Println(rows + `[{"invoice":"007","amount":12.5},{"invoice":"0042","amount":7}]`)
+		return 0
 	case strings.Contains(script, "FAKE_ROWS"):
 		fmt.Println("read 2 documents")
 		fmt.Println(columns + `["name","total","customer.name"]`)

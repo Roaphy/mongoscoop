@@ -30,6 +30,51 @@ func TestURIStringIgnoresFields(t *testing.T) {
 	}
 }
 
+// The table reads the server, the database and the login out of a pasted string,
+// so a source saved as one string is not a row of dashes.
+func TestURIStringGivesTheReadableParts(t *testing.T) {
+	conn := Connection{URIString: "mongodb://reader:p%40ss@db.internal:27018/sales?authSource=admin"}
+	if got := conn.Where(); got != "db.internal:27018" {
+		t.Errorf("where = %q", got)
+	}
+	if got := conn.DatabaseName(); got != "sales" {
+		t.Errorf("database = %q", got)
+	}
+	if got := conn.LoginName(); got != "reader" {
+		t.Errorf("login = %q", got)
+	}
+
+	// A string that names no database and no login answers with nothing.
+	bare := Connection{URIString: "mongodb://db.internal:27017"}
+	if got := bare.DatabaseName(); got != "" {
+		t.Errorf("database of a bare string = %q", got)
+	}
+	if got := bare.LoginName(); got != "" {
+		t.Errorf("login of a bare string = %q", got)
+	}
+
+	// An SRV string has the same three parts, and no port to show.
+	srv := Connection{URIString: "mongodb+srv://reader:pw@cluster0.example.net/sales?retryWrites=true"}
+	if got := srv.Where(); got != "cluster0.example.net" {
+		t.Errorf("where of an SRV string = %q", got)
+	}
+	if got := srv.DatabaseName(); got != "sales" {
+		t.Errorf("database of an SRV string = %q", got)
+	}
+	if got := srv.LoginName(); got != "reader" {
+		t.Errorf("login of an SRV string = %q", got)
+	}
+
+	// A connection saved as fields keeps its own values.
+	typed := Connection{Host: "localhost", Port: "27017", Database: "sales", Username: "testuser"}
+	if got := typed.DatabaseName(); got != "sales" {
+		t.Errorf("database of a fields connection = %q", got)
+	}
+	if got := typed.LoginName(); got != "testuser" {
+		t.Errorf("login of a fields connection = %q", got)
+	}
+}
+
 func TestURIStringRejected(t *testing.T) {
 	for _, bad := range []string{
 		"https://db.internal:27017",

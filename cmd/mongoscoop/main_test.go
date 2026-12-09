@@ -183,7 +183,7 @@ func withStdin(t *testing.T, text string) {
 
 func TestPasswdStoresAHash(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	withStdin(t, "correct horse\n")
+	withStdin(t, "correct horse9\n")
 
 	if err := commandPasswd([]string{"--config", path, "--stdin"}); err != nil {
 		t.Fatal(err)
@@ -195,10 +195,10 @@ func TestPasswdStoresAHash(t *testing.T) {
 	if cfg.PasswordHash == "" {
 		t.Fatal("no password hash was saved")
 	}
-	if cfg.PasswordHash == "correct horse" {
+	if cfg.PasswordHash == "correct horse9" {
 		t.Fatal("the plaintext password was saved")
 	}
-	if !auth.Verify(cfg.PasswordHash, "correct horse") {
+	if !auth.Verify(cfg.PasswordHash, "correct horse9") {
 		t.Error("the saved hash does not verify the password")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
@@ -13,20 +14,41 @@ import (
 // them instead of testing roles itself.
 
 // canUseConnection: an administrator sees every connection and can add one; a
-// standard user sees only the connections an administrator assigned to them.
+// standard user sees the connections given to their group, so a whole team gets
+// one in a single step.
 func canUseConnection(me viewer, conn config.Connection) bool {
 	if me.isAdmin() {
 		return true
 	}
-	return conn.Owner != "" && strings.EqualFold(conn.Owner, me.Username)
+	// A source can be given to more than one group, so one match is enough.
+	for _, group := range conn.Groups {
+		if me.inGroup(group) {
+			return true
+		}
+	}
+	return false
 }
 
-// canUseScript: a script belongs to the person who saved it.
+// canEditScript: a script is changed by the person who saved it, or an
+// administrator.
+func canEditScript(me viewer, script config.Script) bool {
+	return me.isAdmin() || (script.Owner != "" && strings.EqualFold(script.Owner, me.Username))
+}
+
+// canUseScript: its owner and the administrators always; a script shared with a
+// group to the members of that group; a public script to anyone signed in.
 func canUseScript(me viewer, script config.Script) bool {
-	if me.isAdmin() {
+	if canEditScript(me, script) {
 		return true
 	}
-	return script.Owner != "" && strings.EqualFold(script.Owner, me.Username)
+	switch script.Visibility {
+	case config.SharePublic:
+		return true
+	case config.ShareGroup:
+		return me.inGroup(script.Group)
+	default:
+		return false
+	}
 }
 
 // canSeeRun: its owner and the administrators always; a run shared with a group
@@ -40,7 +62,7 @@ func canSeeRun(me viewer, run runRecord) bool {
 	case config.SharePublic:
 		return true
 	case config.ShareGroup:
-		return me.Group != "" && strings.EqualFold(me.Group, run.Group)
+		return me.inGroup(run.Group)
 	default:
 		return false
 	}
@@ -54,6 +76,29 @@ func canDeleteRun(me viewer, run runRecord) bool {
 type shareBody struct {
 	ID         string `json:"id"`
 	Visibility string `json:"visibility"`
+
+	// Group is the group a "group" share goes to. An account can be in more
+	// than one group, so the page says which.
+	Group string `json:"group"`
+}
+
+// shareGroup picks the group a "group" share goes to: the one asked for, which
+// must be a group of the owner, or the owner's first group when none is named.
+// It returns a message when the share cannot be made.
+func shareGroup(ownerGroups []string, wanted string) (string, string) {
+	wanted = strings.TrimSpace(wanted)
+	if wanted == "" {
+		if len(ownerGroups) == 0 {
+			return "", "there is no group to share with yet; ask an administrator for one, or share it publicly"
+		}
+		return ownerGroups[0], ""
+	}
+	for _, group := range ownerGroups {
+		if strings.EqualFold(group, wanted) {
+			return group, ""
+		}
+	}
+	return "", "the account that saved this is not in the group " + wanted
 }
 
 // handleRunShare changes who can see one finished run: only its owner, the
@@ -89,21 +134,22 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A group share follows the owner's group, which is not necessarily the
-	// administrator's own group when an admin changes someone else's run.
-	group := me.Group
-	if record.Owner != "" && !strings.EqualFold(record.Owner, me.Username) {
-		if owner, found := s.findUser(record.Owner); found {
-			group = owner.Group
-		}
-	}
+	// A group share follows the owner's groups, which are not necessarily the
+	// administrator's own when an admin changes someone else's run.
+	group := ""
 	if visibility == config.ShareGroup {
-		if strings.TrimSpace(group) == "" {
-			writeError(w, http.StatusBadRequest, "there is no group to share with yet; ask an administrator for one, or share the run publicly")
+		ownerGroups := me.Groups
+		if record.Owner != "" && !strings.EqualFold(record.Owner, me.Username) {
+			if owner, found := s.findUser(record.Owner); found {
+				ownerGroups = owner.Groups
+			}
+		}
+		chosen, problem := shareGroup(ownerGroups, body.Group)
+		if problem != "" {
+			writeError(w, http.StatusBadRequest, problem)
 			return
 		}
-	} else {
-		group = ""
+		group = chosen
 	}
 
 	updated, ok, err := s.runs.setVisibility(body.ID, visibility, group)
@@ -118,11 +164,86 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": updated})
 }
 
+type scriptShareBody struct {
+	ID         string `json:"id"`
+	Visibility string `json:"visibility"`
+
+	// Group is the group a "group" share goes to.
+	Group string `json:"group"`
+}
+
+// handleScriptShare changes who may use one saved script: only the person who
+// saved it, the group they are in, or everyone signed in.
+func (s *Server) handleScriptShare(w http.ResponseWriter, r *http.Request) {
+	me := viewerOf(r)
+	var body scriptShareBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	visibility := strings.ToLower(strings.TrimSpace(body.Visibility))
+	if visibility == "" {
+		visibility = config.SharePrivate
+	}
+	switch visibility {
+	case config.SharePrivate, config.ShareGroup, config.SharePublic:
+	default:
+		writeError(w, http.StatusBadRequest, `share a script with "private", "group" or "public"`)
+		return
+	}
+
+	s.mu.Lock()
+	script, found := s.cfg.FindScript(strings.TrimSpace(body.ID))
+	if !found {
+		s.mu.Unlock()
+		writeError(w, http.StatusNotFound, "no such script")
+		return
+	}
+	if !canEditScript(me, script) {
+		s.mu.Unlock()
+		writeError(w, http.StatusForbidden, "only the person who saved it can change who sees it")
+		return
+	}
+
+	// The group is one of the owner's, which are not necessarily the
+	// administrator's own when an admin re-shares someone else's script.
+	group := ""
+	if visibility == config.ShareGroup {
+		ownerGroups := me.Groups
+		if script.Owner != "" && !strings.EqualFold(script.Owner, me.Username) {
+			if owner, ok := s.cfg.FindUser(script.Owner); ok {
+				ownerGroups = owner.Groups
+			}
+		}
+		chosen, problem := shareGroup(ownerGroups, body.Group)
+		if problem != "" {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, problem)
+			return
+		}
+		group = chosen
+	}
+	script.Visibility = visibility
+	script.Group = group
+	s.cfg.PutScript(script)
+	err := s.cfg.Save()
+	s.mu.Unlock()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "visibility": visibility, "group": group})
+}
+
 type userBody struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
-	Group    string `json:"group"`
+	Username string   `json:"username"`
+	Password string   `json:"password"`
+	Role     string   `json:"role"`
+	Groups   []string `json:"groups"`
+
+	// Original is the name the form opened. It is the same as Username when that
+	// account is being changed, which is how an edit is told from a new account
+	// that asks for a name already in use.
+	Original string `json:"original"`
 }
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
@@ -148,7 +269,6 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	if role != config.RoleAdmin {
 		role = config.RoleUser
 	}
-	group := strings.TrimSpace(body.Group)
 
 	// Hash outside the lock: the KDF is deliberately slow.
 	encoded := ""
@@ -167,12 +287,20 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	existing, isExisting := s.cfg.FindUser(username)
+	// A name is used by one account only. Press Edit to change an existing one.
+	if isExisting && !strings.EqualFold(strings.TrimSpace(body.Original), existing.Username) {
+		s.mu.Unlock()
+		writeError(w, http.StatusBadRequest, "the username "+existing.Username+" is already taken")
+		return
+	}
 	if isExisting && existing.Role == config.RoleAdmin && role != config.RoleAdmin && s.adminCountLocked() <= 1 {
 		s.mu.Unlock()
 		writeError(w, http.StatusBadRequest, "this is the last administrator; make another account an administrator first")
 		return
 	}
-	user := config.User{Username: username, Role: role, Group: group}
+	// An account can be in more than one group; an empty list becomes "public"
+	// in config.PutUser.
+	user := config.User{Username: username, Role: role, Groups: body.Groups}
 	if isExisting {
 		user.ID = existing.ID
 		user.CreatedAt = existing.CreatedAt
@@ -197,7 +325,45 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	// A password from an administrator opens a locked account, so the person can
+	// sign in with the new one at once.
+	if encoded != "" {
+		s.attempts.userCleared(username)
+	}
+	action := "account added"
+	if isExisting {
+		action = "account changed"
+	}
+	s.audit.add(auditEntry{
+		At: time.Now(), Username: viewerOf(r).Username, Action: action,
+		Detail: username + " (" + role + ")",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": username})
+}
+
+// handleUserUnlock opens an account that was locked by failed sign-ins. It
+// clears the wrong tries only; the password stays as it is.
+func (s *Server) handleUserUnlock(w http.ResponseWriter, r *http.Request) {
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can unlock an account")
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	username := strings.TrimSpace(body.Username)
+	user, ok := s.findUser(username)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such account")
+		return
+	}
+	s.attempts.userCleared(user.Username)
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account unlocked", Detail: user.Username})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": user.Username})
 }
 
 func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
@@ -238,6 +404,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account deleted", Detail: user.Username})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

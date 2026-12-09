@@ -48,12 +48,14 @@ const (
 
 // Server holds the state the handlers share.
 type Server struct {
-	mu      sync.Mutex
-	cfg     *config.Config
-	token   string
-	version string
-	runs    *runStore
-	busy    chan struct{}
+	mu       sync.Mutex
+	cfg      *config.Config
+	token    string
+	version  string
+	runs     *runStore
+	busy     chan struct{}
+	audit    *auditLog
+	attempts *attemptLog
 
 	// sessionMu guards the signed-in browsers. Sessions live in memory, so
 	// restarting the service signs everyone out.
@@ -88,6 +90,8 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 		version:  version,
 		runs:     &runStore{dir: filepath.Join(dir, "runs")},
 		busy:     make(chan struct{}, 1),
+		audit:    &auditLog{path: filepath.Join(dir, "audit.json")},
+		attempts: newAttemptLog(),
 		sessions: map[string]session{},
 	}, nil
 }
@@ -119,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/connection/databases", s.handleDatabases)
 	mux.HandleFunc("/api/script", s.handleScriptSave)
 	mux.HandleFunc("/api/script/delete", s.handleScriptDelete)
+	mux.HandleFunc("/api/script/share", s.handleScriptShare)
 	mux.HandleFunc("/api/run", s.handleRun)
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
@@ -126,6 +131,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/runs/", s.handleRunFile)
 	mux.HandleFunc("/api/user", s.handleUserSave)
 	mux.HandleFunc("/api/user/delete", s.handleUserDelete)
+	mux.HandleFunc("/api/user/unlock", s.handleUserUnlock)
+	mux.HandleFunc("/api/group", s.handleGroupSave)
+	mux.HandleFunc("/api/group/delete", s.handleGroupDelete)
+	mux.HandleFunc("/api/settings", s.handleSettingsSave)
+	mux.HandleFunc("/api/audit", s.handleAudit)
+	mux.HandleFunc("/api/audit/clear", s.handleAuditClear)
+	mux.HandleFunc("/api/backup", s.handleBackup)
 
 	return s.guard(mux)
 }
@@ -156,6 +168,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		case path == "/login" && r.Method == http.MethodGet:
 			s.handleLoginPage(w, r)
 			return
+		case path == "/api/session/watch" && r.Method == http.MethodGet:
+			// The live channel checks the cookie itself, and must not make the
+			// session any longer.
+			s.handleSessionWatch(w, r)
+			return
 		case path == "/api/login" && r.Method == http.MethodPost:
 			if !sameOrigin(r) {
 				writeError(w, http.StatusForbidden, "cross-origin request refused")
@@ -182,7 +199,13 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
 		}
-		me := viewer{Username: user.Username, Role: user.Role, Group: user.Group, MustChange: user.MustChange}
+		me := viewer{
+			Username:   user.Username,
+			Role:       user.Role,
+			Groups:     user.Groups,
+			MustChange: user.MustChange,
+			CreatedAt:  user.CreatedAt,
+		}
 		if me.MustChange && !passwordChangeAllowed(r) {
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"ok":                   false,
@@ -255,15 +278,17 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		connections = append(connections, map[string]any{
-			"id":            conn.ID,
-			"name":          conn.Name,
-			"host":          conn.Host,
-			"port":          conn.Port,
-			"database":      conn.Database,
+			"id":   conn.ID,
+			"name": conn.Name,
+			"host": conn.Host,
+			"port": conn.Port,
+			// A source saved as one connection string has no typed fields, so its
+			// database and login are read out of the string for the table.
+			"database":      conn.DatabaseName(),
 			"auth_database": conn.AuthDatabase,
-			"username":      conn.Username,
+			"username":      conn.LoginName(),
 			"options":       conn.Options,
-			"owner":         conn.Owner,
+			"groups":        conn.Groups,
 			"where":         conn.Where(),
 			"has_password":  conn.Password != "",
 			// The connection string carries the password, so the page is shown
@@ -272,14 +297,33 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"display": conn.DisplayURI(),
 		})
 	}
-	scripts := make([]config.Script, 0, len(s.cfg.Scripts))
+	scripts := make([]map[string]any, 0, len(s.cfg.Scripts))
 	for _, script := range s.cfg.Scripts {
-		if canUseScript(me, script) {
-			scripts = append(scripts, script)
+		if !canUseScript(me, script) {
+			continue
 		}
+		scripts = append(scripts, map[string]any{
+			"id":         script.ID,
+			"name":       script.Name,
+			"code":       script.Code,
+			"owner":      script.Owner,
+			"visibility": script.Visibility,
+			"group":      script.Group,
+			"editable":   canEditScript(me, script),
+		})
 	}
 	mongoshBin := s.cfg.MongoshBin
 	timeout := s.cfg.TimeoutSeconds
+	idleMinutes := s.cfg.IdleMinutes
+	keepDays := s.cfg.KeepDays
+	keepRuns := s.cfg.KeepRuns
+	previewRows := s.cfg.PreviewRows
+	excelDefault := s.cfg.ExcelDefault
+	signinAttempts := s.cfg.SigninAttempts
+	auditDays := s.cfg.AuditDays
+	maxRows := s.cfg.MaxRows
+	companyName := s.cfg.CompanyName
+	helpEmail := s.cfg.HelpEmail
 	users := []map[string]any{}
 	groups := []string{}
 	if me.isAdmin() {
@@ -288,12 +332,31 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			users = append(users, map[string]any{
 				"username":             user.Username,
 				"role":                 user.Role,
-				"group":                user.Group,
+				"groups":               user.Groups,
 				"must_change_password": user.MustChange,
 				"has_password":         user.PasswordHash != "",
-				"created_at":           user.CreatedAt,
+				"created_at":           stamp(user.CreatedAt),
+				// Locked is a state of the sign-in rule, not of the account file:
+				// it clears by itself when the window passes.
+				"locked": s.attempts.userLocked(user.Username, signinAttempts),
 			})
-			if name := strings.TrimSpace(user.Group); name != "" && !seen[strings.ToLower(name)] {
+			for _, name := range user.Groups {
+				name = strings.TrimSpace(name)
+				if name == "" || seen[strings.ToLower(name)] {
+					continue
+				}
+				seen[strings.ToLower(name)] = true
+				groups = append(groups, name)
+			}
+		}
+		// A group can also exist only on a data source, which has to be listed so
+		// the administrator can give it accounts or delete it from the page.
+		for _, conn := range s.cfg.Connections {
+			for _, name := range conn.Groups {
+				name = strings.TrimSpace(name)
+				if name == "" || seen[strings.ToLower(name)] {
+					continue
+				}
 				seen[strings.ToLower(name)] = true
 				groups = append(groups, name)
 			}
@@ -301,6 +364,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
+	// The retention settings are applied before the history is read, so a run that
+	// is past its days, or over the run count, is gone for everyone who looks.
+	_, _ = s.runs.prune(keepDays)
+	s.runs.setKeep(keepRuns)
+	_, _ = s.runs.trim(keepRuns)
 	runs, err := s.runs.list()
 	if err != nil {
 		runs = []runRecord{}
@@ -316,17 +384,37 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"version":              s.version,
 		"username":             me.Username,
 		"role":                 me.Role,
-		"group":                me.Group,
+		"my_groups":            me.Groups,
 		"is_admin":             me.isAdmin(),
 		"must_change_password": me.MustChange,
+		"created_at":           stamp(me.CreatedAt),
 		"mongosh_bin":          mongoshBin,
 		"timeout_seconds":      timeout,
+		"idle_minutes":         idleMinutes,
+		"keep_days":            keepDays,
+		"keep_runs":            keepRuns,
+		"preview_rows":         previewRows,
+		"excel_default":        excelDefault,
+		"signin_attempts":      signinAttempts,
+		"audit_days":           auditDays,
+		"max_rows":             maxRows,
+		"company_name":         companyName,
+		"help_email":           helpEmail,
 		"connections":          connections,
 		"scripts":              scripts,
 		"runs":                 visibleRuns,
 		"users":                users,
 		"groups":               groups,
 	})
+}
+
+// stamp is a date for the page: an empty string when it is not known, so an
+// account from an older config does not look like it was made in year 1.
+func stamp(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+	return when.Format(time.RFC3339)
 }
 
 type passwordBody struct {
@@ -397,6 +485,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the password: "+err.Error())
 		return
 	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "password changed"})
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -414,9 +503,9 @@ type connectionBody struct {
 	URI          string `json:"uri"`
 	Mode         string `json:"mode"`
 
-	// Owner is the username the connection is for; empty keeps it to the
+	// Groups are the groups the connection is for; none keeps it to the
 	// administrators.
-	Owner string `json:"owner"`
+	Groups []string `json:"groups"`
 }
 
 func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
@@ -449,7 +538,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
-		Owner:        strings.TrimSpace(body.Owner),
+		Groups:       body.Groups,
 	}
 	var saved config.Connection
 	var exists bool
@@ -507,6 +596,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: conn.Name})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
@@ -533,6 +623,7 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "no such connection")
 		return
 	}
+	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source deleted", Detail: body.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -667,19 +758,28 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 
 	me := viewerOf(r)
 	owner := me.Username
+	visibility := config.SharePrivate
+	group := ""
 
 	s.mu.Lock()
 	if body.ID != "" {
 		if existing, found := s.cfg.FindScript(body.ID); found {
-			if !canUseScript(me, existing) {
+			if !canEditScript(me, existing) {
 				s.mu.Unlock()
-				writeError(w, http.StatusForbidden, "that script belongs to another account")
+				writeError(w, http.StatusForbidden, "only the person who saved it can change it")
 				return
 			}
 			owner = existing.Owner
+			// Saving the code never changes who may use the script; that is the
+			// Shared menu's job.
+			visibility = existing.Visibility
+			group = existing.Group
 		}
 	}
-	id := s.cfg.PutScript(config.Script{ID: body.ID, Name: body.Name, Code: body.Code, Owner: owner})
+	id := s.cfg.PutScript(config.Script{
+		ID: body.ID, Name: body.Name, Code: body.Code,
+		Owner: owner, Visibility: visibility, Group: group,
+	})
 	err := s.cfg.Save()
 	s.mu.Unlock()
 
@@ -699,9 +799,9 @@ func (s *Server) handleScriptDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	me := viewerOf(r)
 	s.mu.Lock()
-	if existing, found := s.cfg.FindScript(body.ID); found && !canUseScript(me, existing) {
+	if existing, found := s.cfg.FindScript(body.ID); found && !canEditScript(me, existing) {
 		s.mu.Unlock()
-		writeError(w, http.StatusForbidden, "that script belongs to another account")
+		writeError(w, http.StatusForbidden, "only the person who saved it can delete it")
 		return
 	}
 	removed := s.cfg.RemoveScript(body.ID)
@@ -777,6 +877,15 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One query must not fill the disk by accident.
+	if limit := s.maxRows(); limit > 0 && len(out.Rows) > limit {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": fmt.Sprintf("this result has %d rows and the limit is %d. Add a filter, or ask the administrator to raise the limit.", len(out.Rows), limit),
+		})
+		return
+	}
+
 	columns := export.Columns(out.Rows, out.Columns)
 	buffer := &bytes.Buffer{}
 	if err := export.Write(buffer, columns, out.Rows, body.Excel); err != nil {
@@ -798,7 +907,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		Columns:    len(columns),
 		Owner:      me.Username,
 		Visibility: config.SharePrivate,
+		Excel:      body.Excel,
 	}
+	s.runs.setKeep(s.keepRuns())
 	if err := s.runs.add(record, buffer.Bytes()); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the CSV: "+err.Error())
 		return
@@ -808,7 +919,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		"ok":            true,
 		"run":           record,
 		"columns":       columns,
-		"rows":          export.Records(out.Rows, columns, previewRows),
+		"rows":          export.Records(out.Rows, columns, s.previewRows()),
 		"row_count":     len(out.Rows),
 		"log":           out.Log,
 		"text_fallback": out.TextFallback,
@@ -831,6 +942,10 @@ func logOf(out *mongosh.Output) []string {
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 	me := viewerOf(r)
+	s.mu.Lock()
+	keepDays := s.cfg.KeepDays
+	s.mu.Unlock()
+	_, _ = s.runs.prune(keepDays)
 	runs, err := s.runs.list()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot read the run history: "+err.Error())
@@ -889,6 +1004,12 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot delete the run history: "+err.Error())
 		return
 	}
+	if removed > 0 {
+		s.audit.add(auditEntry{
+			At: time.Now(), Username: me.Username, Action: "history deleted",
+			Detail: fmt.Sprintf("%d run(s), %s", removed, body.Mode),
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": removed})
 }
 
@@ -934,11 +1055,224 @@ func downloadName(record runRecord) string {
 	return label + "-" + record.StartedAt.Format("2006-01-02-1504") + ".csv"
 }
 
+type settingsBody struct {
+	IdleMinutes    int    `json:"idle_minutes"`
+	KeepDays       int    `json:"keep_days"`
+	KeepRuns       int    `json:"keep_runs"`
+	PreviewRows    int    `json:"preview_rows"`
+	ExcelDefault   bool   `json:"excel_default"`
+	SigninAttempts int    `json:"signin_attempts"`
+	AuditDays      int    `json:"audit_days"`
+	MaxRows        int    `json:"max_rows"`
+	CompanyName    string `json:"company_name"`
+	HelpEmail      string `json:"help_email"`
+}
+
+// handleSettingsSave stores the two server-wide settings: how long a browser may
+// sit unused before it is signed out, and how long the run history is kept.
+func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can change the settings")
+		return
+	}
+	var body settingsBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.IdleMinutes < 0 || body.IdleMinutes > 1440 {
+		writeError(w, http.StatusBadRequest, "the idle time is 0 to 1440 minutes; 0 turns the automatic sign-out off")
+		return
+	}
+	if body.KeepDays < 0 || body.KeepDays > 3650 {
+		writeError(w, http.StatusBadRequest, "keep the history for 0 to 3650 days; 0 keeps it all")
+		return
+	}
+	if body.KeepRuns < 0 || body.KeepRuns > 1000 {
+		writeError(w, http.StatusBadRequest, "keep 0 to 1000 runs in the history")
+		return
+	}
+	if body.PreviewRows < 0 || body.PreviewRows > 5000 {
+		writeError(w, http.StatusBadRequest, "show 0 to 5000 rows in the preview")
+		return
+	}
+	if body.SigninAttempts < 0 || body.SigninAttempts > 100 {
+		writeError(w, http.StatusBadRequest, "allow 0 to 100 failed sign-ins in fifteen minutes; 0 turns the limit off")
+		return
+	}
+	if body.AuditDays < 0 || body.AuditDays > 3650 {
+		writeError(w, http.StatusBadRequest, "keep the activity log for 0 to 3650 days")
+		return
+	}
+	if body.MaxRows < 0 || body.MaxRows > 10000000 {
+		writeError(w, http.StatusBadRequest, "allow 0 to 10000000 rows in one run; 0 means no limit")
+		return
+	}
+	companyName := strings.TrimSpace(body.CompanyName)
+	if len(companyName) > 60 {
+		writeError(w, http.StatusBadRequest, "the company name is at most 60 characters")
+		return
+	}
+	helpEmail := strings.TrimSpace(body.HelpEmail)
+	if len(helpEmail) > 120 || (helpEmail != "" && !strings.Contains(helpEmail, "@")) {
+		writeError(w, http.StatusBadRequest, "give a help address with an @ in it, or leave it empty")
+		return
+	}
+	me := viewerOf(r)
+
+	s.mu.Lock()
+	s.cfg.IdleMinutes = body.IdleMinutes
+	s.cfg.KeepDays = body.KeepDays
+	s.cfg.KeepRuns = body.KeepRuns
+	s.cfg.PreviewRows = body.PreviewRows
+	s.cfg.ExcelDefault = body.ExcelDefault
+	s.cfg.SigninAttempts = body.SigninAttempts
+	s.cfg.AuditDays = body.AuditDays
+	s.cfg.MaxRows = body.MaxRows
+	s.cfg.CompanyName = companyName
+	s.cfg.HelpEmail = helpEmail
+	err := s.cfg.Save()
+	idleMinutes, keepDays := s.cfg.IdleMinutes, s.cfg.KeepDays
+	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
+	signinAttempts, auditDays := s.cfg.SigninAttempts, s.cfg.AuditDays
+	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
+	s.mu.Unlock()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
+		return
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in and history rules"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"idle_minutes":    idleMinutes,
+		"keep_days":       keepDays,
+		"keep_runs":       keepRuns,
+		"preview_rows":    previewRows,
+		"signin_attempts": signinAttempts,
+		"audit_days":      auditDays,
+		"max_rows":        maxRows,
+		"company_name":    company,
+	})
+}
+
+// handleAudit lists the activity log for an administrator.
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can read the activity log")
+		return
+	}
+	s.mu.Lock()
+	days := s.cfg.AuditDays
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"entries": s.audit.entries(days)})
+}
+
+// handleAuditClear empties the activity log.
+func (s *Server) handleAuditClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can clear the activity log")
+		return
+	}
+	if err := s.audit.clear(); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot clear the activity log: "+err.Error())
+		return
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "activity log cleared"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleBackup copies config.json to a dated file beside it, so the passwords and
+// the accounts can be kept after a bad change.
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can make a backup")
+		return
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	source := filepath.Join(dir, "config.json")
+	data, err := os.ReadFile(source)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot read the config: "+err.Error())
+		return
+	}
+	backupDir := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err.Error())
+		return
+	}
+	name := "config-" + time.Now().Format("20060102-150405") + ".json"
+	target := filepath.Join(backupDir, name)
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err.Error())
+		return
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: target})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target})
+}
+
 func (s *Server) connection(id string) (config.Connection, string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	conn, ok := s.cfg.FindConnection(id)
 	return conn, s.cfg.MongoshBin, ok
+}
+
+// keepRuns is how many runs the history holds.
+func (s *Server) keepRuns() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	runs := s.cfg.KeepRuns
+	if runs <= 0 {
+		runs = config.DefaultKeepRuns
+	}
+	return runs
+}
+
+// previewRows is how many rows the page shows under a run.
+func (s *Server) previewRows() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := s.cfg.PreviewRows
+	if rows <= 0 {
+		rows = config.DefaultPreviewRows
+	}
+	return rows
+}
+
+// maxRows is the row limit for one run; 0 means no limit.
+func (s *Server) maxRows() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.MaxRows
+}
+
+// signinAttempts is how many failed sign-ins one address may make in a quarter
+// of an hour; 0 turns the rule off.
+func (s *Server) signinAttempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.SigninAttempts
 }
 
 func (s *Server) timeout() time.Duration {

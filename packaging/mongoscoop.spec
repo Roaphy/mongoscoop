@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        2.0.0
+Version:        3.0.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,30 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
+- Changed: a data source is shared with groups, not with people. A person can
+  be in several groups and a data source can be in several groups, so an
+  export is open to everyone in any of them. A data source that 2.0.0 gave to
+  one person now goes to that person's first group, so the other people in
+  that group can use it too; a source whose person was deleted stays with the
+  administrators. An administrator gives each data source its groups in the
+  data source form or on the Groups page.
+- New: the Groups page. An administrator adds a group with at least one
+  account, renames it, changes who is in it, and deletes it. A rename follows
+  the accounts, data sources, scripts and runs that use it; a delete moves the
+  accounts to public, unshares the data sources and makes their exports private.
+- New: an account locks after too many wrong passwords in a short time. The
+  administrator sees Locked in Users and clears it with Unlock, or gives a new
+  password, which unlocks the account as well.
+- Changed: the site name is gone, and an optional company name takes its place.
+  It shows in the top bar, in the tab title and on the sign-in page.
+- New: Users and Profile show the date and the time an account was made. An
+  account from an older config shows a dash instead of a wrong date.
+- Changed: on the History page the CSV and Delete buttons and the file tag sit
+  on one line, so a row keeps one height.
+- Docs: the README covers groups, the company name, the account lock and the
+  checks to run before a commit or a release.
+
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 2.0.0-1
 - New: accounts, in the People card. An administrator adds a person with a
   username, a temporary password, a role and an optional group; a standard user

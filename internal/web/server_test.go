@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
@@ -25,6 +26,27 @@ func TestMain(m *testing.M) {
 
 const testPassword = "test-password"
 
+// testDir is a temporary directory that is removed with a few tries. On Windows
+// a file that another handle still holds makes the first RemoveAll fail, and a
+// test that passed then failed on the cleanup alone.
+func testDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "mongoscoop-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for try := 0; try < 10; try++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Logf("the temporary folder %s could not be removed", dir)
+	})
+	return dir
+}
+
 func newServer(t *testing.T, token string) http.Handler {
 	t.Helper()
 	_, handler := newTestServer(t, token)
@@ -33,7 +55,7 @@ func newServer(t *testing.T, token string) http.Handler {
 
 func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testDir(t)
 	t.Setenv("MONGOSCOOP_HOME", dir)
 	t.Setenv(testfake.ModeEnv, "1")
 
@@ -422,6 +444,13 @@ func TestSavedConnectionShowsItsConfiguration(t *testing.T) {
 	if !strings.Contains(state, `"display":"mongodb://reader:***@db.internal:27017/sales?authSource=admin"`) {
 		t.Errorf("the masked connection string is not in the state: %s", state)
 	}
+	// The table's Database and Login columns are read from the string too.
+	if !strings.Contains(state, `"database":"sales"`) {
+		t.Errorf("the database of the string is not in the state: %s", state)
+	}
+	if !strings.Contains(state, `"username":"reader"`) {
+		t.Errorf("the login of the string is not in the state: %s", state)
+	}
 	if strings.Contains(state, "s3cretpw") {
 		t.Error("the password came back to the browser")
 	}
@@ -558,7 +587,7 @@ func TestTokenIsRequired(t *testing.T) {
 }
 
 func TestStoredPasswordHashIsAccepted(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	t.Setenv("MONGOSCOOP_HOME", dir)
 	t.Setenv(testfake.ModeEnv, "1")
 
@@ -617,7 +646,7 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 }
 
 func TestDefaultLoginMustChange(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	t.Setenv("MONGOSCOOP_HOME", dir)
 	t.Setenv(testfake.ModeEnv, "1")
 

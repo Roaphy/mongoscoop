@@ -11,169 +11,426 @@
 <header class="topbar">
   <div class="brand">
     <img src="/assets/mongoscoop.svg" alt="" width="28" height="28" />
-    <h1>Mongo&nbsp;Scoop</h1>
+    <h1 id="brand-name">Mongo&nbsp;Scoop</h1>
+    <span class="brand-company hidden" id="brand-company"></span>
     <span class="brand-by">by <strong>Roaphy</strong></span>
   </div>
   <div class="topbar-meta">
     <span id="busy" class="pill hidden">running&hellip;</span>
-    <span class="who">
-      <span id="who-name" class="who-name"></span>
-      <span id="who-role" class="who-role"></span>
-    </span>
-    <button id="who-password" class="mini ghost" type="button">Password</button>
     <button id="who-signout" class="mini ghost" type="button">Sign out</button>
     <span id="version" class="muted"></span>
   </div>
 </header>
 
-<main>
-  <div class="column">
-    <section class="card">
-      <header class="card-head">
-        <h2>1. Connection</h2>
-        <span class="hint">saved on this server</span>
+<div class="shell">
+  <aside class="sidebar">
+    <nav class="nav" aria-label="Sections">
+      <button class="nav-item" type="button" data-view="export">Export</button>
+      <button class="nav-item" type="button" data-view="sources" id="nav-sources">Data sources</button>
+      <button class="nav-item" type="button" data-view="history">History</button>
+      <button class="nav-item" type="button" data-view="users" id="nav-users">Users</button>
+      <button class="nav-item" type="button" data-view="activity" id="nav-activity">Activity</button>
+      <button class="nav-item" type="button" data-view="settings" id="nav-settings">Settings</button>
+      <button class="nav-item" type="button" data-view="profile">Profile</button>
+    </nav>
+    <div class="sidebar-card">
+      <span class="who-name" id="side-name"></span>
+      <span class="badge" id="side-role"></span>
+      <div class="side-groups" id="side-group"></div>
+    </div>
+  </aside>
+
+  <main class="app-main">
+    <!-- Export: pick a data source, pick a script, run it -->
+    <section class="view" id="view-export">
+      <header class="view-head">
+        <div>
+          <h2>Export</h2>
+          <p class="hint">Pick a data source, pick a script, and take the CSV.</p>
+        </div>
       </header>
 
-      <div class="row">
+      <section class="card">
+        <header class="card-head">
+          <h3>Data source</h3>
+          <span class="hint" id="conn-note"></span>
+        </header>
         <select id="conn-select" class="grow"></select>
-        <button id="conn-new" class="ghost" type="button">New</button>
-      </div>
+        <p id="conn-summary" class="conn-summary"></p>
+      </section>
 
-      <p id="conn-summary" class="conn-summary"></p>
+      <section class="card">
+        <header class="card-head">
+          <h3>Script</h3>
+          <span class="hint">mongosh JavaScript</span>
+        </header>
 
-      <label class="field">Name<input id="conn-name" placeholder="Reporting replica" /></label>
-
-      <div class="row wrap mode-row">
-        <label class="checkbox"><input type="radio" name="conn-mode" value="fields" checked /> Host, port, login</label>
-        <label class="checkbox"><input type="radio" name="conn-mode" value="uri" /> Connection string</label>
-      </div>
-
-      <details class="details" id="conn-fields" open>
-        <summary>Settings</summary>
-        <div class="fields">
-          <label>Host<input id="conn-host" placeholder="localhost" /></label>
-          <label>Port<input id="conn-port" inputmode="numeric" placeholder="27017" /></label>
-          <label>Database<input id="conn-db" placeholder="sales" /></label>
-          <label>Auth database<input id="conn-authdb" placeholder="admin" /></label>
-          <label>User<input id="conn-user" placeholder="reporting" autocomplete="off" /></label>
-          <label>Password<input id="conn-pass" type="password" placeholder="" autocomplete="new-password" /></label>
-          <label>Extra options<input id="conn-options" placeholder="tls=true&amp;replicaSet=rs0" /></label>
+        <div class="row">
+          <select id="script-select" class="grow"></select>
+          <button id="script-new" class="ghost" type="button">New</button>
         </div>
-      </details>
 
-      <div id="conn-uri-fields" class="fields hidden">
-        <label class="wide">Connection string
-          <input id="conn-uri" placeholder="mongodb://user:pass@host:27017/sales?authSource=admin" spellcheck="false" autocomplete="off" />
-        </label>
-      </div>
-
-      <label class="field" id="conn-owner-row">Visible to
-        <select id="conn-owner"></select>
-      </label>
-
-      <div class="row wrap">
-        <button id="conn-save" class="primary" type="button">Save</button>
-        <button id="conn-test" type="button">Test</button>
-        <button id="conn-databases" type="button">Databases</button>
-        <button id="conn-delete" class="danger ghost" type="button">Delete</button>
-      </div>
-      <p id="conn-readonly" class="hint hidden">An administrator set this connection up for you; it is read-only here.</p>
-      <p id="conn-status" class="status"></p>
-      <ul id="db-list" class="db-list hidden"></ul>
-    </section>
-
-    <section class="card">
-      <header class="card-head">
-        <h2>2. Script</h2>
-        <span class="hint">mongosh JavaScript</span>
-      </header>
-
-      <div class="row">
-        <select id="script-select" class="grow"></select>
-        <button id="script-new" class="ghost" type="button">New</button>
-      </div>
-
-      <label class="field">Name<input id="script-name" placeholder="paid orders by month" /></label>
-      <textarea id="script-code" class="code" spellcheck="false" rows="15"></textarea>
-
-      <div class="row wrap">
-        <button id="script-save" class="primary" type="button">Save script</button>
-        <button id="script-delete" class="danger ghost" type="button">Delete</button>
-        <span class="hint">emit(rows) is what becomes the CSV</span>
-      </div>
-    </section>
-  </div>
-
-  <div class="column">
-    <section class="card">
-      <header class="card-head">
-        <h2>3. Run</h2>
-        <span id="run-target" class="hint run-target"></span>
-      </header>
-
-      <div class="row wrap">
-        <button id="run" class="primary big" type="button">Run and make the CSV</button>
-        <label class="checkbox"><input id="excel" type="checkbox" checked /> Excel-friendly</label>
-      </div>
-      <p id="run-status" class="status"></p>
-
-      <div id="result" class="hidden">
         <div class="row wrap">
-          <a id="download" class="button" href="#" download>Download CSV</a>
-          <span id="run-summary" class="muted"></span>
+          <span class="hint">Who can use it</span>
+          <select id="script-share" class="share-select"></select>
+          <span class="hint" id="script-note"></span>
         </div>
-        <p id="preview-note" class="hint hidden"></p>
-        <div class="table-wrap"><table id="preview"></table></div>
-        <details id="log-details" class="details hidden">
-          <summary>Script output</summary>
-          <pre id="log"></pre>
+
+        <label class="field">Name<input id="script-name" placeholder="paid orders by month" /></label>
+        <textarea id="script-code" class="code" spellcheck="false" rows="14"></textarea>
+
+        <div class="row wrap">
+          <button id="script-save" class="primary" type="button">Save script</button>
+          <button id="script-delete" class="danger ghost" type="button">Delete</button>
+          <span class="hint">emit(rows) is what becomes the CSV</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Run</h3>
+          <span id="run-target" class="hint run-target"></span>
+        </header>
+
+        <div class="row wrap">
+          <button id="run" class="primary big" type="button">Run and make the CSV</button>
+          <label class="checkbox" title="A UTF-8 BOM, and leading zeros kept as text"><input id="excel" type="checkbox" checked /> Excel-friendly</label>
+        </div>
+        <p class="hint">Excel-friendly adds the Excel BOM so accented text opens right, and writes a code like <strong>007</strong> as text so Excel shows 007, not 7. Clear it for a plain CSV for another tool.</p>
+        <p id="run-status" class="status"></p>
+
+        <div id="result" class="hidden">
+          <div class="row wrap">
+            <a id="download" class="button" href="#" download>Download CSV</a>
+            <span id="run-summary" class="muted"></span>
+          </div>
+          <p id="preview-note" class="hint hidden"></p>
+          <div class="table-wrap"><table id="preview"></table></div>
+          <details id="log-details" class="details hidden">
+            <summary>Script output</summary>
+            <pre id="log"></pre>
+          </details>
+        </div>
+      </section>
+    </section>
+
+    <!-- Data sources: every MongoDB the tool may read, and who each one is for -->
+    <section class="view hidden" id="view-sources">
+      <header class="view-head">
+        <div>
+          <h2>Data sources</h2>
+          <p class="hint" id="sources-hint">Every MongoDB the tool may read. An administrator adds them and says who each one is for.</p>
+        </div>
+        <button id="source-new" class="primary" type="button">New data source</button>
+      </header>
+
+      <section class="card">
+        <div class="table-wrap"><table id="sources-table"></table></div>
+        <p id="sources-status" class="status"></p>
+      </section>
+
+      <section class="card hidden" id="source-form-card">
+        <header class="card-head">
+          <h3 id="source-form-title">New data source</h3>
+          <button id="source-form-close" class="mini ghost" type="button">Close</button>
+        </header>
+
+        <label class="field">Name<input id="conn-name" placeholder="Reporting replica" /></label>
+
+        <div class="row wrap mode-row">
+          <label class="checkbox"><input type="radio" name="conn-mode" value="fields" checked /> Host, port, login</label>
+          <label class="checkbox"><input type="radio" name="conn-mode" value="uri" /> Connection string</label>
+        </div>
+        <p class="hint hidden" id="conn-mode-hint"></p>
+
+        <details class="details" id="conn-fields" open>
+          <summary>Settings</summary>
+          <div class="fields">
+            <label>Host<input id="conn-host" placeholder="localhost" /></label>
+            <label>Port<input id="conn-port" inputmode="numeric" placeholder="27017" /></label>
+            <label>Database<input id="conn-db" placeholder="sales" /></label>
+            <label>Auth database<input id="conn-authdb" placeholder="admin" /></label>
+            <label>User<input id="conn-user" placeholder="reporting" autocomplete="off" /></label>
+            <label>Password<input id="conn-pass" type="password" placeholder="" autocomplete="new-password" /></label>
+            <label>Extra options<input id="conn-options" placeholder="tls=true&amp;replicaSet=rs0" /></label>
+          </div>
         </details>
-      </div>
+
+        <div id="conn-uri-fields" class="fields hidden">
+          <label class="wide">Connection string
+            <input id="conn-uri" placeholder="mongodb://user:pass@host:27017/sales?authSource=admin" spellcheck="false" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="field">
+          <span>Groups</span>
+          <div class="pick-tools">
+            <input id="conn-group-filter" class="pick-filter" type="search" placeholder="Find a group" autocomplete="off" />
+            <button id="conn-group-all" class="mini ghost" type="button">All</button>
+            <button id="conn-group-none" class="mini ghost" type="button">None</button>
+          </div>
+          <div id="conn-groups" class="group-picks"></div>
+          <span class="hint">Everyone in these groups may use it, and an account moved into one of them gets it too. A new data source starts with <strong>public</strong> ticked; untick every box to keep it to the administrators.</span>
+        </div>
+
+        <div class="row wrap form-actions">
+          <button id="conn-save" class="primary" type="button">Save data source</button>
+          <button id="source-test" type="button">Test</button>
+          <button id="source-databases" type="button">Databases</button>
+        </div>
+        <p id="source-status" class="status"></p>
+        <ul id="db-list" class="db-list hidden"></ul>
+      </section>
     </section>
 
-    <section class="card">
-      <header class="card-head">
-        <h2>History</h2>
-        <span class="hint">your runs, and the ones shared with you</span>
+    <!-- History: your runs and the ones shared with you -->
+    <section class="view hidden" id="view-history">
+      <header class="view-head">
+        <div>
+          <h2>History</h2>
+          <p class="hint">Your runs, and the ones shared with you. Every run is private until you share it.</p>
+        </div>
       </header>
-      <div class="row wrap history-actions">
-        <button id="history-empty" class="ghost" type="button">Delete empty runs</button>
-        <button id="history-clear" class="ghost danger" type="button">Clear history</button>
-        <p id="history-status" class="status"></p>
-      </div>
-      <div class="table-wrap"><table id="history"></table></div>
+
+      <section class="card">
+        <div class="table-wrap"><table id="history"></table></div>
+        <div class="row wrap history-actions">
+          <button id="history-empty" class="ghost" type="button">Delete empty runs</button>
+          <button id="history-clear" class="ghost danger" type="button">Clear history</button>
+          <p id="history-status" class="status"></p>
+        </div>
+      </section>
     </section>
 
-    <section id="users-card" class="card hidden">
-      <header class="card-head">
-        <h2>People</h2>
-        <span class="hint">who signs in, and their group</span>
+    <!-- Activity: the administrator's log of who did what -->
+    <section class="view hidden" id="view-activity">
+      <header class="view-head">
+        <div>
+          <h2>Activity</h2>
+          <p class="hint">Every sign-in and every change, newest first. Only an administrator sees this page.</p>
+        </div>
+        <button id="audit-clear" class="ghost" type="button">Clear the log</button>
       </header>
 
-      <div class="table-wrap"><table id="users"></table></div>
-
-      <div class="fields">
-        <label>Username<input id="user-name" placeholder="sara" autocomplete="off" /></label>
-        <label>Temporary password<input id="user-pass" type="password" placeholder="leave empty to keep it" autocomplete="new-password" /></label>
-        <label>Role
-          <select id="user-role">
-            <option value="user">Standard user</option>
-            <option value="admin">Administrator</option>
-          </select>
-        </label>
-        <label>Group<input id="user-group" placeholder="sales" /></label>
-      </div>
-
-      <div class="row wrap">
-        <button id="user-save" class="primary" type="button">Save person</button>
-        <button id="user-new" class="ghost" type="button">New person</button>
-        <button id="user-delete" class="danger ghost" type="button">Delete</button>
-      </div>
-      <p id="user-status" class="status"></p>
-      <p class="hint">A standard user only sees the connections and scripts given to them. A new password is temporary: the person replaces it at their next sign-in.</p>
+      <section class="card">
+        <header class="card-head">
+          <h3>What happened</h3>
+          <span class="hint" id="audit-note"></span>
+        </header>
+        <div class="table-wrap"><table id="audit-table"></table></div>
+        <p class="hint form-hint">Each line gives the time, the account, what it did and on what. How long the log is kept is set in <strong>Settings</strong>.</p>
+      </section>
     </section>
-  </div>
-</main>
+
+    <!-- Settings: the administrator's rules for the whole server -->
+    <section class="view hidden" id="view-settings">
+      <header class="view-head">
+        <div>
+          <h2>Settings</h2>
+          <p class="hint">The rules for this whole server. They are saved in its config file.</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Sign-in</h3>
+          <span class="hint">for every account</span>
+        </header>
+        <div class="fields">
+          <label>Sign out after idle minutes<input id="settings-idle" type="number" min="0" max="1440" inputmode="numeric" /></label>
+          <label>Failed sign-ins before a wait<input id="settings-attempts" type="number" min="0" max="100" inputmode="numeric" /></label>
+          <label>Company name<input id="settings-company" maxlength="60" placeholder="leave empty to show none" autocomplete="off" /></label>
+          <label>Help address<input id="settings-help" maxlength="120" placeholder="it@example.com" autocomplete="off" /></label>
+        </div>
+        <p class="hint form-hint">A browser that sends nothing for the idle time is signed out at once; <strong>0</strong> turns that off. After the given number of wrong passwords for one account in fifteen minutes, that account is locked and the computer has to wait, until an administrator presses <strong>Unlock</strong> in Users; <strong>0</strong> turns both rules off. The company name is shown beside <strong>Mongo Scoop</strong> in the top bar, in the browser tab and on the sign-in page; leave it empty to show none. The help address is the contact under the Sign in button, for a first sign-in or an account with no access.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>History and the page</h3>
+          <span class="hint">what is kept, and what is shown</span>
+        </header>
+        <div class="fields">
+          <label>Keep history days<input id="settings-keep" type="number" min="0" max="3650" inputmode="numeric" /></label>
+          <label>Keep runs<input id="settings-runs" type="number" min="0" max="1000" inputmode="numeric" /></label>
+          <label>Preview rows<input id="settings-preview" type="number" min="0" max="5000" inputmode="numeric" /></label>
+          <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /></label>
+          <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
+        </div>
+        <label class="checkbox"><input id="settings-excel" type="checkbox" /> Excel-friendly by default</label>
+        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its CSV files. The preview shows this many rows under a run; the CSV keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
+        <div class="row wrap form-actions">
+          <button id="settings-save" class="primary" type="button">Save settings</button>
+        </div>
+        <p id="settings-status" class="status"></p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Backup</h3>
+          <span class="hint">the config file, as it is now</span>
+        </header>
+        <div class="row wrap form-actions">
+          <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
+        </div>
+        <p class="hint form-hint">The backup holds every account, data source and setting, and the passwords hashed. Keep it somewhere safe.</p>
+        <p id="backup-status" class="status"></p>
+      </section>
+    </section>
+
+    <!-- Profile: the signed-in account, and the data sources it was given -->
+    <section class="view hidden" id="view-profile">
+      <header class="view-head">
+        <div>
+          <h2>Profile</h2>
+          <p class="hint">Your account, and the data sources you may export from.</p>
+        </div>
+        <button id="profile-password" class="primary" type="button">Change password</button>
+      </header>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Account</h3>
+          <span class="hint" id="profile-role"></span>
+        </header>
+        <div class="fields">
+          <label>Username<input id="profile-name" class="readonly" readonly /></label>
+          <label>Created<input id="profile-created" class="readonly" readonly /></label>
+          <label>Groups<input id="profile-group" class="readonly" readonly /></label>
+        </div>
+        <p class="hint">An administrator sets the username and the groups; you can only change your password.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Password</h3>
+          <span class="hint">8 characters or more, with a letter and a digit or a symbol</span>
+        </header>
+        <div class="fields">
+          <label>Current password<input id="profile-current" type="password" autocomplete="current-password" /></label>
+          <label>New password<input id="profile-new" type="password" autocomplete="new-password" /></label>
+          <label>Repeat the new password<input id="profile-confirm" type="password" autocomplete="new-password" /></label>
+        </div>
+        <div class="row wrap form-actions">
+          <button id="profile-save" class="primary" type="button">Save password</button>
+        </div>
+        <p id="profile-status" class="status"></p>
+        <p class="hint">A password handed out by an administrator is replaced without the current one.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Your data sources</h3>
+          <span class="hint">what you may export from</span>
+        </header>
+        <div class="table-wrap"><table id="profile-sources"></table></div>
+      </section>
+    </section>
+
+    <!-- Users: administrators and standard users, and their groups -->
+    <section class="view hidden" id="view-users">
+      <header class="view-head">
+        <div>
+          <h2>Users</h2>
+          <p class="hint">Two kinds of account: an <strong>administrator</strong> runs the server and adds data sources; a <strong>standard user</strong> only exports what was given to them.</p>
+        </div>
+        <button id="user-new" class="primary" type="button">New user</button>
+      </header>
+
+      <section class="card">
+        <div class="table-wrap"><table id="users"></table></div>
+        <p id="user-status" class="status"></p>
+      </section>
+
+      <section class="card hidden" id="user-form-card">
+        <header class="card-head">
+          <h3 id="user-form-title">New user</h3>
+          <button id="user-form-close" class="mini ghost" type="button">Close</button>
+        </header>
+
+        <div class="fields">
+          <label>Username<input id="user-name" placeholder="sara" autocomplete="off" /></label>
+          <label>Password<input id="user-pass" type="password" placeholder="leave empty to keep it" autocomplete="new-password" /></label>
+          <label>Type
+            <select id="user-role">
+              <option value="user">Standard user</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint form-hint">A <strong>standard user</strong> exports what is given to them. An <strong>administrator</strong> also adds data sources and accounts.</p>
+
+        <div class="field">
+          <span>Groups</span>
+          <div class="pick-tools">
+            <input id="user-group-filter" class="pick-filter" type="search" placeholder="Find a group" autocomplete="off" />
+            <button id="user-group-all" class="mini ghost" type="button">All</button>
+            <button id="user-group-none" class="mini ghost" type="button">None</button>
+          </div>
+          <div id="user-groups" class="group-picks"></div>
+          <div class="row wrap">
+            <input id="user-group-new" class="grow" placeholder="a new group name" autocomplete="off" />
+            <button id="user-group-add" class="ghost" type="button">Add group</button>
+          </div>
+          <span class="hint">An account can be in more than one group, and is always in at least one.</span>
+        </div>
+
+        <div class="row wrap form-actions">
+          <button id="user-save" class="primary" type="button">Save user</button>
+        </div>
+        <p id="user-form-status" class="status"></p>
+        <p class="hint">A username is 2 to 32 letters, digits, dots, dashes or underscores, and it is used once. A new password needs 8 characters or more, with a letter and a digit or a symbol. The password you give here is temporary: the user replaces it at the next sign-in, or in Profile.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Groups</h3>
+          <span class="hint">what “share with my group” means</span>
+        </header>
+        <div class="table-wrap"><table id="groups"></table></div>
+        <div class="row wrap form-actions">
+          <button id="group-new" class="primary" type="button">New group</button>
+        </div>
+        <p id="group-status" class="status"></p>
+      </section>
+
+      <section class="card hidden" id="group-form-card">
+        <header class="card-head">
+          <h3 id="group-form-title">New group</h3>
+          <button id="group-form-close" class="mini ghost" type="button">Close</button>
+        </header>
+
+        <div class="fields">
+          <label>Group name<input id="group-name" maxlength="40" placeholder="sales" autocomplete="off" /></label>
+        </div>
+
+        <div class="field">
+          <span>Accounts in this group</span>
+          <div class="pick-tools">
+            <input id="group-user-filter" class="pick-filter" type="search" placeholder="Find an account" autocomplete="off" />
+            <button id="group-user-all" class="mini ghost" type="button">All</button>
+            <button id="group-user-none" class="mini ghost" type="button">None</button>
+          </div>
+          <div id="group-users" class="group-picks"></div>
+          <span class="hint">Tick every account that belongs to this group. An account can be in more than one group, and an account that leaves its last group joins <strong>public</strong>.</span>
+        </div>
+
+        <div class="row wrap form-actions">
+          <button id="group-save" class="primary" type="button">Save group</button>
+        </div>
+        <p id="group-form-status" class="status"></p>
+        <p class="hint">Renaming a group changes it on every account, data source and shared script. Deleting a group moves its accounts to <strong>public</strong>.</p>
+      </section>
+    </section>
+  <footer>
+    <span>&copy; 2026 Roaphy</span>
+    <span class="dot">&middot;</span>
+    <span>mongoscoop</span>
+    <span class="dot">&middot;</span>
+    <span>every query runs through the real <code>mongosh</code> on this server</span>
+  </footer>
+  </main>
+</div>
 
 <div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
   <form id="password-form" class="gate-card">
@@ -184,6 +441,7 @@
     </label>
     <label class="field">New password
       <input id="password-new" type="password" autocomplete="new-password" required minlength="8" />
+      <span class="hint">8 characters or more, with a letter and a digit or a symbol.</span>
     </label>
     <label class="field">Repeat the new password
       <input id="password-confirm" type="password" autocomplete="new-password" required minlength="8" />
@@ -195,14 +453,6 @@
     </div>
   </form>
 </div>
-
-<footer>
-  <span>&copy; 2026 Roaphy</span>
-  <span class="dot">&middot;</span>
-  <span>mongoscoop</span>
-  <span class="dot">&middot;</span>
-  <span>every query runs through the real <code>mongosh</code> on this server</span>
-</footer>
 
 <script src="/assets/app.js"></script>
 </body>

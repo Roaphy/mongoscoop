@@ -93,6 +93,56 @@ func TestWriteQuotesAndBOM(t *testing.T) {
 	}
 }
 
+// A code like 007 must survive the trip to Excel, which reads a plain 007 as the
+// number 7. Excel-friendly writes it as a text formula; a plain CSV keeps it.
+func TestExcelKeepsLeadingZeros(t *testing.T) {
+	rows := []map[string]any{
+		row(t, `{"invoice":"007","amount":12.5,"note":"7 boxes","patch":"0.5.1"}`),
+		row(t, `{"invoice":"0042","amount":7,"note":"007","patch":"0"}`),
+	}
+	columns := Columns(rows, []string{"invoice", "amount", "note", "patch"})
+
+	var plain bytes.Buffer
+	if err := Write(&plain, columns, rows, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := plain.String(); !strings.Contains(got, "\n007,12.5") || !strings.Contains(got, "\n0042,7") {
+		t.Errorf("a plain CSV must keep the raw value: %q", got)
+	}
+
+	var excel bytes.Buffer
+	if err := Write(&excel, columns, rows, true); err != nil {
+		t.Fatal(err)
+	}
+	got := excel.String()
+	// The formula is quoted by the CSV writer because it holds a quote itself.
+	for _, want := range []string{
+		`"=""007""",12.5,7 boxes,0.5.1`,
+		`"=""0042""",7,"=""007""",0`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("excel csv = %q, want it to hold %q", got, want)
+		}
+	}
+	if strings.Contains(got, `"=""0"""`) {
+		t.Errorf("a whole number of 0 was turned into text: %q", got)
+	}
+}
+
+func TestExcelTextLeavesOtherValuesAlone(t *testing.T) {
+	for _, value := range []string{"0", "0.5", "0:30", "a007", "007a", "", "0 07"} {
+		if got := excelText(value); got != value {
+			t.Errorf("excelText(%q) = %q, want it unchanged", value, got)
+		}
+	}
+	for _, value := range []string{"00", "007", "0042"} {
+		want := `="` + value + `"`
+		if got := excelText(value); got != want {
+			t.Errorf("excelText(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
 func TestRecordsLimit(t *testing.T) {
 	rows := []map[string]any{row(t, `{"a":1}`), row(t, `{"a":2}`), row(t, `{"a":3}`)}
 	got := Records(rows, []string{"a"}, 2)

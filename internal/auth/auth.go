@@ -10,9 +10,11 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -73,10 +75,23 @@ func Verify(encoded, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// Check is the password rule: long enough that hashing it is worth anything.
+// Check is the password rule: long enough that hashing it is worth anything, and
+// mixed enough that one plain word does not pass.
 func Check(password string) error {
 	if utf8.RuneCountInString(password) < MinPasswordLength {
 		return fmt.Errorf("the password must be at least %d characters", MinPasswordLength)
+	}
+	letter, other := false, false
+	for _, r := range password {
+		switch {
+		case unicode.IsLetter(r):
+			letter = true
+		case unicode.IsDigit(r), strings.ContainsRune("!@#$%^&*()-_=+[]{};:'\",.<>/?\\|`~", r):
+			other = true
+		}
+	}
+	if !letter || !other {
+		return errors.New("the password needs a letter and a digit or a symbol")
 	}
 	return nil
 }

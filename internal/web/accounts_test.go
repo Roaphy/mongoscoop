@@ -1,26 +1,30 @@
 package web
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
 )
 
-// saveConnectionFor saves a connection the administrator gave to one person.
-func saveConnectionFor(t *testing.T, c *client, name, owner string) string {
+// saveConnectionFor saves a connection the administrator gave to one group.
+func saveConnectionFor(t *testing.T, c *client, name, group string) string {
 	t.Helper()
 	body := fmt.Sprintf(
-		`{"name":%q,"host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"testuser","password":"testpass","owner":%q}`,
-		name, owner)
+		`{"name":%q,"host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"testuser","password":"testpass","groups":[%q]}`,
+		name, group)
 	recorder := c.post(t, "/api/connection", body)
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("save connection %q for %q: %d %s", name, owner, recorder.Code, recorder.Body)
+		t.Fatalf("save connection %q for group %q: %d %s", name, group, recorder.Code, recorder.Body)
 	}
 	var answer struct {
 		ID string `json:"id"`
@@ -58,7 +62,7 @@ func runScript(t *testing.T, c *client, connectionID, label string) string {
 func savedUser(t *testing.T, handler http.Handler, username, group string) *client {
 	t.Helper()
 	temporary := username + "-temp-pass"
-	body := fmt.Sprintf(`{"username":%q,"password":%q,"role":"user","group":%q}`, username, temporary, group)
+	body := fmt.Sprintf(`{"username":%q,"password":%q,"role":"user","groups":[%q]}`, username, temporary, group)
 	if recorder := post(t, handler, "/api/user", body); recorder.Code != http.StatusOK {
 		t.Fatalf("create %s: %d %s", username, recorder.Code, recorder.Body)
 	}
@@ -106,18 +110,103 @@ func TestStandardUserOnlyGetsTheConnectionsGivenToThem(t *testing.T) {
 		t.Errorf("testing a connection she cannot see: %s", recorder.Body)
 	}
 
-	// The administrator hands her one; now it is in her list and it runs.
-	given := saveConnectionFor(t, boss, "Sara reporting", "sara")
+	// The administrator gives one to her group; now it is in her list and it runs.
+	given := saveConnectionFor(t, boss, "Sara reporting", "sales")
 	state = sara.get(t, "/api/state").Body.String()
 	if !strings.Contains(state, given) {
-		t.Fatalf("the connection given to sara is missing: %s", state)
+		t.Fatalf("the connection given to sara's group is missing: %s", state)
 	}
-	if !strings.Contains(state, `"owner":"sara"`) {
-		t.Errorf("the owner is not in the state: %s", state)
+	if !strings.Contains(state, `"groups":["sales"]`) {
+		t.Errorf("the group is not in the state: %s", state)
+	}
+
+	// Another group does not get it.
+	omar := savedUser(t, handler, "omar", "ops")
+	if state := omar.get(t, "/api/state").Body.String(); strings.Contains(state, given) {
+		t.Errorf("another group sees the connection: %s", state)
 	}
 	runID := runScript(t, sara, given, "sara export")
 	if state := sara.get(t, "/api/state").Body.String(); !strings.Contains(state, runID) {
 		t.Errorf("her own run is not in her history: %s", state)
+	}
+}
+
+// A data source can be given to more than one group, and then both groups may
+// use it.
+func TestSourceGivenToTwoGroups(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	recorder := boss.post(t, "/api/connection",
+		`{"name":"Shared source","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass","groups":["sales","ops"]}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save a source for two groups: %d %s", recorder.Code, recorder.Body)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+
+	sara := savedUser(t, handler, "sara", "sales")
+	omar := savedUser(t, handler, "omar", "ops")
+	sam := savedUser(t, handler, "sam", "finance")
+	for _, who := range []struct {
+		name   string
+		client *client
+	}{
+		{"sara", sara}, {"omar", omar},
+	} {
+		if state := who.client.get(t, "/api/state").Body.String(); !strings.Contains(state, saved.ID) {
+			t.Errorf("%s does not see a source given to their group: %s", who.name, state)
+		}
+	}
+	if state := sam.get(t, "/api/state").Body.String(); strings.Contains(state, saved.ID) {
+		t.Errorf("another group sees the source: %s", state)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"groups":["ops","sales"]`) {
+		t.Errorf("the source does not say both groups: %s", state)
+	}
+}
+
+// One account can be in more than one group, and then sees the data sources of
+// all of them.
+func TestAccountInTwoGroupsSeesBoth(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	salesSource := saveConnectionFor(t, boss, "Sales source", "sales")
+	opsSource := saveConnectionFor(t, boss, "Ops source", "ops")
+	financeSource := saveConnectionFor(t, boss, "Finance source", "finance")
+
+	body := `{"username":"rana","password":"rana-temp-pass","role":"user","groups":["sales","ops"]}`
+	if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusOK {
+		t.Fatalf("create rana: %d %s", recorder.Code, recorder.Body)
+	}
+	first := login(t, handler, "rana", "rana-temp-pass")
+	chosen := "rana-chosen-pass"
+	change := fmt.Sprintf(`{"new_password":%q,"confirm_password":%q}`, chosen, chosen)
+	if recorder := first.post(t, "/api/password", change); recorder.Code != http.StatusOK {
+		t.Fatalf("the first password change: %d %s", recorder.Code, recorder.Body)
+	}
+	rana := login(t, handler, "rana", chosen)
+
+	state := rana.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"my_groups":["ops","sales"]`) {
+		t.Errorf("the account's groups are missing: %s", state)
+	}
+	for _, id := range []string{salesSource, opsSource} {
+		if !strings.Contains(state, id) {
+			t.Errorf("a two-group account misses one of its sources (%s): %s", id, state)
+		}
+	}
+	if strings.Contains(state, financeSource) {
+		t.Errorf("a two-group account sees another group's source: %s", state)
+	}
+	runScript(t, rana, salesSource, "rana on sales")
+	runScript(t, rana, opsSource, "rana on ops")
+	if recorder := rana.post(t, "/api/run", `{"connection_id":"`+financeSource+`","code":"// FAKE_ROWS"}`); recorder.Code != http.StatusNotFound {
+		t.Fatalf("running another group's source: %d", recorder.Code)
 	}
 }
 
@@ -131,8 +220,8 @@ func TestRunsArePrivateUntilShared(t *testing.T) {
 	omar := savedUser(t, handler, "omar", "ops")
 	sam := savedUser(t, handler, "sam", "sales")
 
-	saraRun := runScript(t, sara, saveConnectionFor(t, boss, "Sara reporting", "sara"), "sara export")
-	omarRun := runScript(t, omar, saveConnectionFor(t, boss, "Omar reporting", "omar"), "omar export")
+	saraRun := runScript(t, sara, saveConnectionFor(t, boss, "Sara reporting", "sales"), "sara export")
+	omarRun := runScript(t, omar, saveConnectionFor(t, boss, "Omar reporting", "ops"), "omar export")
 
 	// Private is the default: another account sees neither the run nor its CSV.
 	if state := omar.get(t, "/api/state").Body.String(); strings.Contains(state, saraRun) {
@@ -180,9 +269,591 @@ func TestRunsArePrivateUntilShared(t *testing.T) {
 		t.Errorf("sara sees omar's private run: %s", state)
 	}
 
-	// A group share with no group on the account is refused, not made public.
-	if recorder := boss.post(t, "/api/runs/share", `{"id":"`+adminRun+`","visibility":"group"}`); !strings.Contains(recorder.Body.String(), "no group") {
-		t.Errorf("a group share without a group: %d %s", recorder.Code, recorder.Body)
+	// An account created without a group joins "public", so a group share from
+	// the administrator has somewhere to go.
+	nina := savedUser(t, handler, "nina", "")
+	if state := nina.get(t, "/api/state").Body.String(); !strings.Contains(state, `"my_groups":["public"]`) {
+		t.Errorf("a new account is not in the public group: %s", state)
+	}
+	if recorder := boss.post(t, "/api/runs/share", `{"id":"`+adminRun+`","visibility":"group"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("a group share on the default group: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := nina.get(t, "/api/state").Body.String(); !strings.Contains(state, adminRun) {
+		t.Errorf("a public-group member does not see the group run: %s", state)
+	}
+	if state := omar.get(t, "/api/state").Body.String(); strings.Contains(state, adminRun) {
+		t.Errorf("another group sees the group run: %s", state)
+	}
+}
+
+// A username must be plain text, and one name belongs to one account.
+func TestUsernamesAreValidAndNotRepeated(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	savedUser(t, handler, "sara", "sales")
+
+	bad := []string{
+		`{"username":"sara two","password":"temp-pass-1"}`,  // a space
+		`{"username":"s@ra","password":"temp-pass-1"}`,      // a symbol
+		`{"username":"sara!","password":"temp-pass-1"}`,     // a symbol at the end
+		`{"username":"s","password":"temp-pass-1"}`,         // too short
+		`{"username":"","password":"temp-pass-1"}`,          // empty
+		`{"username":"sara/../x","password":"temp-pass-1"}`, // a path
+	}
+	for _, body := range bad {
+		if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusBadRequest {
+			t.Errorf("a bad username was accepted: %s gave %d %s", body, recorder.Code, recorder.Body)
+		}
+	}
+
+	// The same name again is refused, so two accounts cannot share one name.
+	if recorder := boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-1"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("a repeated username: %d %s", recorder.Code, recorder.Body)
+	}
+	if recorder := boss.post(t, "/api/user", `{"username":"SARA","password":"temp-pass-1"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("a repeated username in another case: %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-1"}`).Body.String(), "already taken") {
+		t.Error("the answer does not say the name is taken")
+	}
+
+	// The form sends the name it opened, and then the same name is an edit.
+	if recorder := boss.post(t, "/api/user", `{"username":"sara","original":"sara","role":"user","groups":["sales","ops"]}`); recorder.Code != http.StatusOK {
+		t.Fatalf("editing an account by its own name: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"groups":["ops","sales"]`) {
+		t.Errorf("the edit did not stick: %s", state)
+	}
+	if strings.Count(boss.get(t, "/api/state").Body.String(), `"username":"sara"`) != 1 {
+		t.Error("editing made a second account")
+	}
+}
+
+// One account, one browser: a new sign-in ends the older one, and another
+// account keeps its own session.
+func TestOneAccountHasOneSession(t *testing.T) {
+	handler := newServer(t, "")
+	sara := savedUser(t, handler, "sara", "sales")
+
+	first := login(t, handler, DefaultUsername, testPassword)
+	if code := first.get(t, "/api/state").Code; code != http.StatusOK {
+		t.Fatalf("the first browser: %d", code)
+	}
+	second := login(t, handler, DefaultUsername, testPassword)
+	if code := second.get(t, "/api/state").Code; code != http.StatusOK {
+		t.Fatalf("the second browser: %d", code)
+	}
+	if code := first.get(t, "/api/state").Code; code != http.StatusUnauthorized {
+		t.Errorf("the older sign-in still works: %d", code)
+	}
+
+	// Another account is not touched by that, and the name is read without regard
+	// to letter case.
+	third := login(t, handler, strings.ToUpper(DefaultUsername), testPassword)
+	if code := third.get(t, "/api/state").Code; code != http.StatusOK {
+		t.Fatalf("the third browser: %d", code)
+	}
+	if code := second.get(t, "/api/state").Code; code != http.StatusUnauthorized {
+		t.Errorf("a sign-in made with another case of the name kept the old session: %d", code)
+	}
+	if code := sara.get(t, "/api/state").Code; code != http.StatusOK {
+		t.Errorf("another account lost its session: %d", code)
+	}
+}
+
+// The rest of the settings: stored, shown in the state, and checked.
+func TestMoreSettingsAreSaved(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+
+	body := `{"idle_minutes":9,"keep_days":12,"keep_runs":40,"preview_rows":50,` +
+		`"excel_default":false,"signin_attempts":3,"audit_days":14,"max_rows":500,` +
+		`"company_name":"  Acme Trading  ","help_email":"it@example.com"}`
+	if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusOK {
+		t.Fatalf("saving: %d %s", recorder.Code, recorder.Body)
+	}
+	state := boss.get(t, "/api/state").Body.String()
+	for _, want := range []string{
+		`"idle_minutes":9`, `"keep_days":12`, `"keep_runs":40`, `"preview_rows":50`,
+		`"excel_default":false`, `"signin_attempts":3`, `"audit_days":14`, `"max_rows":500`,
+		`"company_name":"Acme Trading"`, `"help_email":"it@example.com"`,
+	} {
+		if !strings.Contains(state, want) {
+			t.Errorf("the state does not hold %s: %s", want, state)
+		}
+	}
+	if got := server.previewRows(); got != 50 {
+		t.Errorf("preview rows = %d, want 50", got)
+	}
+	if got := server.maxRows(); got != 500 {
+		t.Errorf("max rows = %d, want 500", got)
+	}
+
+	for _, bad := range []string{
+		`{"keep_runs":-1}`, `{"keep_runs":1001}`, `{"preview_rows":5001}`,
+		`{"max_rows":-1}`, `{"signin_attempts":101}`, `{"audit_days":3651}`,
+		`{"company_name":"` + strings.Repeat("x", 61) + `"}`,
+		`{"help_email":"no-at-sign"}`,
+	} {
+		if recorder := boss.post(t, "/api/settings", bad); recorder.Code != http.StatusBadRequest {
+			t.Errorf("an out-of-range setting was accepted: %s gave %d", bad, recorder.Code)
+		}
+	}
+}
+
+// The sign-in page wears the administrator's company name and help address,
+// and the product name stays the same whatever the settings say.
+func TestLoginPageUsesTheCompanyNameAndHelp(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	body := `{"idle_minutes":5,"keep_days":30,"keep_runs":25,"preview_rows":200,` +
+		`"signin_attempts":10,"audit_days":30,"max_rows":1000000,` +
+		`"company_name":"Acme Trading","help_email":"it@example.com"}`
+	if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusOK {
+		t.Fatalf("saving: %d %s", recorder.Code, recorder.Body)
+	}
+	page := signedOut(handler).get(t, "/login").Body.String()
+	if !strings.Contains(page, "Mongo Scoop") {
+		t.Error("the sign-in page does not show the name")
+	}
+	if !strings.Contains(page, "Acme Trading") {
+		t.Error("the sign-in page does not show the company name")
+	}
+	if !strings.Contains(page, "First sign-in, or no access?") {
+		t.Error("the sign-in page does not say who to ask on a first sign-in")
+	}
+	if !strings.Contains(page, `mailto:it@example.com`) {
+		t.Error("the sign-in page does not show the help address")
+	}
+	for _, left := range []string{"{{site}}", "{{company}}", "{{help}}"} {
+		if strings.Contains(page, left) {
+			t.Errorf("the placeholder %s was served as it is", left)
+		}
+	}
+
+	// An empty help address and no company leave no line at all.
+	empty := `{"idle_minutes":5,"keep_days":30,"keep_runs":25,"preview_rows":200,` +
+		`"signin_attempts":10,"audit_days":30,"max_rows":1000000}`
+	if recorder := boss.post(t, "/api/settings", empty); recorder.Code != http.StatusOK {
+		t.Fatalf("saving without help: %d %s", recorder.Code, recorder.Body)
+	}
+	page = signedOut(handler).get(t, "/login").Body.String()
+	if strings.Contains(page, "mailto:") {
+		t.Error("the sign-in page shows a help line with no address")
+	}
+	if strings.Contains(page, "login-company") {
+		t.Error("the sign-in page shows a company line with no company")
+	}
+}
+
+// One query cannot make a file bigger than the administrator allows.
+func TestRowLimitRefusesABigRun(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+
+	server.cfg.MaxRows = 1
+	recorder := boss.post(t, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_ROWS"}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("a run over the row limit: %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), "limit") {
+		t.Errorf("the answer does not speak of the limit: %s", recorder.Body)
+	}
+	if runs, err := server.runs.list(); err != nil || len(runs) != 0 {
+		t.Errorf("a refused run was saved: %v, %d entries", err, len(runs))
+	}
+
+	server.cfg.MaxRows = 2
+	if recorder := boss.post(t, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_ROWS"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("a run at the limit: %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// The history holds the number of runs the administrator chose.
+func TestHistoryRunLimitIsASetting(t *testing.T) {
+	server, _ := newTestServer(t, "")
+	server.runs.setKeep(2)
+
+	for i := 0; i < 4; i++ {
+		record := runRecord{
+			ID:        fmt.Sprintf("20260104-%06d-abcd", i),
+			Label:     "query",
+			StartedAt: time.Now().UTC(),
+			Rows:      1,
+		}
+		if err := server.runs.add(record, []byte("a\n1\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := server.runs.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].ID != "20260104-000003-abcd" {
+		t.Fatalf("history = %d entries, newest %s", len(runs), runs[0].ID)
+	}
+	if _, err := os.Stat(server.runs.csvPath("20260104-000000-abcd")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the CSV of a run over the count is still on disk")
+	}
+}
+
+// A computer that keeps guessing is made to wait, and 0 turns that rule off.
+func TestSignInAttemptsAreLimited(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	server.cfg.SigninAttempts = 2
+
+	bad := `{"username":"admin","password":"wrong-password"}`
+	for i := 0; i < 2; i++ {
+		if code := signedOut(handler).post(t, "/api/login", bad).Code; code != http.StatusUnauthorized {
+			t.Fatalf("try %d: %d, want 401", i+1, code)
+		}
+	}
+	if code := signedOut(handler).post(t, "/api/login", bad).Code; code != http.StatusTooManyRequests {
+		t.Fatalf("a third try: %d, want 429", code)
+	}
+	// Even the right password waits, so guessing gains nothing.
+	right := `{"username":"admin","password":"` + testPassword + `"}`
+	if code := signedOut(handler).post(t, "/api/login", right).Code; code != http.StatusTooManyRequests {
+		t.Fatalf("the right password during the wait: %d, want 429", code)
+	}
+	server.cfg.SigninAttempts = 0
+	if code := signedOut(handler).post(t, "/api/login", right).Code; code != http.StatusOK {
+		t.Fatalf("with the rule off: %d, want 200", code)
+	}
+}
+
+// Too many wrong passwords lock the account itself, and an administrator opens
+// it again; a new password from an administrator opens it too.
+func TestLockedAccountIsUnlockedByTheAdministrator(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+	server.cfg.SigninAttempts = 3
+
+	// The tries are counted against the account, whatever computer they came
+	// from, so they are added here directly.
+	for i := 0; i < 3; i++ {
+		server.attempts.userFailed("sara")
+	}
+	right := fmt.Sprintf(`{"username":"sara","password":%q}`, "sara-chosen-pass")
+	if code := signedOut(handler).post(t, "/api/login", right).Code; code != http.StatusLocked {
+		t.Fatalf("a locked account: %d, want 423", code)
+	}
+	state := boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"locked":true`) {
+		t.Errorf("the account list does not say the account is locked: %s", state)
+	}
+
+	if recorder := sara.post(t, "/api/user/unlock", `{"username":"sara"}`); recorder.Code != http.StatusForbidden {
+		t.Errorf("a standard user unlocking an account: %d", recorder.Code)
+	}
+	if recorder := boss.post(t, "/api/user/unlock", `{"username":"sara"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("unlocking: %d %s", recorder.Code, recorder.Body)
+	}
+	if code := signedOut(handler).post(t, "/api/login", right).Code; code != http.StatusOK {
+		t.Fatalf("signing in after the unlock: %d, want 200", code)
+	}
+	if !strings.Contains(boss.get(t, "/api/audit").Body.String(), "account unlocked") {
+		t.Error("the unlock is not in the activity log")
+	}
+}
+
+// The activity log says who signed in and who changed what. It is the
+// administrator's to read, and it never holds a password.
+func TestActivityLog(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+
+	log := boss.get(t, "/api/audit").Body.String()
+	for _, want := range []string{"signed in", "account added", "sara"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the activity log does not hold %q: %s", want, log)
+		}
+	}
+	if strings.Contains(log, testPassword) || strings.Contains(log, "sara-temp-pass") {
+		t.Error("the activity log holds a password")
+	}
+	if recorder := sara.get(t, "/api/audit"); recorder.Code != http.StatusForbidden {
+		t.Errorf("a standard user reading the log: %d", recorder.Code)
+	}
+	if recorder := sara.post(t, "/api/audit/clear", `{}`); recorder.Code != http.StatusForbidden {
+		t.Errorf("a standard user clearing the log: %d", recorder.Code)
+	}
+
+	if recorder := boss.post(t, "/api/audit/clear", `{}`); recorder.Code != http.StatusOK {
+		t.Fatalf("clearing: %d %s", recorder.Code, recorder.Body)
+	}
+	after := boss.get(t, "/api/audit").Body.String()
+	if strings.Contains(after, "account added") {
+		t.Errorf("an entry survived the clear: %s", after)
+	}
+	if !strings.Contains(after, "activity log cleared") {
+		t.Errorf("the clear is not in the log: %s", after)
+	}
+}
+
+// A backup is a dated copy of the config beside it.
+func TestBackupCopiesTheConfig(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+
+	if recorder := sara.post(t, "/api/backup", `{}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("a standard user making a backup: %d", recorder.Code)
+	}
+	recorder := boss.post(t, "/api/backup", `{}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the backup: %d %s", recorder.Code, recorder.Body)
+	}
+	var answer struct {
+		Path string `json:"path"`
+	}
+	if err := jsonUnmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Path == "" {
+		t.Fatal("the answer does not say where the copy is")
+	}
+	data, err := os.ReadFile(answer.Path)
+	if err != nil {
+		t.Fatalf("the copy is not where it says: %v", err)
+	}
+	if !strings.Contains(string(data), "sara") {
+		t.Error("the copy does not hold the config")
+	}
+}
+
+// The open channel tells a replaced browser at once, and the channel itself does
+// not keep a session alive.
+func TestLiveChannelTellsAReplacedBrowser(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	old := sessionWatchEvery
+	sessionWatchEvery = 100 * time.Millisecond
+	defer func() { sessionWatchEvery = old }()
+
+	if recorder := signedOut(handler).get(t, "/api/session/watch"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("the channel without a signed-in browser: %d", recorder.Code)
+	}
+
+	first := login(t, handler, DefaultUsername, testPassword)
+	token := first.cookie.Value
+
+	// Watching is not use: the idle clock does not move.
+	server.sessionMu.Lock()
+	before := server.sessions[token].expires
+	server.sessionMu.Unlock()
+	if !server.sessionAlive(token) {
+		t.Fatal("a fresh session is not alive")
+	}
+	server.sessionMu.Lock()
+	after := server.sessions[token].expires
+	server.sessionMu.Unlock()
+	if !after.Equal(before) {
+		t.Error("watching the session made it last longer")
+	}
+
+	site := httptest.NewServer(handler)
+	defer site.Close()
+	request, err := http.NewRequest(http.MethodGet, site.URL+"/api/session/watch", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(first.cookie)
+	answer, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		t.Fatalf("the channel: %d", answer.StatusCode)
+	}
+	if kind := answer.Header.Get("Content-Type"); !strings.HasPrefix(kind, "text/event-stream") {
+		t.Fatalf("content type = %q", kind)
+	}
+
+	// A second sign-in takes the account over, and the open channel says so.
+	login(t, handler, DefaultUsername, testPassword)
+
+	lines := make(chan string, 8)
+	go func() {
+		defer close(lines)
+		reader := bufio.NewReader(answer.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			lines <- line
+		}
+	}()
+	deadline := time.After(15 * time.Second)
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatal("the channel closed without saying the session ended")
+			}
+			if strings.HasPrefix(line, "event: ended") {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the channel did not report the end of the session")
+		}
+	}
+}
+
+// A password must be long enough and mixed enough.
+func TestPasswordComplexity(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	weak := []string{
+		`{"username":"weak1","password":"onlyletters"}`,
+		`{"username":"weak2","password":"1234567890"}`,
+		`{"username":"weak3","password":"abc123"}`,
+		`{"username":"weak4","password":"!!!!!!!"}`,
+	}
+	for _, body := range weak {
+		if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusBadRequest {
+			t.Errorf("a weak password was accepted: %s gave %d %s", body, recorder.Code, recorder.Body)
+		}
+	}
+
+	// Letters with a digit, and letters with a symbol, both pass.
+	for i, password := range []string{"letters1", "letters!", "Sales-2026"} {
+		body := fmt.Sprintf(`{"username":"good%d","password":%q}`, i, password)
+		if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusOK {
+			t.Errorf("a good password was refused: %s gave %d %s", body, recorder.Code, recorder.Body)
+		}
+	}
+}
+
+func TestSettingsAreSavedByTheAdministrator(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"idle_minutes":5`) || !strings.Contains(state, `"keep_days":30`) {
+		t.Errorf("the defaults are not in the state: %s", state)
+	}
+
+	if recorder := boss.post(t, "/api/settings", `{"idle_minutes":15,"keep_days":7}`); recorder.Code != http.StatusOK {
+		t.Fatalf("saving the settings: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"idle_minutes":15`) || !strings.Contains(state, `"keep_days":7`) {
+		t.Errorf("the settings did not stick: %s", state)
+	}
+	if got := server.idleTimeout(); got != 15*time.Minute {
+		t.Errorf("idle timeout = %v, want 15m", got)
+	}
+
+	// 0 turns both rules off, and the idle timeout falls back to a long session.
+	if recorder := boss.post(t, "/api/settings", `{"idle_minutes":0,"keep_days":0}`); recorder.Code != http.StatusOK {
+		t.Fatalf("turning the settings off: %d %s", recorder.Code, recorder.Body)
+	}
+	if got := server.idleTimeout(); got != sessionLife {
+		t.Errorf("idle timeout with 0 = %v, want the fallback %v", got, sessionLife)
+	}
+
+	// The bounds are checked.
+	for _, body := range []string{`{"idle_minutes":-1}`, `{"idle_minutes":1441}`, `{"keep_days":-1}`, `{"keep_days":3651}`} {
+		if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusBadRequest {
+			t.Errorf("an out-of-range setting was accepted: %s gave %d", body, recorder.Code)
+		}
+	}
+
+	// Only an administrator may change them.
+	sara := savedUser(t, handler, "sara", "sales")
+	if recorder := sara.post(t, "/api/settings", `{"idle_minutes":60,"keep_days":60}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("a standard user changing the settings: %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// When an administrator deletes a run, it goes for its owner too.
+func TestAdminDeleteRemovesTheRunForItsOwner(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+	runID := runScript(t, sara, saveConnectionFor(t, boss, "Sara source", "sales"), "sara export")
+
+	if state := sara.get(t, "/api/state").Body.String(); !strings.Contains(state, runID) {
+		t.Fatalf("sara does not see her own run: %s", state)
+	}
+	if recorder := boss.post(t, "/api/runs/delete", `{"mode":"one","id":"`+runID+`"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("the administrator deleting a user's run: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := sara.get(t, "/api/state").Body.String(); strings.Contains(state, runID) {
+		t.Errorf("the run is still in the user's history: %s", state)
+	}
+	if recorder := sara.get(t, "/api/runs/"+runID+"/csv"); recorder.Code != http.StatusNotFound {
+		t.Errorf("the CSV of a deleted run is still served: %d", recorder.Code)
+	}
+}
+
+func TestScriptsArePrivateUntilShared(t *testing.T) {
+	handler := newServer(t, "")
+	sara := savedUser(t, handler, "sara", "sales")
+	sam := savedUser(t, handler, "sam", "sales")
+	omar := savedUser(t, handler, "omar", "ops")
+
+	recorder := sara.post(t, "/api/script", `{"name":"monthly","code":"// FAKE_ROWS"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("saving a script: %d %s", recorder.Code, recorder.Body)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+
+	// Private is the default: another account does not even see it.
+	for _, other := range []*client{sam, omar} {
+		if state := other.get(t, "/api/state").Body.String(); strings.Contains(state, saved.ID) {
+			t.Errorf("a private script is visible to someone else: %s", state)
+		}
+	}
+	if recorder := sam.post(t, "/api/script/delete", `{"id":"`+saved.ID+`"}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("deleting someone else's script: %d %s", recorder.Code, recorder.Body)
+	}
+
+	// Group: the sales people may use it, and only sara may change it.
+	if recorder := sara.post(t, "/api/script/share", `{"id":"`+saved.ID+`","visibility":"group"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("sharing a script with the group: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := sam.get(t, "/api/state").Body.String(); !strings.Contains(state, saved.ID) {
+		t.Errorf("the group member does not see the script: %s", state)
+	} else if !strings.Contains(state, `"editable":false`) {
+		t.Errorf("a shared script is not read-only for its reader: %s", state)
+	}
+	if state := omar.get(t, "/api/state").Body.String(); strings.Contains(state, saved.ID) {
+		t.Errorf("another group sees the script: %s", state)
+	}
+	if recorder := sam.post(t, "/api/script", `{"id":"`+saved.ID+`","name":"hijacked","code":"// FAKE_ROWS"}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("changing a script shared with the group: %d %s", recorder.Code, recorder.Body)
+	}
+
+	// A group that is not the owner's is refused, not guessed at.
+	if recorder := sara.post(t, "/api/script/share", `{"id":"`+saved.ID+`","visibility":"group","group":"ops"}`); !strings.Contains(recorder.Body.String(), "not in the group") {
+		t.Errorf("sharing with a group the owner is not in: %d %s", recorder.Code, recorder.Body)
+	}
+
+	// Public: anyone signed in, still read-only for them.
+	if recorder := sara.post(t, "/api/script/share", `{"id":"`+saved.ID+`","visibility":"public"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("sharing a script publicly: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := omar.get(t, "/api/state").Body.String(); !strings.Contains(state, saved.ID) {
+		t.Errorf("a public script is not visible: %s", state)
+	}
+
+	// Back to private, and it is gone from the others again.
+	if recorder := sara.post(t, "/api/script/share", `{"id":"`+saved.ID+`","visibility":"private"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("making a script private again: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := sam.get(t, "/api/state").Body.String(); strings.Contains(state, saved.ID) {
+		t.Errorf("a private script stayed shared: %s", state)
 	}
 }
 
@@ -192,7 +863,7 @@ func TestAdminSeesEveryAccountsHistory(t *testing.T) {
 	bossRun := runScript(t, boss, saveConnection(t, handler), "boss export")
 
 	sara := savedUser(t, handler, "sara", "sales")
-	saraRun := runScript(t, sara, saveConnectionFor(t, boss, "Sara reporting", "sara"), "sara export")
+	saraRun := runScript(t, sara, saveConnectionFor(t, boss, "Sara reporting", "sales"), "sara export")
 
 	state := boss.get(t, "/api/state").Body.String()
 	for _, id := range []string{bossRun, saraRun} {
@@ -254,7 +925,7 @@ func TestAccountManagementRules(t *testing.T) {
 
 	// A handed-out password is temporary: it is asked for again at sign-in and
 	// the account can do nothing until it is replaced.
-	if recorder := boss.post(t, "/api/user", `{"username":"eve","password":"eve-temp-pass","role":"user","group":"sales"}`); recorder.Code != http.StatusOK {
+	if recorder := boss.post(t, "/api/user", `{"username":"eve","password":"eve-temp-pass","role":"user","groups":["sales"]}`); recorder.Code != http.StatusOK {
 		t.Fatalf("creating eve: %d %s", recorder.Code, recorder.Body)
 	}
 	eve := login(t, handler, "eve", "eve-temp-pass")
@@ -269,13 +940,14 @@ func TestAccountManagementRules(t *testing.T) {
 		t.Fatalf("replacing the temporary password: %d %s", recorder.Code, recorder.Body)
 	}
 
-	// Groups are the administrator's to set, and the state lists them.
-	if !strings.Contains(boss.get(t, "/api/state").Body.String(), `"groups":["sales"]`) {
+	// Groups are the administrator's to set, and the state lists them. The
+	// administrator itself sits in the public group nobody typed.
+	if !strings.Contains(boss.get(t, "/api/state").Body.String(), `"groups":["public","sales"]`) {
 		t.Errorf("the group list is missing: %s", boss.get(t, "/api/state").Body)
 	}
 
 	// The last administrator cannot demote or delete themselves.
-	if recorder := boss.post(t, "/api/user", `{"username":"admin","role":"user"}`); recorder.Code != http.StatusBadRequest {
+	if recorder := boss.post(t, "/api/user", `{"username":"admin","original":"admin","role":"user"}`); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("demoting the last administrator: %d %s", recorder.Code, recorder.Body)
 	}
 	if recorder := boss.post(t, "/api/user/delete", `{"username":"admin"}`); recorder.Code != http.StatusBadRequest {

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"time"
@@ -18,10 +20,23 @@ const (
 	// another site can neither read it nor post it back.
 	sessionCookie = "mongoscoop_session"
 
-	// sessionLife is how long a sign-in lasts without being used; every request
-	// pushes it out again.
+	// sessionLife is the longest a sign-in lasts without being used. The real
+	// rule is the administrator's idle setting; this is the fallback when that
+	// setting is turned off.
 	sessionLife = 12 * time.Hour
 )
+
+// idleTimeout is how long a browser may sit unused before its session ends.
+// The administrator sets it in minutes; 0 means the long fallback instead.
+func (s *Server) idleTimeout() time.Duration {
+	s.mu.Lock()
+	minutes := s.cfg.IdleMinutes
+	s.mu.Unlock()
+	if minutes <= 0 {
+		return sessionLife
+	}
+	return time.Duration(minutes) * time.Minute
+}
 
 // session is one signed-in browser.
 type session struct {
@@ -33,11 +48,30 @@ type session struct {
 type viewer struct {
 	Username   string
 	Role       string
-	Group      string
+	Groups     []string
 	MustChange bool
+
+	// CreatedAt is when the account was made. The page shows it in Profile, so
+	// a person can see how old their own account is.
+	CreatedAt time.Time
 }
 
 func (v viewer) isAdmin() bool { return v.Role == config.RoleAdmin }
+
+// inGroup reports whether the account belongs to the named group. An account
+// can be in several, so every rule asks this instead of comparing one name.
+func (v viewer) inGroup(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, group := range v.Groups {
+		if strings.EqualFold(group, name) {
+			return true
+		}
+	}
+	return false
+}
 
 type viewerContextKey struct{}
 
@@ -64,17 +98,22 @@ func (s *Server) startSession(w http.ResponseWriter, username string) error {
 	if err != nil {
 		return err
 	}
+	life := s.idleTimeout()
 	now := time.Now()
 	s.sessionMu.Lock()
 	if s.sessions == nil {
 		s.sessions = map[string]session{}
 	}
+	// One account, one browser. A new sign-in ends the older sessions of the same
+	// account, so a password cannot be used on two screens at once. The old
+	// browser learns this on its next request, which is answered with 401 and
+	// sends it back to the sign-in page.
 	for key, live := range s.sessions {
-		if now.After(live.expires) {
+		if now.After(live.expires) || strings.EqualFold(live.username, username) {
 			delete(s.sessions, key)
 		}
 	}
-	s.sessions[token] = session{username: username, expires: now.Add(sessionLife)}
+	s.sessions[token] = session{username: username, expires: now.Add(life)}
 	s.sessionMu.Unlock()
 
 	http.SetCookie(w, &http.Cookie{
@@ -83,19 +122,94 @@ func (s *Server) startSession(w http.ResponseWriter, username string) error {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(sessionLife.Seconds()),
+		MaxAge:   int(life.Seconds()),
 	})
 	return nil
+}
+
+// sessionToken is the value of the session cookie, or an empty string.
+func sessionToken(r *http.Request) string {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(cookie.Value)
+}
+
+// sessionAlive reports whether a token is still signed in, and leaves the
+// session exactly as it was. The live channel asks this, so watching does not
+// count as use and the idle rule still ends a page nobody touches.
+func (s *Server) sessionAlive(token string) bool {
+	if token == "" {
+		return false
+	}
+	now := time.Now()
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	live, ok := s.sessions[token]
+	return ok && !now.After(live.expires)
+}
+
+// sessionWatchEvery is how often an open channel asks whether its session is
+// still there. A variable so a test can make it short.
+var sessionWatchEvery = 5 * time.Second
+
+// handleSessionWatch holds one event stream open for the page, so a browser
+// learns at once that its session ended: another sign-in replaced it, or it sat
+// idle for too long. The stream does not count as use, so the idle rule holds.
+func (s *Server) handleSessionWatch(w http.ResponseWriter, r *http.Request) {
+	token := sessionToken(r)
+	if !s.sessionAlive(token) {
+		writeError(w, http.StatusUnauthorized, "sign in first")
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "this server cannot stream")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	ticker := time.NewTicker(sessionWatchEvery)
+	defer ticker.Stop()
+	// A proxy in front of the service should not hold one connection for hours,
+	// so the stream is closed now and the page opens a fresh one.
+	until := time.NewTimer(10 * time.Minute)
+	defer until.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-until.C:
+			fmt.Fprint(w, "event: again\ndata: {}\n\n")
+			flusher.Flush()
+			return
+		case <-ticker.C:
+			if !s.sessionAlive(token) {
+				fmt.Fprint(w, "event: ended\ndata: {\"reason\":\"signed_out\"}\n\n")
+				flusher.Flush()
+				return
+			}
+			fmt.Fprint(w, ": keep-alive\n\n")
+			flusher.Flush()
+		}
+	}
 }
 
 // sessionFor finds the session behind a request and keeps it alive. An expired
 // session is forgotten.
 func (s *Server) sessionFor(r *http.Request) (string, session, bool) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil || strings.TrimSpace(cookie.Value) == "" {
+	token := sessionToken(r)
+	if token == "" {
 		return "", session{}, false
 	}
-	token := strings.TrimSpace(cookie.Value)
+
+	life := s.idleTimeout()
 	now := time.Now()
 
 	s.sessionMu.Lock()
@@ -105,7 +219,7 @@ func (s *Server) sessionFor(r *http.Request) (string, session, bool) {
 		delete(s.sessions, token)
 		return "", session{}, false
 	}
-	live.expires = now.Add(sessionLife)
+	live.expires = now.Add(life)
 	s.sessions[token] = live
 	return token, live, true
 }
@@ -155,15 +269,42 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	user, ok := s.findUser(strings.TrimSpace(body.Username))
-	if !ok || !s.checkPassword(user, body.Password) {
+	// One computer cannot try passwords without end.
+	host := remoteHost(r)
+	typed := strings.TrimSpace(body.Username)
+	if !s.attempts.allowed(host, s.signinAttempts()) {
+		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host})
+		writeError(w, http.StatusTooManyRequests, "too many sign-in tries from this computer; wait fifteen minutes")
+		return
+	}
+	user, ok := s.findUser(typed)
+	if !ok {
+		s.attempts.failed(host)
+		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
 		return
 	}
+	// Too many wrong passwords lock the account itself, not only the computer,
+	// so moving to another computer gains nothing. An administrator opens it.
+	if s.attempts.userLocked(user.Username, s.signinAttempts()) {
+		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account locked"})
+		writeError(w, http.StatusLocked, "this account is locked after too many wrong passwords; an administrator can open it in Users")
+		return
+	}
+	if !s.checkPassword(user, body.Password) {
+		s.attempts.failed(host)
+		s.attempts.userFailed(user.Username)
+		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
+		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
+		return
+	}
+	s.attempts.cleared(host)
+	s.attempts.userCleared(user.Username)
 	if err := s.startSession(w, user.Username); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot start the session: "+err.Error())
 		return
 	}
+	s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "signed in", Detail: host})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                   true,
 		"username":             user.Username,
@@ -193,6 +334,24 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the sign-in page is missing from this build")
 		return
 	}
+	// The administrator's company name and help address go into the page.
+	s.mu.Lock()
+	company := strings.TrimSpace(s.cfg.CompanyName)
+	help := strings.TrimSpace(s.cfg.HelpEmail)
+	s.mu.Unlock()
+	companyLine := ""
+	if company != "" {
+		companyLine = `<p class="login-company">` + html.EscapeString(company) + `</p>`
+	}
+	// The line under the button answers the first visit: no account yet, or a
+	// password that does not come back.
+	helpLine := ""
+	if help != "" {
+		safe := html.EscapeString(help)
+		helpLine = `First sign-in, or no access? Ask your administrator: <a href="mailto:` + safe + `">` + safe + `</a>`
+	}
+	page = []byte(strings.ReplaceAll(string(page), "{{company}}", companyLine))
+	page = []byte(strings.ReplaceAll(string(page), "{{help}}", helpLine))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(page)

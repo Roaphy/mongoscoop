@@ -13,6 +13,14 @@ const EXAMPLE = [
   "// and emitRow(doc) works inside a forEach() loop."
 ].join("\n");
 
+const VIEWS = ["export", "sources", "history", "users", "activity", "settings", "profile"];
+
+// booted turns true once the first state has been drawn, so a visit to the
+// Activity page does not read the log a second time on the way in.
+let booted = false;
+// A reload or a pasted link keeps the section that was open.
+const WANTED_VIEW = window.location.hash.replace("#", "");
+
 const state = {
   connections: [],
   scripts: [],
@@ -20,10 +28,17 @@ const state = {
   users: [],
   groups: [],
   version: "",
-  me: { username: "", role: "user", group: "", isAdmin: false },
+  settings: {
+    idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
+    excelDefault: true, signinAttempts: 10, auditDays: 30, maxRows: 1000000,
+    companyName: "", helpEmail: ""
+  },
+  audit: [],
+  view: VIEWS.includes(WANTED_VIEW) ? WANTED_VIEW : "export",
+  me: { username: "", role: "user", groups: [], isAdmin: false, createdAt: "" },
   mustChange: false
 };
-const editing = { connectionId: "", scriptId: "", username: "" };
+const editing = { connectionId: "", scriptId: "", username: "", group: "" };
 
 const byId = (id) => document.getElementById(id);
 
@@ -35,25 +50,35 @@ function setStatus(node, text, kind) {
 function setBusy(busy) {
   byId("busy").classList.toggle("hidden", !busy);
   byId("run").disabled = busy;
-  byId("conn-test").disabled = busy;
 }
 
-// The same card asks for the first password and for a later change; only the
-// "current password" box differs.
-function setPasswordGate(show, forced) {
-  byId("password-gate").classList.toggle("hidden", !show);
-  if (!show) return;
-  byId("password-current-row").classList.toggle("hidden", Boolean(forced));
-  byId("password-cancel").classList.toggle("hidden", Boolean(forced));
-  byId("password-gate-title").textContent = forced ? "Set a new password" : "Change your password";
-  byId("password-gate-hint").textContent = forced
-    ? "This account was given a password by an administrator. Choose your own before using the tool."
-    : "Pick a new password for " + (state.me.username || "this account") + ".";
-  if (forced) {
-    byId("password-new").focus();
-  } else {
-    byId("password-current").focus();
-  }
+function option(value, label) {
+  const node = document.createElement("option");
+  node.value = value;
+  node.textContent = label;
+  return node;
+}
+
+function formatMs(ms) {
+  if (typeof ms !== "number") return "";
+  if (ms < 1000) return ms + " ms";
+  return (ms / 1000).toFixed(1) + " s";
+}
+
+function formatDate(value) {
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "";
+  return date.toLocaleString();
+}
+
+// formatStamp is a date with its time to the minute, for a column that must
+// stay one line wide, e.g. 12/9/2026 01:58.
+function formatStamp(value) {
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "";
+  const day = date.toLocaleDateString();
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return day + " " + time;
 }
 
 async function api(path, body) {
@@ -77,28 +102,82 @@ async function api(path, body) {
   return data || {};
 }
 
-function option(value, label) {
-  const node = document.createElement("option");
-  node.value = value;
-  node.textContent = label;
-  return node;
+// The page watches its own session, so it leaves for the sign-in page at once
+// when another sign-in takes the account over, or when it sat idle too long.
+let sessionWatch = null;
+let sessionEnded = false;
+
+function watchSession() {
+  if (sessionWatch || sessionEnded || !window.EventSource) return;
+  const stream = new EventSource("/api/session/watch");
+  sessionWatch = stream;
+  stream.addEventListener("ended", () => {
+    sessionEnded = true;
+    stream.close();
+    sessionWatch = null;
+    window.location.href = "/login";
+  });
+  stream.addEventListener("again", () => {
+    stream.close();
+    sessionWatch = null;
+    watchSession();
+  });
+  stream.addEventListener("error", () => {
+    stream.close();
+    sessionWatch = null;
+    if (sessionEnded) return;
+    // A dropped channel is not a sign-out: wait, then open it again.
+    setTimeout(watchSession, 10000);
+  });
 }
 
-function formatMs(ms) {
-  if (typeof ms !== "number") return "";
-  if (ms < 1000) return ms + " ms";
-  return (ms / 1000).toFixed(1) + " s";
+// The same card asks for the first password and for a later change; only the
+// "current password" box differs.
+function setPasswordGate(show, forced) {
+  byId("password-gate").classList.toggle("hidden", !show);
+  if (!show) return;
+  byId("password-current-row").classList.toggle("hidden", Boolean(forced));
+  byId("password-cancel").classList.toggle("hidden", Boolean(forced));
+  byId("password-gate-title").textContent = forced ? "Set a new password" : "Change your password";
+  byId("password-gate-hint").textContent = forced
+    ? "This account was given a password by an administrator. Choose your own before using the tool."
+    : "Pick a new password for " + (state.me.username || "this account") + ".";
+  if (forced) {
+    byId("password-new").focus();
+  } else {
+    byId("password-current").focus();
+  }
 }
 
-function formatDate(value) {
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return "";
-  return date.toLocaleString();
+// --- views -------------------------------------------------------------
+
+function showView(name) {
+  if (!VIEWS.includes(name)) name = "export";
+    // Data sources, Users, Activity and Settings are the administrator's: a
+  // standard user never sees them, even through a pasted link.
+  if ((name === "users" || name === "sources" || name === "settings" || name === "activity") && !state.me.isAdmin) name = "export";
+  state.view = name;
+  // The log changes while the page is open, so it is read again on a visit.
+  if (booted && name === "activity") loadAudit();
+
+  for (const view of VIEWS) {
+    byId("view-" + view).classList.toggle("hidden", view !== name);
+  }
+  for (const button of document.querySelectorAll(".nav-item")) {
+    button.classList.toggle("active", button.dataset.view === name);
+  }
+  if (window.location.hash !== "#" + name) {
+    history.replaceState(null, "", "#" + name);
+  }
 }
 
-function canManage(run) {
-  return state.me.isAdmin || (run.owner && run.owner === state.me.username);
+for (const button of document.querySelectorAll(".nav-item")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
 }
+
+window.addEventListener("hashchange", () => showView(window.location.hash.replace("#", "")));
+
+// --- state -------------------------------------------------------------
 
 async function loadState(connectionId, scriptId) {
   const data = await api("/api/state");
@@ -109,51 +188,79 @@ async function loadState(connectionId, scriptId) {
   state.groups = data.groups || [];
   state.version = data.version || "";
   state.mustChange = Boolean(data.must_change_password);
+  state.settings = {
+    idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
+    keepDays: Number.isFinite(data.keep_days) ? data.keep_days : 30,
+    keepRuns: Number.isFinite(data.keep_runs) ? data.keep_runs : 25,
+    previewRows: Number.isFinite(data.preview_rows) ? data.preview_rows : 200,
+    excelDefault: data.excel_default !== false,
+    signinAttempts: Number.isFinite(data.signin_attempts) ? data.signin_attempts : 10,
+    auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
+    maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    companyName: data.company_name || "",
+    helpEmail: data.help_email || ""
+  };
+  applyCompanyName();
   state.me = {
     username: data.username || "",
     role: data.role || "user",
-    group: data.group || "",
-    isAdmin: Boolean(data.is_admin)
+    groups: Array.isArray(data.my_groups) ? data.my_groups : [],
+    isAdmin: Boolean(data.is_admin),
+    createdAt: data.created_at || ""
   };
 
   byId("version").textContent = state.version ? "v" + state.version : "";
-  byId("who-name").textContent = state.me.username;
-  byId("who-role").textContent = state.me.isAdmin
-    ? "administrator"
-    : "standard user" + (state.me.group ? " · " + state.me.group : "");
+  // The log is the administrator's, and it is read once the role is known.
+  await loadAudit();
 
-  	applyRole();
-	// The owner menu is built first: filling a connection sets the menu's value,
-	// and rebuilding it afterwards would put it back to "Administrators only".
-	fillOwnerSelect();
-	fillConnectionSelect(connectionId);
-	fillScriptSelect(scriptId);
+  byId("side-name").textContent = state.me.username;
+  byId("side-role").textContent = state.me.isAdmin ? "Administrator" : "Standard user";
+  byId("side-role").className = "badge" + (state.me.isAdmin ? " admin" : "");
+  // The groups of the account as small tags: they decide what it may reach, and
+  // a list of tags stays readable when there is more than one.
+  const sideGroups = byId("side-group");
+  sideGroups.replaceChildren();
+  sideGroups.classList.toggle("hidden", state.me.groups.length === 0);
+  for (const group of state.me.groups) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = group;
+    chip.title = "group " + group;
+    sideGroups.append(chip);
+  }
+
+  applyRole();
+  fillConnectionSelect(connectionId);
+  fillScriptSelect(scriptId);
+  renderConnectionGroups(pickedConnectionGroups());
+  renderSources();
   renderHistory();
   renderUsers();
+  renderGroups();
+  renderProfile();
+  renderSettings();
+  renderAudit();
   updateTarget();
+  showView(state.view);
+  booted = true;
   setPasswordGate(state.mustChange, state.mustChange);
 }
 
-// A standard user runs the connections an administrator gave them: no New, no
-// Save, no Delete, and nothing to type into.
+// What the signed-in kind of account may do, applied once to the shell.
 function applyRole() {
   const admin = state.me.isAdmin;
-  for (const id of ["conn-new", "conn-save", "conn-delete"]) {
-    byId(id).classList.toggle("hidden", !admin);
-  }
-  byId("conn-owner-row").classList.toggle("hidden", !admin);
-  for (const node of document.querySelectorAll(
-    "#conn-name, #conn-host, #conn-port, #conn-db, #conn-authdb, #conn-user, #conn-pass, #conn-options, #conn-uri"
-  )) {
-    node.readOnly = !admin;
-    node.classList.toggle("readonly", !admin);
-  }
-  for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
-    radio.disabled = !admin;
-  }
-  byId("conn-readonly").classList.toggle("hidden", admin);
-  byId("users-card").classList.toggle("hidden", !admin);
+  byId("nav-users").classList.toggle("hidden", !admin);
+  byId("nav-activity").classList.toggle("hidden", !admin);
+  byId("nav-sources").classList.toggle("hidden", !admin);
+  byId("nav-settings").classList.toggle("hidden", !admin);
+  byId("source-new").classList.toggle("hidden", !admin);
+  byId("sources-hint").textContent = admin
+    ? "Every MongoDB the tool may read. Add one, then say who it is for."
+    : "The data sources an administrator gave you.";
+  if (!admin) closeSourceForm();
 }
+
+// --- data sources ------------------------------------------------------
 
 function fillConnectionSelect(wantedId) {
   const select = byId("conn-select");
@@ -161,15 +268,13 @@ function fillConnectionSelect(wantedId) {
   const admin = state.me.isAdmin;
 
   if (!state.connections.length) {
-    select.append(option("", admin ? "No connection saved yet" : "No connection yet — ask an administrator"));
+    select.append(option("", admin ? "No data source yet — add one" : "No data source yet — ask an administrator"));
     select.disabled = true;
   } else {
     select.disabled = false;
-    if (admin) select.append(option("", "— new connection —"));
     for (const connection of state.connections) {
       const where = connection.where || connection.host + ":" + connection.port;
-      const owner = admin && connection.owner ? "  ·  " + connection.owner : "";
-      select.append(option(connection.id, connection.name + "  ·  " + where + owner));
+      select.append(option(connection.id, connection.name + "  ·  " + where));
     }
   }
 
@@ -178,38 +283,154 @@ function fillConnectionSelect(wantedId) {
     : editing.connectionId || (state.connections[0] ? state.connections[0].id : "");
   editing.connectionId = state.connections.some((c) => c.id === wanted) ? wanted : "";
   select.value = editing.connectionId;
-  fillConnection(editing.connectionId);
+  renderConnectionSummary();
 }
 
-function fillScriptSelect(wantedId) {
-  const select = byId("script-select");
-  select.replaceChildren();
-  select.append(option("", "— new script —"));
-  for (const script of state.scripts) {
-    select.append(option(script.id, script.name));
-  }
-  const wanted = wantedId !== undefined ? wantedId : editing.scriptId;
-  if (wanted && state.scripts.some((s) => s.id === wanted)) {
-    editing.scriptId = wanted;
-    select.value = wanted;
-    fillScript(wanted);
-  } else {
-    editing.scriptId = "";
-    select.value = "";
-    if (wantedId !== undefined) {
-      fillScript("");
-    }
-  }
+function currentConnection() {
+  return state.connections.find((c) => c.id === editing.connectionId);
 }
 
-function fillOwnerSelect() {
-  const select = byId("conn-owner");
+function renderConnectionSummary() {
+  const connection = currentConnection();
+  const node = byId("conn-summary");
+  node.replaceChildren();
+  if (!connection) {
+    node.textContent = state.me.isAdmin
+      ? "Nothing to run on yet. Add one under Data sources."
+      : "No data source has been given to you yet.";
+    byId("conn-note").textContent = "";
+    return;
+  }
+  // Only the connection itself: the database and the login are already in the
+  // string, and repeating them here only made the line noisy.
+  const code = document.createElement("code");
+  code.textContent = connection.display || connection.where || connection.name;
+  node.append(code);
+
+  // Nothing to say for a source the administrators keep; naming the group it
+  // was given to is the only thing worth a note.
+  byId("conn-note").textContent = (connection.groups || []).join(", ");
+}
+
+function renderSources() {
+  // The tab, the table and the form are the administrator's; a standard user
+  // finds the data sources given to them under Profile.
   if (!state.me.isAdmin) return;
-  select.replaceChildren();
-  select.append(option("", "Administrators only"));
-  for (const user of state.users) {
-    select.append(option(user.username, user.username + (user.role === "admin" ? " (administrator)" : "")));
+  const table = byId("sources-table");
+  const admin = state.me.isAdmin;
+  table.replaceChildren();
+
+  const labels = ["Data source", "Server", "Database", "Login"];
+  if (admin) labels.push("Group");
+  labels.push("");
+
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
   }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  if (!state.connections.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = labels.length;
+    cell.textContent = admin
+      ? "No data source yet. Press “New data source”."
+      : "No data source has been given to you yet.";
+    row.append(cell);
+    body.append(row);
+  }
+
+  for (const connection of state.connections) {
+    const row = document.createElement("tr");
+
+    const name = document.createElement("td");
+    name.textContent = connection.name;
+    row.append(name);
+
+    const server = document.createElement("td");
+    server.textContent = connection.where || "—";
+    row.append(server);
+
+    const database = document.createElement("td");
+    database.textContent = connection.database || "—";
+    row.append(database);
+
+    const login = document.createElement("td");
+    login.textContent = connection.username || "—";
+    row.append(login);
+
+    if (admin) {
+      // The groups of a source are changed in its form, where several can be
+      // ticked; the row just says who has it.
+      const cell = document.createElement("td");
+      const groups = connection.groups || [];
+      if (!groups.length) {
+        cell.textContent = "admin";
+        cell.className = "muted";
+      } else {
+        cell.textContent = groups.join(", ");
+      }
+      row.append(cell);
+    }
+
+    const actions = document.createElement("td");
+    const buttons = document.createElement("div");
+    buttons.className = "row-actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "mini ghost";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => openSourceForm(connection.id));
+    buttons.append(edit);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini danger ghost";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteConnection(connection));
+    buttons.append(remove);
+
+    actions.append(buttons);
+    row.append(actions);
+
+    body.append(row);
+  }
+  table.append(body);
+}
+
+// One tick box per group, so a data source can be given to more than one.
+function renderConnectionGroups(selected) {
+  const box = byId("conn-groups");
+  const chosen = new Set((selected || []).map((name) => String(name).trim().toLowerCase()));
+  const known = new Map();
+  for (const name of ["public", ...state.groups, ...(selected || [])]) {
+    const clean = (name || "").trim();
+    if (clean && !known.has(clean.toLowerCase())) known.set(clean.toLowerCase(), clean);
+  }
+  box.replaceChildren();
+  for (const name of [...known.values()].sort((a, b) => a.localeCompare(b))) {
+    const label = document.createElement("label");
+    label.className = "checkbox";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.checked = chosen.has(name.toLowerCase());
+    label.append(input, document.createTextNode(name));
+    box.append(label);
+  }
+  applyPickFilter("conn-groups");
+}
+
+// The groups the form will save: every box that is ticked.
+function pickedConnectionGroups() {
+  return [...byId("conn-groups").querySelectorAll("input:checked")].map((input) => input.value);
 }
 
 // Connection mode: the field grid, or one pasted connection string.
@@ -227,78 +448,210 @@ function setConnectionMode(mode) {
   byId("conn-uri-fields").classList.toggle("hidden", !isURI);
 }
 
-// Changing the kind of a saved connection is a new connection, not an edit:
-// the saved one keeps its connection string (or its host and login) untouched.
+// The switch only changes which view of the same source is on screen; the
+// saved values stay put, so going back and forth never empties the form.
 function changeConnectionMode(mode) {
   setConnectionMode(mode);
-  const saved = state.connections.find((c) => c.id === editing.connectionId);
-  if (!saved || !state.me.isAdmin) return;
-  const savedMode = saved.uri_set ? "uri" : "fields";
-  if (savedMode === mode) return;
-
-  editing.connectionId = "";
-  byId("conn-select").value = "";
-  if (byId("conn-name").value.trim() === saved.name) {
-    byId("conn-name").value = "";
+  const saved = currentConnection();
+  const hint = byId("conn-mode-hint");
+  if (!saved) {
+    hint.classList.add("hidden");
+    hint.textContent = "";
+    return;
   }
-  byId("conn-pass").placeholder = "password";
-  byId("conn-uri").placeholder = "mongodb://user:pass@host:27017/sales?authSource=admin";
-  byId("conn-summary").textContent = "";
-  setStatus(byId("conn-status"), "New connection — the saved one is unchanged.");
-  updateTarget();
+  const savedMode = saved.uri_set ? "uri" : "fields";
+  const kind = saved.uri_set ? "a connection string" : "host, port and login";
+  hint.textContent = mode === savedMode
+    ? ""
+    : "This data source is saved as " + kind + ". Saving keeps that; press New data source for another kind.";
+  hint.classList.toggle("hidden", mode === savedMode);
 }
 
-function fillConnection(id) {
+// The saved string comes back with its password masked, so it is parsed to
+// show the same server, database and login in the field view.
+function parseConnectionString(text) {
+  if (!text) return null;
+  const match = /^mongodb(?:\+srv)?:\/\/(?:([^:@/]+)(?::[^@/]*)?@)?([^/?]+)(?:\/([^?]*))?(?:\?(.*))?$/i.exec(text.trim());
+  if (!match) return null;
+  const username = match[1] || "";
+  const hostPort = match[2] || "";
+  const database = match[3] || "";
+  const options = match[4] || "";
+
+  let host = hostPort;
+  let port = "";
+  const colon = hostPort.lastIndexOf(":");
+  if (colon > 0 && !hostPort.slice(colon + 1).includes(",")) {
+    host = hostPort.slice(0, colon);
+    port = hostPort.slice(colon + 1);
+  }
+
+  let authDatabase = "";
+  for (const part of options.split("&")) {
+    const pair = part.split("=");
+    if (/^authsource$/i.test((pair[0] || "").trim())) {
+      authDatabase = decodeURIComponent(pair[1] || "");
+    }
+  }
+  return {
+    host,
+    port,
+    database: decodeURIComponent(database),
+    username: decodeURIComponent(username),
+    auth_database: authDatabase,
+    options
+  };
+}
+
+function openSourceForm(id) {
+  if (!state.me.isAdmin) return;
   const connection = state.connections.find((c) => c.id === id);
+  editing.connectionId = connection ? connection.id : "";
+
+  // A source saved as one connection string has no separate host fields, so
+  // the masked string is parsed to fill the field view with what it holds.
+  const parsed = connection && connection.uri_set ? parseConnectionString(connection.display) : null;
+  const values = parsed || connection;
+
+  byId("source-form-title").textContent = connection ? "Edit “" + connection.name + "”" : "New data source";
   byId("conn-name").value = connection ? connection.name : "";
-  byId("conn-host").value = connection ? connection.host : "localhost";
-  byId("conn-port").value = connection ? connection.port : "27017";
-  byId("conn-db").value = connection ? connection.database : "";
-  byId("conn-authdb").value = connection ? connection.auth_database : "admin";
-  byId("conn-user").value = connection ? connection.username : "";
+  byId("conn-host").value = values && values.host ? values.host : (connection ? "" : "localhost");
+  byId("conn-port").value = values && values.port ? values.port : (connection ? "" : "27017");
+  byId("conn-db").value = values ? values.database || "" : "";
+  byId("conn-authdb").value = values ? values.auth_database || "" : "admin";
+  byId("conn-user").value = values ? values.username || "" : "";
   byId("conn-pass").value = "";
   byId("conn-pass").placeholder = connection && connection.has_password
     ? "saved — leave empty to keep it"
     : "password";
-  byId("conn-options").value = connection ? connection.options : "";
+  byId("conn-options").value = values ? values.options || "" : "";
 
-  // The saved connection string comes back with its password masked, so the
-  // page shows what is stored instead of an empty box.
+  // The saved connection string comes back with its password masked, so both
+  // views show what is stored instead of an empty box.
   const uriSaved = Boolean(connection && connection.uri_set);
   const display = connection && connection.display ? connection.display : "";
-  byId("conn-uri").value = uriSaved ? display : "";
-  byId("conn-uri").placeholder = uriSaved
+  byId("conn-uri").value = display;
+  byId("conn-uri").placeholder = connection
     ? "saved — edit the line to replace it"
     : "mongodb://user:pass@host:27017/sales?authSource=admin";
 
-  byId("conn-owner").value = connection && connection.owner ? connection.owner : "";
+  // A group with no account left in it is still shown, so saving an edit cannot
+  // silently unassign a data source. A new source starts with public ticked, the
+  // same way a new account starts in public.
+  renderConnectionGroups(connection ? connection.groups || [] : ["public"]);
+
   setConnectionMode(uriSaved ? "uri" : "fields");
+  byId("conn-mode-hint").classList.add("hidden");
+  byId("conn-mode-hint").textContent = "";
   byId("db-list").classList.add("hidden");
   byId("db-list").replaceChildren();
-  renderConnectionSummary(connection);
-  setStatus(byId("conn-status"), "");
+  setStatus(byId("source-status"), "");
+  byId("source-form-card").classList.remove("hidden");
+  byId("conn-name").focus();
+  byId("source-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function renderConnectionSummary(connection) {
-  const node = byId("conn-summary");
-  node.replaceChildren();
-  if (!connection) {
-    node.textContent = state.me.isAdmin
-      ? "Nothing selected — fill the form and press Save."
-      : "No connection has been given to you yet.";
-    return;
+function closeSourceForm() {
+  byId("source-form-card").classList.add("hidden");
+  editing.connectionId = "";
+}
+
+function sourcePayload() {
+  const saved = currentConnection();
+  const uriField = byId("conn-uri").value.trim();
+  // A masked string that was not edited is not a connection string: send
+  // nothing and let the server keep the saved one.
+  const unchanged = saved && saved.display && uriField === saved.display;
+  // The two views are one source, so Save keeps the kind it was saved as.
+  const mode = saved ? (saved.uri_set ? "uri" : "fields") : connectionMode();
+  return {
+    id: editing.connectionId,
+    name: byId("conn-name").value.trim(),
+    host: byId("conn-host").value.trim(),
+    port: byId("conn-port").value.trim(),
+    database: byId("conn-db").value.trim(),
+    auth_database: byId("conn-authdb").value.trim(),
+    username: byId("conn-user").value.trim(),
+    password: byId("conn-pass").value,
+    options: byId("conn-options").value.trim(),
+    uri: unchanged || mode === "fields" ? "" : uriField,
+    mode,
+    groups: pickedConnectionGroups()
+  };
+}
+
+// --- scripts and the run target ---------------------------------------
+
+function fillScriptSelect(wantedId) {
+  const select = byId("script-select");
+  select.replaceChildren();
+  select.append(option("", "— new script —"));
+  for (const script of state.scripts) {
+    select.append(option(script.id, script.name + (script.editable ? "" : "  ·  read only")));
   }
-  const label = document.createElement("span");
-  label.textContent = "Saved: ";
-  const code = document.createElement("code");
-  code.textContent = connection.display || connection.where || connection.name;
-  node.append(label, code);
-  const owner = document.createElement("span");
-  owner.className = "muted";
-  owner.textContent = connection.owner
-    ? "  ·  for " + connection.owner
-    : (state.me.isAdmin ? "  ·  administrators only" : "");
-  node.append(owner);
+  const wanted = wantedId !== undefined ? wantedId : editing.scriptId;
+  if (wanted && state.scripts.some((s) => s.id === wanted)) {
+    editing.scriptId = wanted;
+    select.value = wanted;
+    fillScript(wanted);
+  } else {
+    editing.scriptId = "";
+    select.value = "";
+    if (wantedId !== undefined) {
+      fillScript("");
+    }
+  }
+  syncScriptShare();
+}
+
+function currentScript() {
+  return state.scripts.find((s) => s.id === editing.scriptId);
+}
+
+// A script is private until its owner opens it to their group or to everyone.
+function syncScriptShare() {
+  const script = currentScript();
+  const select = byId("script-share");
+  select.replaceChildren();
+  // Private, one choice per group the account is in, then public. An account
+  // can be in several groups, so the menu names the one the share goes to.
+  select.append(option("private", "Private"));
+  for (const group of state.me.groups) {
+    select.append(option("group:" + group, "Group — " + group));
+  }
+  select.append(option("public", "Public"));
+
+  const editable = Boolean(script && script.editable);
+  const current = !script
+    ? "private"
+    : script.visibility === "group" && script.group
+      ? "group:" + script.group
+      : script.visibility || "private";
+  if (![...select.options].some((opt) => opt.value === current)) {
+    select.append(option(current, "Shared with " + (script.group || "a group you are not in")));
+  }
+  select.value = current;
+  select.disabled = !editable;
+  byId("script-save").disabled = Boolean(script) && !editable;
+  byId("script-delete").disabled = Boolean(script) && !editable;
+  byId("script-code").readOnly = Boolean(script) && !editable;
+  byId("script-note").textContent = !script
+    ? "Save the script first, then choose who can use it."
+    : editable
+      ? scriptNote(script)
+      : "saved by " + (script.owner || "another account") + " — you can run it, not change it";
+}
+
+// What the three choices mean for this script, spelled out under the menu.
+function scriptNote(script) {
+  const group = script.group || state.me.groups[0] || "";
+  const who = script.visibility === "group"
+    ? "your group " + (group || "(none set)")
+    : script.visibility === "public"
+      ? "anyone signed in"
+      : "only you";
+  const saved = script.owner ? "saved by " + script.owner : "from an earlier version";
+  return saved + " · can be used by " + who;
 }
 
 function fillScript(id) {
@@ -307,10 +660,8 @@ function fillScript(id) {
   byId("script-code").value = script ? script.code : (state.scripts.length ? "" : EXAMPLE);
 }
 
-// updateTarget says, in the Run card, which script will run and on which
-// connection, with a green dot for the connection that is live.
 function updateTarget() {
-  const connection = state.connections.find((c) => c.id === editing.connectionId);
+  const connection = currentConnection();
   const node = byId("run-target");
   const name = byId("script-name").value.trim();
   node.replaceChildren();
@@ -337,40 +688,20 @@ function updateTarget() {
   node.append(target);
 }
 
-function currentConnectionPayload() {
-  const saved = state.connections.find((c) => c.id === editing.connectionId);
-  const uriField = byId("conn-uri").value.trim();
-  // A masked string that was not edited is not a connection string: send
-  // nothing and let the server keep the saved one.
-  const unchanged = saved && saved.display && uriField === saved.display;
-  return {
-    id: editing.connectionId,
-    name: byId("conn-name").value.trim(),
-    host: byId("conn-host").value.trim(),
-    port: byId("conn-port").value.trim(),
-    database: byId("conn-db").value.trim(),
-    auth_database: byId("conn-authdb").value.trim(),
-    username: byId("conn-user").value.trim(),
-    password: byId("conn-pass").value,
-    options: byId("conn-options").value.trim(),
-    uri: unchanged ? "" : uriField,
-    mode: connectionMode(),
-    owner: byId("conn-owner").value
-  };
+// --- history -----------------------------------------------------------
+
+function canManage(run) {
+  return state.me.isAdmin || (run.owner && run.owner === state.me.username);
 }
 
-function groupOf(run) {
-  if (!run.owner || run.owner === state.me.username) return state.me.group;
+// The groups the run's owner is in: mine, or the owner's when I am an
+// administrator looking at someone else's run.
+function groupsOf(run) {
+  if (!run.owner || run.owner === state.me.username) return state.me.groups;
   const owner = state.users.find((u) => u.username === run.owner);
-  return owner ? owner.group : "";
+  return owner && owner.groups ? owner.groups : [];
 }
 
-function groupLabel(run) {
-  const group = groupOf(run);
-  return group ? "Group — " + group : "Group — none set";
-}
-
-// One run per row: who ran it, when, how big, and who may see it.
 function renderHistory() {
   const table = byId("history");
   const admin = state.me.isAdmin;
@@ -381,7 +712,7 @@ function renderHistory() {
 
   const labels = ["Script"];
   if (admin) labels.push("Who");
-  labels.push("When", "Rows", "Shared", "");
+  labels.push("When", "Rows", "Shared", "File");
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -426,23 +757,43 @@ function renderHistory() {
     row.append(shareCell(run));
 
     const linkCell = document.createElement("td");
-    const actions = document.createElement("div");
-    actions.className = "run-actions";
+    linkCell.className = "cell-file";
+    const fileBox = document.createElement("div");
+    fileBox.className = "file-cell";
+
+    // The tag that says what the file is comes first, then the two buttons on
+    // one line, the same way Edit and Delete sit in the data source table.
+    // Keep this order: the tag stays the first thing in the cell.
+    const buttons = document.createElement("div");
+    buttons.className = "row-actions";
     const link = document.createElement("a");
     link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
     link.textContent = "CSV";
-    link.className = "hint";
+    link.className = "mini ghost";
+    link.title = "Download the CSV of this run";
     link.setAttribute("download", "");
-    actions.append(link);
+    buttons.append(link);
     if (canManage(run)) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "mini danger ghost";
       remove.textContent = "Delete";
       remove.addEventListener("click", () => deleteHistoryRun(run));
-      actions.append(remove);
+      buttons.append(remove);
     }
-    linkCell.append(actions);
+
+    // Every run says what its file is: a plain CSV, or the Excel-friendly one,
+    // which holds a BOM and keeps a code like 007 as text.
+    const excel = Boolean(run.excel);
+    const mark = document.createElement("span");
+    mark.className = "badge" + (excel ? "" : " plain");
+    mark.textContent = excel ? "Excel-friendly" : "plain CSV";
+    mark.title = excel
+      ? "Excel-friendly: a BOM for accents, and leading zeros kept as text"
+      : "A plain CSV: raw values and no BOM, for another tool";
+
+    fileBox.append(mark, buttons);
+    linkCell.append(fileBox);
     row.append(linkCell);
 
     body.append(row);
@@ -462,42 +813,56 @@ function shareCell(run) {
 
   const select = document.createElement("select");
   select.className = "share-select";
-  select.append(option("private", "Only me"));
-  select.append(option("group", groupLabel(run)));
-  select.append(option("public", "Public — anyone signed in"));
-  select.value = run.visibility || "private";
+  select.append(option("private", "Private"));
+  for (const group of groupsOf(run)) {
+    select.append(option("group:" + group, "Group — " + group));
+  }
+  select.append(option("public", "Public"));
+  const current = run.visibility === "group" && run.group
+    ? "group:" + run.group
+    : run.visibility || "private";
+  if (![...select.options].some((opt) => opt.value === current)) {
+    select.append(option(current, "Shared with " + (run.group || "a group you are not in")));
+  }
+  select.value = current;
   select.addEventListener("change", () => setShare(run, select.value, select));
   cell.append(select);
   return cell;
 }
 
-async function setShare(run, visibility, select) {
+async function setShare(run, value, select) {
   const status = byId("history-status");
+  const share = splitShare(value);
   select.disabled = true;
   try {
-    await api("/api/runs/share", { id: run.id, visibility });
+    await api("/api/runs/share", { id: run.id, visibility: share.visibility, group: share.group });
     await loadState(editing.connectionId, editing.scriptId);
-    const message = visibility === "private"
+    const message = share.visibility === "private"
       ? "Only you can see this run now."
-      : visibility === "group"
-        ? "Shared with " + groupOf(run) + "."
-        : "Shared publicly — anyone signed in can download it.";
+      : share.visibility === "group"
+        ? "Now for group " + share.group + "."
+        : "Now public — anyone signed in can download it.";
     setStatus(status, message, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
-    select.value = run.visibility || "private";
+    select.value = run.visibility === "group" && run.group
+      ? "group:" + run.group
+      : run.visibility || "private";
     select.disabled = false;
   }
 }
+
+// --- users and groups --------------------------------------------------
 
 function renderUsers() {
   if (!state.me.isAdmin) return;
   const table = byId("users");
   table.replaceChildren();
+  table.classList.toggle("empty", state.users.length === 0);
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["Username", "Role", "Group", "Password", ""]) {
+  for (const label of ["User", "Type", "Group", "Created", "Password", "Status", ""]) {
     const cell = document.createElement("th");
     cell.textContent = label;
     headRow.append(cell);
@@ -514,24 +879,66 @@ function renderUsers() {
     row.append(name);
 
     const role = document.createElement("td");
-    role.textContent = user.role === "admin" ? "administrator" : "standard user";
+    const badge = document.createElement("span");
+    badge.className = "badge" + (user.role === "admin" ? " admin" : "");
+    badge.textContent = user.role === "admin" ? "Administrator" : "Standard user";
+    role.append(badge);
     row.append(role);
 
     const group = document.createElement("td");
-    group.textContent = user.group || "—";
+    group.textContent = (user.groups || []).join(", ") || "—";
     row.append(group);
+
+    // When the account was made, so an old account is told from a new one.
+    const created = document.createElement("td");
+    created.className = "nowrap";
+    created.textContent = formatStamp(user.created_at) || "—";
+    row.append(created);
 
     const password = document.createElement("td");
     password.textContent = user.must_change_password ? "must be changed" : "set";
     row.append(password);
 
+    // Locked is the sign-in rule: too many wrong passwords for this account.
+    const statusCell = document.createElement("td");
+    const stateBadge = document.createElement("span");
+    stateBadge.className = "badge" + (user.locked ? " locked" : "");
+    stateBadge.textContent = user.locked ? "Locked" : "Active";
+    statusCell.append(stateBadge);
+    row.append(statusCell);
+
     const action = document.createElement("td");
+    const buttons = document.createElement("div");
+    buttons.className = "row-actions";
+
+    if (user.locked) {
+      const unlock = document.createElement("button");
+      unlock.type = "button";
+      unlock.className = "mini ghost";
+      unlock.textContent = "Unlock";
+      unlock.title = "Let this account sign in again with its own password";
+      unlock.addEventListener("click", () => unlockUser(user));
+      buttons.append(unlock);
+    }
+
     const edit = document.createElement("button");
     edit.type = "button";
     edit.className = "mini ghost";
     edit.textContent = "Edit";
-    edit.addEventListener("click", () => selectUser(user));
-    action.append(edit);
+    edit.addEventListener("click", () => openUserForm(user));
+    buttons.append(edit);
+
+    // You cannot delete the account you are signed in with, so it has no button.
+    if (user.username.toLowerCase() !== state.me.username.toLowerCase()) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "mini danger ghost";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", () => deleteUser(user));
+      buttons.append(remove);
+    }
+
+    action.append(buttons);
     row.append(action);
 
     body.append(row);
@@ -539,14 +946,424 @@ function renderUsers() {
   table.append(body);
 }
 
-function selectUser(user) {
-  editing.username = user.username;
-  byId("user-name").value = user.username;
-  byId("user-pass").value = "";
-  byId("user-role").value = user.role === "admin" ? "admin" : "user";
-  byId("user-group").value = user.group || "";
-  setStatus(byId("user-status"), "");
+function renderGroups() {
+  if (!state.me.isAdmin) return;
+  const table = byId("groups");
+  table.replaceChildren();
+
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of ["Group", "Users", "Who", ""]) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  // Every group the server knows: the ones its accounts are in, and the ones a
+  // data source was given, so both can be filled or deleted from here.
+  const groups = new Map();
+  for (const known of state.groups) {
+    const clean = (known || "").trim();
+    if (clean) groups.set(clean.toLowerCase(), { name: clean, members: [] });
+  }
+  for (const user of state.users) {
+    for (const name of user.groups || []) {
+      const clean = (name || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { name: clean, members: [] });
+      groups.get(key).members.push(user.username);
+    }
+  }
+
+  const body = document.createElement("tbody");
+  if (!groups.size) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.textContent = "No group yet. Press “New group” and tick the accounts that belong to it.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const group of [...groups.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const row = document.createElement("tr");
+
+    const name = document.createElement("td");
+    name.textContent = group.name;
+    row.append(name);
+
+    const count = document.createElement("td");
+    count.textContent = String(group.members.length);
+    row.append(count);
+
+    const who = document.createElement("td");
+    who.textContent = group.members.join(", ") || "no account";
+    row.append(who);
+
+    const actions = document.createElement("td");
+    const buttons = document.createElement("div");
+    buttons.className = "row-actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "mini ghost";
+    edit.textContent = "Edit";
+    edit.title = "Rename the group, or change who is in it";
+    edit.addEventListener("click", () => openGroupForm(group));
+    buttons.append(edit);
+
+    // public is the default group: every account has to be in one, so it stays.
+    if (group.name.toLowerCase() !== "public") {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "mini danger ghost";
+      remove.textContent = "Delete";
+      remove.title = "Delete the group; its accounts join public";
+      remove.addEventListener("click", () => deleteGroup(group));
+      buttons.append(remove);
+    }
+    actions.append(buttons);
+    row.append(actions);
+
+    body.append(row);
+  }
+  table.append(body);
+
+  // The form lists the groups that exist, so a typo cannot make a second group
+  // that looks the same.
+  renderGroupPicks(pickedGroups().length ? pickedGroups() : ["public"]);
 }
+
+// One tick box per account, so the group form says who is in it.
+function renderGroupUserPicks(members) {
+  const box = byId("group-users");
+  const chosen = new Set((members || []).map((name) => String(name).trim().toLowerCase()));
+  box.replaceChildren();
+  const names = state.users.map((user) => user.username).sort((a, b) => a.localeCompare(b));
+  if (!names.length) {
+    box.textContent = "There is no account yet.";
+    return;
+  }
+  for (const name of names) {
+    const label = document.createElement("label");
+    label.className = "checkbox";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.checked = chosen.has(name.toLowerCase());
+    label.append(input, document.createTextNode(name));
+    box.append(label);
+  }
+  applyPickFilter("group-users");
+}
+
+// The accounts the group form will save: every box that is ticked.
+function pickedGroupUsers() {
+  return [...byId("group-users").querySelectorAll("input:checked")].map((input) => input.value);
+}
+
+function openGroupForm(group) {
+  byId("group-form-card").classList.remove("hidden");
+  byId("group-form-title").textContent = group ? "Edit “" + group.name + "”" : "New group";
+  editing.group = group ? group.name : "";
+  byId("group-name").value = group ? group.name : "";
+  renderGroupUserPicks(group ? group.members : []);
+  setStatus(byId("group-form-status"), "");
+  byId("group-name").focus();
+  byId("group-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function deleteGroup(group) {
+  const question = "Delete the group " + group.name + "?\n\n" +
+    "Its accounts join public. Data sources given to it stop using it, and runs or scripts shared with it become private.";
+  if (!window.confirm(question)) return;
+  const status = byId("group-status");
+  try {
+    await api("/api/group/delete", { name: group.name });
+    if (editing.group.toLowerCase() === group.name.toLowerCase()) {
+      byId("group-form-card").classList.add("hidden");
+      editing.group = "";
+    }
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status, "Deleted the group " + group.name + ".", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+// One tick box per group, so an account can be put in more than one without a
+// keyboard. Every group that exists is offered, and "public" always is.
+function renderGroupPicks(selected) {
+  const box = byId("user-groups");
+  const chosen = new Set((selected || []).map((name) => String(name).trim().toLowerCase()));
+  const known = new Map();
+  for (const name of ["public", ...state.groups, ...(selected || [])]) {
+    const clean = (name || "").trim();
+    if (clean && !known.has(clean.toLowerCase())) known.set(clean.toLowerCase(), clean);
+  }
+  box.replaceChildren();
+  for (const name of [...known.values()].sort((a, b) => a.localeCompare(b))) {
+    const label = document.createElement("label");
+    label.className = "checkbox";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.checked = chosen.has(name.toLowerCase());
+    label.append(input, document.createTextNode(name));
+    box.append(label);
+  }
+  applyPickFilter("user-groups");
+}
+
+// The groups the form will save: every box that is ticked.
+function pickedGroups() {
+  return [...byId("user-groups").querySelectorAll("input:checked")].map((input) => input.value);
+}
+
+// --- tick lists ---------------------------------------------------------
+// Each list of tick boxes has a search box and two buttons above it, so picking
+// from a few names is one click, and picking from many is still quick.
+
+const PICK_LISTS = [
+  { box: "user-groups", filter: "user-group-filter", all: "user-group-all", none: "user-group-none" },
+  { box: "conn-groups", filter: "conn-group-filter", all: "conn-group-all", none: "conn-group-none" },
+  { box: "group-users", filter: "group-user-filter", all: "group-user-all", none: "group-user-none" }
+];
+const PICK_BY_BOX = new Map(PICK_LISTS.map((list) => [list.box, list]));
+
+// applyPickFilter hides the boxes that do not hold the typed text. It is called
+// again after every render, so the filter survives a new list.
+function applyPickFilter(boxId) {
+  const list = PICK_BY_BOX.get(boxId);
+  const box = byId(boxId);
+  const filter = list ? byId(list.filter) : null;
+  if (!box || !filter) return;
+  const needle = filter.value.trim().toLowerCase();
+  for (const label of box.querySelectorAll("label")) {
+    const name = (label.textContent || "").trim().toLowerCase();
+    label.classList.toggle("hidden", needle !== "" && !name.includes(needle));
+  }
+}
+
+// visibleTicks are the boxes a button acts on: the ones the filter leaves in
+// view, so "All" does not tick a name that was searched away.
+function visibleTicks(box) {
+  return [...box.querySelectorAll("input")].filter((input) => {
+    const label = input.closest("label");
+    return !label || !label.classList.contains("hidden");
+  });
+}
+
+function wirePickLists() {
+  for (const list of PICK_LISTS) {
+    const box = byId(list.box);
+    const filter = byId(list.filter);
+    if (!box || !filter) continue;
+    filter.addEventListener("input", () => applyPickFilter(list.box));
+    byId(list.all).addEventListener("click", () => {
+      for (const input of visibleTicks(box)) input.checked = true;
+    });
+    byId(list.none).addEventListener("click", () => {
+      for (const input of visibleTicks(box)) input.checked = false;
+    });
+  }
+}
+
+wirePickLists();
+
+// A share menu value is "private", "public", or "group:<name>".
+function splitShare(value) {
+  const [kind, ...rest] = String(value).split(":");
+  return { visibility: kind, group: rest.join(":") };
+}
+
+function openUserForm(user) {
+  byId("user-form-card").classList.remove("hidden");
+  byId("user-form-title").textContent = user ? "Edit “" + user.username + "”" : "New user";
+  editing.username = user ? user.username : "";
+  byId("user-name").value = user ? user.username : "";
+  byId("user-name").readOnly = Boolean(user);
+  byId("user-pass").value = "";
+  byId("user-role").value = user && user.role === "admin" ? "admin" : "user";
+  // A new account joins the public group unless another one is ticked.
+  renderGroupPicks(user ? user.groups || [] : ["public"]);
+  byId("user-group-new").value = "";
+  setStatus(byId("user-form-status"), "");
+  byId("user-name").focus();
+  byId("user-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Unlock lets a locked account try its own password again.
+async function unlockUser(user) {
+  const status = byId("user-status");
+  try {
+    await api("/api/user/unlock", { username: user.username });
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status, "Opened " + user.username + " again.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+// Delete lives beside Edit in the table, so it works on a whole row.
+async function deleteUser(user) {
+  const question = "Delete the account " + user.username +
+    "? Their history stays, but they can no longer sign in.";
+  if (!window.confirm(question)) return;
+  const status = byId("user-status");
+  try {
+    await api("/api/user/delete", { username: user.username });
+    if (editing.username.toLowerCase() === user.username.toLowerCase()) {
+      byId("user-form-card").classList.add("hidden");
+      editing.username = "";
+    }
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status, "Deleted the account " + user.username + ".", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+// --- settings ----------------------------------------------------------
+
+// The company name goes beside the product name, in the top bar and the tab.
+function applyCompanyName() {
+  const company = (state.settings.companyName || "").trim();
+  const chip = byId("brand-company");
+  if (chip) {
+    chip.textContent = company;
+    chip.classList.toggle("hidden", company === "");
+  }
+  document.title = company ? "Mongo Scoop · " + company : "Mongo Scoop";
+}
+
+function renderSettings() {
+  if (!state.me.isAdmin) return;
+  const settings = state.settings;
+  byId("settings-idle").value = String(settings.idleMinutes);
+  byId("settings-attempts").value = String(settings.signinAttempts);
+  byId("settings-company").value = settings.companyName;
+  byId("settings-help").value = settings.helpEmail;
+  byId("settings-keep").value = String(settings.keepDays);
+  byId("settings-runs").value = String(settings.keepRuns);
+  byId("settings-preview").value = String(settings.previewRows);
+  byId("settings-maxrows").value = String(settings.maxRows);
+  byId("settings-audit").value = String(settings.auditDays);
+  byId("settings-excel").checked = settings.excelDefault;
+  byId("audit-note").textContent = settings.auditDays > 0
+    ? "kept for " + settings.auditDays + " days"
+    : "kept for ever";
+}
+
+// loadAudit reads the log and draws it. Only an administrator is allowed to,
+// and the server refuses a standard user's request in any case.
+async function loadAudit() {
+  if (!state.me.isAdmin) return;
+  try {
+    const log = await api("/api/audit");
+    state.audit = log.entries || [];
+  } catch (err) {
+    // A password change is still owed, so the server refuses the log. The page
+    // keeps working and the next visit reads the log again.
+    state.audit = [];
+  }
+  renderAudit();
+}
+
+// The activity log is the administrator's view of who signed in and who changed
+// what; it is read with the rest of the page so it is never out of date.
+function renderAudit() {
+  if (!state.me.isAdmin) return;
+  const table = byId("audit-table");
+  table.replaceChildren();
+  const labels = ["When", "Who", "What", "Detail"];
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  if (!state.audit.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = labels.length;
+    cell.textContent = "Nothing in the log yet.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const entry of state.audit) {
+    const row = document.createElement("tr");
+    const when = document.createElement("td");
+    when.textContent = formatDate(entry.at);
+    row.append(when);
+    const who = document.createElement("td");
+    who.textContent = entry.username || "—";
+    row.append(who);
+    const what = document.createElement("td");
+    what.textContent = entry.action || "—";
+    row.append(what);
+    const detail = document.createElement("td");
+    detail.className = "hint";
+    detail.textContent = entry.detail || "";
+    row.append(detail);
+    body.append(row);
+  }
+  table.append(body);
+}
+
+// --- profile -----------------------------------------------------------
+
+function renderProfile() {
+  setStatus(byId("profile-status"), "");
+  byId("profile-name").value = state.me.username;
+  byId("profile-created").value = formatStamp(state.me.createdAt) || "—";
+  byId("profile-group").value = state.me.groups.join(", ") || "—";
+  byId("profile-role").textContent = state.me.isAdmin ? "Administrator" : "Standard user";
+
+  const table = byId("profile-sources");
+  table.replaceChildren();
+
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of ["Data source", "Server", "Database", "Login"]) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  if (!state.connections.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.textContent = state.me.isAdmin
+      ? "No data source yet. Add one under Data sources."
+      : "No data source has been given to you yet. Ask an administrator.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const connection of state.connections) {
+    const row = document.createElement("tr");
+    for (const value of [connection.name, connection.where || "—", connection.database || "—", connection.username || "—"]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+}
+
+// --- preview and log ---------------------------------------------------
 
 function renderPreview(columns, rows) {
   const table = byId("preview");
@@ -615,6 +1432,8 @@ function renderResult(result) {
   renderLog(result.log);
 }
 
+// --- the controls ------------------------------------------------------
+
 for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
   radio.addEventListener("change", () => {
     if (radio.checked) changeConnectionMode(radio.value);
@@ -623,119 +1442,133 @@ for (const radio of document.querySelectorAll('input[name="conn-mode"]')) {
 
 byId("conn-select").addEventListener("change", (event) => {
   editing.connectionId = event.target.value;
-  fillConnection(editing.connectionId);
+  renderConnectionSummary();
   updateTarget();
 });
 
-byId("conn-new").addEventListener("click", () => {
-  editing.connectionId = "";
-  byId("conn-select").value = "";
-  fillConnection("");
-  byId("conn-name").focus();
-  updateTarget();
+byId("source-new").addEventListener("click", () => openSourceForm(""));
+byId("source-form-close").addEventListener("click", () => {
+  closeSourceForm();
+  setStatus(byId("source-status"), "");
 });
 
 byId("conn-save").addEventListener("click", async () => {
-  const payload = currentConnectionPayload();
+  const payload = sourcePayload();
   if (payload.mode === "uri") {
-    const saved = state.connections.find((c) => c.id === editing.connectionId);
+    const saved = currentConnection();
     const unchanged = saved && saved.uri_set && payload.uri === "";
     if (!payload.uri && !unchanged) {
-      setStatus(byId("conn-status"), "Paste the connection string.", "bad");
+      setStatus(byId("source-status"), "Paste the connection string.", "bad");
       byId("conn-uri").focus();
       return;
     }
   } else if (!payload.host) {
-    setStatus(byId("conn-status"), "Host is required.", "bad");
+    setStatus(byId("source-status"), "Host is required.", "bad");
     return;
   }
-  // Saving an existing connection replaces it, so ask before doing that.
   if (editing.connectionId) {
-    const saved = state.connections.find((c) => c.id === editing.connectionId);
-    const savedName = saved ? saved.name : "this connection";
-    if (!window.confirm("Overwrite the saved connection \"" + savedName + "\"? The saved values will be replaced.")) return;
+    const saved = currentConnection();
+    const savedName = saved ? saved.name : "this data source";
+    if (!window.confirm("Overwrite “" + savedName + "”? The saved values will be replaced.")) return;
   }
   try {
     const answer = await api("/api/connection", payload);
-    await loadState(answer.id);
-    setStatus(byId("conn-status"), "Saved.", "good");
+    await loadState(answer.id, editing.scriptId);
+    openSourceForm(answer.id);
+    setStatus(byId("source-status"), "Saved.", "good");
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
+    setStatus(byId("source-status"), error.message, "bad");
   }
 });
 
-byId("conn-delete").addEventListener("click", async () => {
-  if (!editing.connectionId) {
-    setStatus(byId("conn-status"), "Nothing to delete.", "bad");
-    return;
-  }
-  const saved = state.connections.find((c) => c.id === editing.connectionId);
-  if (!window.confirm("Delete the saved connection \"" + (saved ? saved.name : "this connection") + "\"?")) return;
+// Delete lives beside Edit in the table, so it works on a whole row.
+async function deleteConnection(connection) {
+  const question = "Delete “" + connection.name + "”? Its saved password goes with it.";
+  if (!window.confirm(question)) return;
+  const status = byId("sources-status");
   try {
-    await api("/api/connection/delete", { id: editing.connectionId });
-    editing.connectionId = "";
-    await loadState("");
-    setStatus(byId("conn-status"), "Connection deleted.", "good");
+    await api("/api/connection/delete", { id: connection.id });
+    if (editing.connectionId === connection.id) closeSourceForm();
+    await loadState("", editing.scriptId);
+    setStatus(status, "Deleted “" + connection.name + "”.", "good");
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
+    setStatus(status, error.message, "bad");
   }
-});
+}
 
-byId("conn-test").addEventListener("click", async () => {
-  setBusy(true);
-  setStatus(byId("conn-status"), "Testing…");
+byId("source-test").addEventListener("click", async () => {
+  setStatus(byId("source-status"), "Testing…");
   try {
-    const answer = await api("/api/connection/test", currentConnectionPayload());
+    const answer = await api("/api/connection/test", sourcePayload());
     if (answer.ok) {
-      setStatus(byId("conn-status"),
+      setStatus(byId("source-status"),
         "Connected in " + formatMs(answer.duration_ms) + (answer.answer ? " — " + answer.answer : ""), "good");
     } else {
-      setStatus(byId("conn-status"), answer.error || "Cannot connect.", "bad");
+      setStatus(byId("source-status"), answer.error || "Cannot connect.", "bad");
     }
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
-  } finally {
-    setBusy(false);
+    setStatus(byId("source-status"), error.message, "bad");
   }
 });
 
-byId("conn-databases").addEventListener("click", async () => {
-  setBusy(true);
-  setStatus(byId("conn-status"), "Listing databases…");
+byId("source-databases").addEventListener("click", async () => {
+  setStatus(byId("source-status"), "Listing databases…");
   try {
-    const answer = await api("/api/connection/databases", currentConnectionPayload());
+    const answer = await api("/api/connection/databases", sourcePayload());
     const list = byId("db-list");
     list.replaceChildren();
     if (!answer.ok) {
-      setStatus(byId("conn-status"), answer.error || "Cannot list databases.", "bad");
+      setStatus(byId("source-status"), answer.error || "Cannot list databases.", "bad");
       list.classList.add("hidden");
       return;
     }
     for (const name of answer.databases) {
       const item = document.createElement("li");
       item.textContent = name;
+      item.title = "Use this database";
+      item.addEventListener("click", () => {
+        byId("conn-db").value = name;
+        setStatus(byId("source-status"), "Database set to " + name + " — press Save.", "warn");
+      });
       list.append(item);
     }
     list.classList.remove("hidden");
-    setStatus(byId("conn-status"), answer.databases.length + " database(s). Click one to use it.");
+    setStatus(byId("source-status"), answer.databases.length + " database(s). Click one to use it.");
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
-  } finally {
-    setBusy(false);
+    setStatus(byId("source-status"), error.message, "bad");
   }
-});
-
-byId("db-list").addEventListener("click", (event) => {
-  if (event.target.tagName !== "LI") return;
-  if (!state.me.isAdmin) return;
-  byId("conn-db").value = event.target.textContent;
-  setStatus(byId("conn-status"), "Database set to " + event.target.textContent + " — press Save.", "warn");
 });
 
 byId("script-select").addEventListener("change", (event) => {
   editing.scriptId = event.target.value;
   fillScript(editing.scriptId);
+  syncScriptShare();
   updateTarget();
+});
+
+byId("script-share").addEventListener("change", async (event) => {
+  const script = currentScript();
+  if (!script) return;
+  const select = event.target;
+  select.disabled = true;
+  try {
+    const share = splitShare(select.value);
+    await api("/api/script/share", {
+      id: script.id,
+      visibility: share.visibility,
+      group: share.group
+    });
+    await loadState(editing.connectionId, editing.scriptId);
+    const label = share.visibility === "private"
+      ? "Only you can use this script now."
+      : share.visibility === "group"
+        ? "Now for group " + share.group + "."
+        : "Now public — anyone signed in can use it.";
+    setStatus(byId("run-status"), label, "good");
+  } catch (error) {
+    setStatus(byId("run-status"), error.message, "bad");
+    syncScriptShare();
+  }
 });
 
 byId("script-new").addEventListener("click", () => {
@@ -744,6 +1577,7 @@ byId("script-new").addEventListener("click", () => {
   fillScript("");
   byId("script-code").value = "";
   byId("script-name").focus();
+  syncScriptShare();
   updateTarget();
 });
 
@@ -752,28 +1586,27 @@ byId("script-name").addEventListener("input", updateTarget);
 byId("script-save").addEventListener("click", async () => {
   const name = byId("script-name").value.trim();
   if (!name) {
-    setStatus(byId("conn-status"), "Give the script a name before saving.", "warn");
+    setStatus(byId("run-status"), "Give the script a name before saving.", "warn");
     byId("script-name").focus();
     return;
   }
-  // Saving an existing script replaces its code, so ask before doing that.
   if (editing.scriptId) {
     const saved = state.scripts.find((s) => s.id === editing.scriptId);
     const savedName = saved ? saved.name : "this script";
-    if (!window.confirm("Overwrite the saved script \"" + savedName + "\"? The saved code will be replaced.")) return;
+    if (!window.confirm("Overwrite “" + savedName + "”? The saved code will be replaced.")) return;
   }
   try {
     const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value });
     await loadState(editing.connectionId, answer.id);
-    setStatus(byId("conn-status"), "Script saved.", "good");
+    setStatus(byId("run-status"), "Script saved.", "good");
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
+    setStatus(byId("run-status"), error.message, "bad");
   }
 });
 
 byId("script-delete").addEventListener("click", async () => {
   if (!editing.scriptId) {
-    setStatus(byId("conn-status"), "Nothing to delete.", "bad");
+    setStatus(byId("run-status"), "Nothing to delete.", "bad");
     return;
   }
   if (!window.confirm("Delete this saved script?")) return;
@@ -781,14 +1614,12 @@ byId("script-delete").addEventListener("click", async () => {
     await api("/api/script/delete", { id: editing.scriptId });
     editing.scriptId = "";
     await loadState(editing.connectionId, "");
-    setStatus(byId("conn-status"), "Script deleted.", "good");
+    setStatus(byId("run-status"), "Script deleted.", "good");
   } catch (error) {
-    setStatus(byId("conn-status"), error.message, "bad");
+    setStatus(byId("run-status"), error.message, "bad");
   }
 });
 
-// History clean-up, so the CSVs do not have to be deleted over SSH. The page
-// reloads afterwards, which is what makes the rows and the buttons agree.
 async function pruneHistory(mode, question) {
   if (!window.confirm(question)) return;
   const status = byId("history-status");
@@ -801,10 +1632,9 @@ async function pruneHistory(mode, question) {
   }
 }
 
-// A single run, so one bad or unwanted CSV can go without touching the rest.
 async function deleteHistoryRun(run) {
   const name = run.label || run.connection || "query";
-  if (!window.confirm("Delete \"" + name + "\" and its CSV from the history?")) return;
+  if (!window.confirm("Delete “" + name + "” and its CSV from the history?")) return;
   const status = byId("history-status");
   try {
     await api("/api/runs/delete", { mode: "one", id: run.id });
@@ -830,13 +1660,13 @@ byId("run").addEventListener("click", async () => {
     return;
   }
   if (!editing.connectionId) {
-    setStatus(byId("run-status"), "Save a connection first.", "bad");
+    setStatus(byId("run-status"), "Pick a data source first.", "bad");
     return;
   }
   const scriptName = byId("script-name").value.trim();
-  const connection = state.connections.find((c) => c.id === editing.connectionId);
+  const connection = currentConnection();
   const question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
-    (connection ? connection.name : "this connection") + "?\n\nAre you sure you want to proceed?";
+    (connection ? connection.name : "this data source") + "?\n\nAre you sure you want to proceed?";
   if (!window.confirm(question)) return;
   setBusy(true);
   setStatus(byId("run-status"), "Running the script…");
@@ -867,68 +1697,213 @@ byId("run").addEventListener("click", async () => {
   }
 });
 
-byId("user-new").addEventListener("click", () => {
+// A whole number in one box, or a message that says which box is wrong.
+function wholeNumber(id, low, high, what) {
+  const value = Number(byId(id).value);
+  if (!Number.isInteger(value) || value < low || value > high) {
+    return { ok: false, message: what + " must be a whole number from " + low + " to " + high + "." };
+  }
+  return { ok: true, value };
+}
+
+byId("settings-save").addEventListener("click", async () => {
+  const status = byId("settings-status");
+  const boxes = [
+    wholeNumber("settings-idle", 0, 1440, "The idle minutes"),
+    wholeNumber("settings-attempts", 0, 100, "The failed sign-ins"),
+    wholeNumber("settings-keep", 0, 3650, "The history days"),
+    wholeNumber("settings-runs", 0, 1000, "The runs kept"),
+    wholeNumber("settings-preview", 0, 5000, "The preview rows"),
+    wholeNumber("settings-maxrows", 0, 10000000, "The row limit"),
+    wholeNumber("settings-audit", 0, 3650, "The activity log days")
+  ];
+  for (const box of boxes) {
+    if (!box.ok) {
+      setStatus(status, box.message, "bad");
+      return;
+    }
+  }
+  const [idle, attempts, keep, runs, preview, maxRows, audit] = boxes.map((box) => box.value);
+  try {
+    await api("/api/settings", {
+      idle_minutes: idle,
+      signin_attempts: attempts,
+      keep_days: keep,
+      keep_runs: runs,
+      preview_rows: preview,
+      max_rows: maxRows,
+      audit_days: audit,
+      excel_default: byId("settings-excel").checked,
+      company_name: byId("settings-company").value.trim(),
+      help_email: byId("settings-help").value.trim()
+    });
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status, "Saved. " + (idle > 0
+      ? "A browser is signed out after " + idle + " minutes without use."
+      : "Automatic sign-out is off."), "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("audit-clear").addEventListener("click", async () => {
+  const status = byId("backup-status");
+  if (!window.confirm("Clear the activity log? The entries cannot come back.")) return;
+  try {
+    await api("/api/audit/clear", {});
+    state.audit = [];
+    renderAudit();
+    setStatus(status, "The activity log is empty.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("settings-backup").addEventListener("click", async () => {
+  const status = byId("backup-status");
+  setStatus(status, "Copying…");
+  try {
+    const answer = await api("/api/backup", {});
+    setStatus(status, "Saved a copy: " + answer.path, "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("user-new").addEventListener("click", () => openUserForm(null));
+
+// A name typed in the box becomes one more group, ticked.
+byId("user-group-add").addEventListener("click", () => {
+  const input = byId("user-group-new");
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    return;
+  }
+  const picked = pickedGroups();
+  if (!picked.some((group) => group.toLowerCase() === name.toLowerCase())) picked.push(name);
+  renderGroupPicks(picked);
+  input.value = "";
+});
+
+// --- groups -------------------------------------------------------------
+
+byId("group-new").addEventListener("click", () => openGroupForm(null));
+
+byId("group-form-close").addEventListener("click", () => {
+  byId("group-form-card").classList.add("hidden");
+  editing.group = "";
+  setStatus(byId("group-form-status"), "");
+});
+
+byId("group-save").addEventListener("click", async () => {
+  const status = byId("group-form-status");
+  const name = byId("group-name").value.trim();
+  if (!name) {
+    setStatus(status, "Give the group a name.", "bad");
+    byId("group-name").focus();
+    return;
+  }
+  const users = pickedGroupUsers();
+  if (!users.length) {
+    setStatus(status, "Tick at least one account for the group.", "bad");
+    return;
+  }
+  try {
+    await api("/api/group", { name, original: editing.group, users });
+    await loadState(editing.connectionId, editing.scriptId);
+    editing.group = name;
+    byId("group-form-title").textContent = "Edit “" + name + "”";
+    setStatus(status, "Saved the group " + name + ".", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("user-form-close").addEventListener("click", () => {
+  byId("user-form-card").classList.add("hidden");
   editing.username = "";
-  byId("user-name").value = "";
-  byId("user-pass").value = "";
-  byId("user-role").value = "user";
-  byId("user-group").value = "";
-  byId("user-name").focus();
-  setStatus(byId("user-status"), "");
+  setStatus(byId("user-form-status"), "");
 });
 
 byId("user-save").addEventListener("click", async () => {
+  // Every answer about this form stays in the form, beside the boxes.
+  const formStatus = byId("user-form-status");
   const username = byId("user-name").value.trim();
   if (!username) {
-    setStatus(byId("user-status"), "Give the person a username.", "bad");
+    setStatus(formStatus, "Give the user a username.", "bad");
     byId("user-name").focus();
     return;
   }
   const password = byId("user-pass").value;
   const existing = state.users.some((u) => u.username.toLowerCase() === username.toLowerCase());
   if (!existing && !password) {
-    setStatus(byId("user-status"), "A new account needs a temporary password.", "bad");
+    setStatus(formStatus, "A new account needs a password.", "bad");
     byId("user-pass").focus();
+    return;
+  }
+  const groups = pickedGroups();
+  if (!groups.length) {
+    setStatus(formStatus, "Tick at least one group.", "bad");
     return;
   }
   try {
     await api("/api/user", {
       username,
+      original: editing.username,
       password,
       role: byId("user-role").value,
-      group: byId("user-group").value.trim()
+      groups
     });
-    editing.username = username;
     await loadState(editing.connectionId, editing.scriptId);
-    setStatus(byId("user-status"),
+    editing.username = username;
+    byId("user-form-title").textContent = "Edit “" + username + "”";
+    byId("user-name").readOnly = true;
+    byId("user-pass").value = "";
+    renderGroupPicks(groups);
+    setStatus(formStatus,
       password ? "Saved. " + username + " signs in with that password and chooses a new one." : "Saved.",
       "good");
   } catch (error) {
-    setStatus(byId("user-status"), error.message, "bad");
+    setStatus(formStatus, error.message, "bad");
   }
 });
 
-byId("user-delete").addEventListener("click", async () => {
-  const username = byId("user-name").value.trim();
-  if (!username) {
-    setStatus(byId("user-status"), "Pick a person first.", "bad");
+// --- profile -----------------------------------------------------------
+
+byId("profile-save").addEventListener("click", async () => {
+  const status = byId("profile-status");
+  const next = byId("profile-new").value;
+  if (next.length < 8) {
+    setStatus(status, "Use at least 8 characters.", "bad");
     return;
   }
-  if (!window.confirm("Delete the account \"" + username + "\"? Their history stays, but they can no longer sign in.")) return;
+  if (next !== byId("profile-confirm").value) {
+    setStatus(status, "The two passwords do not match.", "bad");
+    return;
+  }
+  const save = byId("profile-save");
+  save.disabled = true;
+  setStatus(status, "Saving…");
   try {
-    await api("/api/user/delete", { username });
-    editing.username = "";
-    byId("user-name").value = "";
-    byId("user-pass").value = "";
-    byId("user-group").value = "";
-    await loadState(editing.connectionId, editing.scriptId);
-    setStatus(byId("user-status"), "Account deleted.", "good");
+    await api("/api/password", {
+      current_password: byId("profile-current").value,
+      new_password: next,
+      confirm_password: next
+    });
+    byId("profile-current").value = "";
+    byId("profile-new").value = "";
+    byId("profile-confirm").value = "";
+    setStatus(status, "Password saved. Use it at the next sign-in.", "good");
+    if (state.mustChange) setTimeout(() => window.location.reload(), 900);
   } catch (error) {
-    setStatus(byId("user-status"), error.message, "bad");
+    setStatus(status, error.message, "bad");
+  } finally {
+    save.disabled = false;
   }
 });
 
-byId("who-password").addEventListener("click", () => {
+byId("profile-password").addEventListener("click", () => {
   byId("password-form").reset();
   setStatus(byId("password-status"), "");
   setPasswordGate(true, false);
@@ -975,7 +1950,6 @@ byId("password-form").addEventListener("submit", async (event) => {
     }
     byId("password-form").reset();
     setStatus(status, "Password changed.", "good");
-    setStatus(byId("run-status"), "");
     save.disabled = false;
     setTimeout(() => setPasswordGate(false, false), 900);
   } catch (error) {
@@ -984,6 +1958,10 @@ byId("password-form").addEventListener("submit", async (event) => {
   }
 });
 
-loadState().catch((error) => {
+loadState().then(() => {
+  // The Excel-friendly box starts the way the administrator set it.
+  byId("excel").checked = state.settings.excelDefault;
+  watchSession();
+}).catch((error) => {
   setStatus(byId("run-status"), "Cannot reach the server: " + error.message, "bad");
 });

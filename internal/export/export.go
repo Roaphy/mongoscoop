@@ -188,7 +188,8 @@ func Records(rows []map[string]any, columns []string, limit int) [][]string {
 }
 
 // Write writes the whole CSV. excel puts a UTF-8 byte order mark in front, which
-// is what makes Excel open accented text correctly on Windows.
+// is what makes Excel open accented text correctly on Windows, and keeps a code
+// like 007 from becoming the number 7.
 func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) error {
 	if excel {
 		if _, err := io.WriteString(w, "\ufeff"); err != nil {
@@ -203,7 +204,11 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	for _, row := range rows {
 		flat := Row(row)
 		for i, column := range columns {
-			record[i] = flat[column]
+			cell := flat[column]
+			if excel {
+				cell = excelText(cell)
+			}
+			record[i] = cell
 		}
 		if err := writer.Write(record); err != nil {
 			return err
@@ -211,4 +216,29 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	}
 	writer.Flush()
 	return writer.Error()
+}
+
+// excelText stops Excel from reading a value as a number. A cell holding 007 is
+// opened as 7 by Excel, so in the Excel-friendly file it is written as ="007",
+// which Excel shows as the text 007. Every other value is left alone, and a
+// plain CSV keeps the raw value for the next tool.
+func excelText(cell string) string {
+	if !leadingZero(cell) {
+		return cell
+	}
+	return `="` + strings.ReplaceAll(cell, `"`, `""`) + `"`
+}
+
+// leadingZero reports a value Excel would read as a number and so lose the zero
+// from: a zero followed by digits only, like 007 or 0042.
+func leadingZero(cell string) bool {
+	if len(cell) < 2 || cell[0] != '0' {
+		return false
+	}
+	for _, digit := range cell[1:] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
