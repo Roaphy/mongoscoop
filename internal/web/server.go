@@ -125,6 +125,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/script/delete", s.handleScriptDelete)
 	mux.HandleFunc("/api/script/share", s.handleScriptShare)
 	mux.HandleFunc("/api/run", s.handleRun)
+	mux.HandleFunc("/api/shape", s.handleShape)
+	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
 	mux.HandleFunc("/api/runs/share", s.handleRunShare)

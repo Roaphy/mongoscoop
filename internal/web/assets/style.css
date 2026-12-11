@@ -688,3 +688,46 @@ input.readonly {
 
 .gate-actions { margin-top: 4px; }
 .gate-actions button { margin-top: 12px; }
+
+/* The Shape card: what a collection holds, its definition, and a search built
+   from its fields. */
+.shape-map { display: grid; gap: 6px; margin: 12px 0; }
+.shape-box {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfd;
+  font-size: 13px;
+}
+.shape-box strong {
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+.shape-box.child { margin-left: 16px; border-left: 3px solid var(--accent); }
+.shape-ddl, #filter-code {
+  margin: 10px 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #172b22;
+  border-radius: 8px;
+  background: #0f1d18;
+  color: #dbeae3;
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre;
+}
+.shape-ddl { max-height: 320px; }
+tr.pick-row { cursor: pointer; }
+tr.pick-row:hover td { background: var(--accent-soft); }
+.filter-card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.filter-row select, .filter-row input { min-width: 0; width: 100%; }

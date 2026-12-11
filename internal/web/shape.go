@@ -1,0 +1,119 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/mongosh"
+)
+
+// shapeBody is the Shape card: the data source, the database, the collection
+// and how many documents to read.
+type shapeBody struct {
+	ConnectionID string `json:"connection_id"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
+	Size         int    `json:"size"`
+}
+
+// shapeTarget finds the data source the signed-in account may use. It writes
+// the answer itself when it cannot.
+func (s *Server) shapeTarget(w http.ResponseWriter, r *http.Request, body shapeBody) (config.Connection, string, bool) {
+	me := viewerOf(r)
+	conn, bin, ok := s.connection(body.ConnectionID)
+	if !ok || !canUseConnection(me, conn) {
+		writeError(w, http.StatusNotFound, "pick a data source first")
+		return config.Connection{}, "", false
+	}
+	return conn, bin, true
+}
+
+// handleShapeBrowse fills the two pickers: the databases of the login, and the
+// collections of the database that is chosen.
+func (s *Server) handleShapeBrowse(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body shapeBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	conn, bin, ok := s.shapeTarget(w, r, body)
+	if !ok {
+		return
+	}
+	uri, err := conn.URI()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
+	defer cancel()
+
+	databases, collections, err := mongosh.Runner{Bin: bin}.Names(ctx, uri, body.Database)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if databases == nil {
+		databases = []string{}
+	}
+	if collections == nil {
+		collections = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"databases":   databases,
+		"collections": collections,
+	})
+}
+
+// handleShape reads a definition of one collection from a sample of it. It
+// only reads: the script it runs has no write in it.
+func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body shapeBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	conn, bin, ok := s.shapeTarget(w, r, body)
+	if !ok {
+		return
+	}
+	database := strings.TrimSpace(body.Database)
+	if database == "" {
+		database = conn.DatabaseName()
+	}
+	uri, err := conn.URI()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// A shape is a query like any other: it takes the one slot, so it cannot
+	// add a second load to a busy reporting server.
+	select {
+	case s.busy <- struct{}{}:
+		defer func() { <-s.busy }()
+	default:
+		writeError(w, http.StatusConflict, "another query is still running, wait for it to finish")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
+	defer cancel()
+
+	shape, err := mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shape": shape})
+}

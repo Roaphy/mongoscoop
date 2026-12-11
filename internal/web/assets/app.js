@@ -1958,10 +1958,401 @@ byId("password-form").addEventListener("submit", async (event) => {
   }
 });
 
+// --- shape and the value search ---------------------------------------
+
+// The Shape card reads a sample of one collection and shows what is in it: the
+// diagram, the definition and a filter built by clicking. No model, no guess:
+// every line comes from the documents that were read.
+const shapeState = { data: null, rows: [] };
+
+// The operators of a row depend on the type of its field.
+const SHAPE_OPERATORS = {
+  text: [["is", "is"], ["not", "is not"], ["contains", "contains"], ["starts", "starts with"], ["empty", "is empty"]],
+  choice: [["is", "is"], ["not", "is not"]],
+  number: [["is", "is"], ["gt", "greater than"], ["lt", "less than"], ["not", "is not"]],
+  date: [["on", "on"], ["after", "after"], ["before", "before"]],
+  boolean: [["is", "is true"], ["not", "is false"]],
+  list: [["has", "contains"]]
+};
+
+function setShapeStatus(text, kind) {
+  setStatus(byId("shape-status"), text, kind || "");
+}
+
+function fillPicker(node, values, empty, wanted) {
+  node.replaceChildren();
+  if (!values.length) {
+    node.append(option("", empty));
+    node.disabled = true;
+    return;
+  }
+  node.disabled = false;
+  for (const value of values) node.append(option(value, value));
+  node.value = wanted && values.includes(wanted) ? wanted : values[0];
+}
+
+async function loadShapeDatabases() {
+  const connection = currentConnection();
+  const dbNode = byId("shape-db");
+  shapeState.data = null;
+  shapeState.rows = [];
+  byId("shape-body").classList.add("hidden");
+  if (!connection) {
+    fillPicker(dbNode, [], "No data source yet", "");
+    fillPicker(byId("shape-coll"), [], "No collection yet", "");
+    return;
+  }
+  try {
+    const answer = await api("/api/shape/browse", { connection_id: connection.id, database: "" });
+    if (!answer.ok) {
+      setShapeStatus(answer.error || "Cannot list the databases.", "bad");
+      return;
+    }
+    fillPicker(dbNode, answer.databases, "No database", connection.database || "");
+    setShapeStatus("");
+    await loadShapeCollections();
+  } catch (error) {
+    setShapeStatus(error.message, "bad");
+  }
+}
+
+async function loadShapeCollections() {
+  const connection = currentConnection();
+  const database = byId("shape-db").value;
+  const collNode = byId("shape-coll");
+  if (!connection || !database) {
+    fillPicker(collNode, [], "Pick a database", "");
+    return;
+  }
+  try {
+    const answer = await api("/api/shape/browse", { connection_id: connection.id, database });
+    if (!answer.ok) {
+      setShapeStatus(answer.error || "Cannot list the collections.", "bad");
+      return;
+    }
+    fillPicker(collNode, answer.collections, "No collection in this database", "");
+    setShapeStatus(answer.collections.length ? "" : "This database has no collection yet.");
+  } catch (error) {
+    setShapeStatus(error.message, "bad");
+  }
+}
+
+async function readShape() {
+  const connection = currentConnection();
+  const database = byId("shape-db").value;
+  const collection = byId("shape-coll").value;
+  if (!connection) {
+    setShapeStatus("Pick a data source first.", "bad");
+    return;
+  }
+  if (!collection) {
+    setShapeStatus("Pick a collection first.", "bad");
+    return;
+  }
+  const button = byId("shape-read");
+  button.disabled = true;
+  setShapeStatus("Reading a sample…");
+  try {
+    const answer = await api("/api/shape", {
+      connection_id: connection.id, database, collection, size: 1000
+    });
+    if (!answer.ok) {
+      setShapeStatus(answer.error || "Cannot read this collection.", "bad");
+      return;
+    }
+    shapeState.data = answer.shape;
+    shapeState.rows = [];
+    renderShape();
+    setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
+  } catch (error) {
+    setShapeStatus(error.message, "bad");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderShape() {
+  const shape = shapeState.data;
+  byId("shape-body").classList.remove("hidden");
+
+  const parts = ["Sampled " + shape.sampled.toLocaleString() + " of " +
+    shape.total.toLocaleString() + " documents"];
+  if (shape.shapes > 1) parts.push(shape.shapes + " different shapes");
+  byId("shape-note").textContent = parts.join(" · ") +
+    ". A field can be missing from a sample; read it again for a bigger one.";
+
+  byId("shape-ddl").textContent = shape.ddl;
+
+  const map = byId("shape-map");
+  map.replaceChildren();
+  for (const block of shape.blocks) {
+    const box = document.createElement("div");
+    box.className = "shape-box" + (block.kind === "collection" ? "" : " child");
+    const name = document.createElement("strong");
+    name.textContent = block.name;
+    const kind = document.createElement("span");
+    kind.className = "hint";
+    kind.textContent = block.kind === "collection"
+      ? "collection"
+      : block.parent + " → " + (block.kind === "list" ? "list of objects" : "object");
+    box.append(name, kind);
+    map.append(box);
+  }
+
+  renderShapeFields();
+  renderFilterRows();
+}
+
+function renderShapeFields() {
+  const table = byId("shape-fields");
+  table.replaceChildren();
+
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of ["Field", "Type", "Filled", "Note"]) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  for (const field of shapeState.data.fields) {
+    const row = document.createElement("tr");
+    // An object has no value of its own: its fields are the ones to search.
+    const usable = field.kind !== "object";
+    if (usable) {
+      row.className = "pick-row";
+      row.title = "Use this field in the search";
+    }
+
+    const path = document.createElement("td");
+    path.textContent = field.path;
+    const type = document.createElement("td");
+    type.textContent = field.type;
+    const filled = document.createElement("td");
+    filled.textContent = field.label + (field.filled < 100 ? " · " + field.filled + "%" : "");
+    const note = document.createElement("td");
+    note.textContent = field.note || (field.samples && field.samples.length ? field.samples.join(", ") : "");
+    row.append(path, type, filled, note);
+
+    if (usable) row.addEventListener("click", () => addFilterRow(field.path));
+    body.append(row);
+  }
+  table.append(body);
+}
+
+function shapeFields() {
+  return shapeState.data ? shapeState.data.fields.filter((f) => f.kind !== "object") : [];
+}
+
+function shapeField(path) {
+  return shapeState.data ? shapeState.data.fields.find((f) => f.path === path) : null;
+}
+
+function addFilterRow(path) {
+  const fields = shapeFields();
+  if (!fields.length) return;
+  const wanted = fields.find((f) => f.path === path) || fields[0];
+  shapeState.rows.push({ path: wanted.path, operator: "is", value: "" });
+  renderFilterRows();
+  const inputs = byId("filter-rows").querySelectorAll("input");
+  if (inputs.length) inputs[inputs.length - 1].focus();
+}
+
+function sampleHint(field) {
+  if (field.samples && field.samples.length) return field.samples[0];
+  return field.kind === "date" ? "2026-01-31" : "value";
+}
+
+function renderFilterRows() {
+  const host = byId("filter-rows");
+  host.replaceChildren();
+  const fields = shapeFields();
+
+  shapeState.rows.forEach((row, index) => {
+    const line = document.createElement("div");
+    line.className = "filter-row";
+
+    const fieldSelect = document.createElement("select");
+    fieldSelect.setAttribute("aria-label", "Field");
+    for (const field of fields) fieldSelect.append(option(field.path, field.path + "  ·  " + field.type));
+    fieldSelect.value = row.path;
+
+    const field = fields.find((f) => f.path === row.path) || null;
+    const choices = SHAPE_OPERATORS[(field && field.kind) || "text"] || SHAPE_OPERATORS.text;
+    if (!choices.some((pair) => pair[0] === row.operator)) row.operator = choices[0][0];
+
+    const operatorSelect = document.createElement("select");
+    operatorSelect.setAttribute("aria-label", "Operator");
+    for (const pair of choices) operatorSelect.append(option(pair[0], pair[1]));
+    operatorSelect.value = row.operator;
+
+    const value = document.createElement("input");
+    value.placeholder = field ? sampleHint(field) : "value";
+    value.value = row.value;
+    if (field && field.kind === "date") value.type = "date";
+    if (field && field.kind === "number") value.inputMode = "decimal";
+    value.disabled = row.operator === "empty";
+    if (field && field.kind === "choice" && field.choices && field.choices.length) {
+      const list = document.createElement("datalist");
+      list.id = "filter-values-" + index;
+      for (const choice of field.choices) list.append(option(choice, choice));
+      value.setAttribute("list", list.id);
+      line.append(list);
+    }
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini ghost";
+    remove.textContent = "Remove";
+
+    fieldSelect.addEventListener("change", () => {
+      row.path = fieldSelect.value;
+      row.value = "";
+      row.operator = "is";
+      renderFilterRows();
+    });
+    operatorSelect.addEventListener("change", () => {
+      row.operator = operatorSelect.value;
+      renderFilterRows();
+    });
+    value.addEventListener("input", () => {
+      row.value = value.value;
+      updateFilterCode();
+    });
+    remove.addEventListener("click", () => {
+      shapeState.rows.splice(index, 1);
+      renderFilterRows();
+    });
+
+    line.append(fieldSelect, operatorSelect, value, remove);
+    host.append(line);
+  });
+
+  updateFilterCode();
+}
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// filterLiteral turns one row into the value MongoDB expects for that type.
+function filterLiteral(field, row) {
+  const text = row.value;
+  if (row.operator === "empty") return '{ $in: [null, ""] }';
+
+  if (field.kind === "number") {
+    const number = Number(text);
+    if (text === "" || !isFinite(number)) return "null";
+    if (row.operator === "gt") return "{ $gt: " + number + " }";
+    if (row.operator === "lt") return "{ $lt: " + number + " }";
+    if (row.operator === "not") return "{ $ne: " + number + " }";
+    return String(number);
+  }
+  if (field.kind === "date") {
+    const day = text || "1970-01-01";
+    const start = 'ISODate("' + day + 'T00:00:00Z")';
+    if (row.operator === "after") return "{ $gte: " + start + " }";
+    if (row.operator === "before") return "{ $lt: " + start + " }";
+    const next = new Date(day + "T00:00:00Z");
+    next.setUTCDate(next.getUTCDate() + 1);
+    const end = 'ISODate("' + next.toISOString().slice(0, 10) + 'T00:00:00Z")';
+    return "{ $gte: " + start + ", $lt: " + end + " }";
+  }
+  if (field.kind === "boolean") return row.operator === "not" ? "false" : "true";
+  if (row.operator === "contains") return '{ $regex: "' + escapeRegex(text) + '", $options: "i" }';
+  if (row.operator === "starts") return '{ $regex: "^' + escapeRegex(text) + '", $options: "i" }';
+  if (row.operator === "not") return "{ $ne: " + JSON.stringify(text) + " }";
+  return JSON.stringify(text);
+}
+
+function filterClauses() {
+  const clauses = [];
+  for (const row of shapeState.rows) {
+    const field = shapeField(row.path);
+    if (!field || field.kind === "object") continue;
+    if (row.operator !== "empty" && row.operator !== "not" && !row.value) continue;
+    clauses.push(JSON.stringify(row.path) + ": " + filterLiteral(field, row));
+  }
+  return clauses;
+}
+
+// filterQueryText writes the object the rows build. One row is one line; more
+// rows become a list under AND or OR.
+function filterQueryText(clauses) {
+  if (clauses.length === 1) return "{ " + clauses[0] + " }";
+  const join = byId("filter-join").value || "$and";
+  const body = clauses.map((clause) => "{ " + clause + " }").join(",\n    ");
+  return "{\n  " + join + ": [\n    " + body + "\n  ]\n}";
+}
+
+// filterScript is the code the Run button already runs, so the Shape card adds
+// no second way to read a database.
+function filterScript() {
+  const shape = shapeState.data;
+  const clauses = filterClauses();
+  const lines = [
+    "// " + shape.database + "." + shape.collection + " — from a sample of " + shape.sampled.toLocaleString() + " documents",
+    "// Change a value, or add a field, then run it to make the CSV."
+  ];
+  // A filter of its own has a name, so the query can be read and changed
+  // without counting brackets inside the find() call.
+  let target = "{}";
+  if (clauses.length) {
+    lines.push("const query = " + filterQueryText(clauses) + ";");
+    target = "query";
+  }
+  lines.push("const rows = db.getCollection(" + JSON.stringify(shape.collection) + ")");
+  lines.push("  .find(" + target + ", { _id: 0 })");
+  lines.push("  .limit(1000)");
+  lines.push("  .toArray();");
+  lines.push("");
+  lines.push("emit(rows);");
+  return lines.join("\n");
+}
+
+function updateFilterCode() {
+  byId("filter-code").textContent = shapeState.data ? filterScript() : "";
+}
+
+function useFilterInExport() {
+  if (!shapeState.data) return;
+  byId("script-code").value = filterScript();
+  editing.scriptId = "";
+  byId("script-select").value = "";
+  byId("script-name").value = shapeState.data.collection + " — search";
+  syncScriptShare();
+  updateTarget();
+  byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
+  setShapeStatus("The search is in the Script box. Press Run and make the CSV, and save the script to use it again.", "good");
+}
+
+byId("shape-read").addEventListener("click", readShape);
+byId("shape-db").addEventListener("change", loadShapeCollections);
+byId("filter-add").addEventListener("click", () => addFilterRow(""));
+byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-use").addEventListener("click", useFilterInExport);
+byId("conn-select").addEventListener("change", loadShapeDatabases);
+byId("shape-download").addEventListener("click", () => {
+  if (!shapeState.data) return;
+  const blob = new Blob([shapeState.data.ddl], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = shapeState.data.collection + "-shape.txt";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+
 loadState().then(() => {
   // The Excel-friendly box starts the way the administrator set it.
   byId("excel").checked = state.settings.excelDefault;
   watchSession();
+  loadShapeDatabases();
 }).catch((error) => {
   setStatus(byId("run-status"), "Cannot reach the server: " + error.message, "bad");
 });

@@ -59,6 +59,48 @@
         <p id="conn-summary" class="conn-summary"></p>
       </section>
 
+      <section class="card" id="shape-card">
+        <header class="card-head">
+          <h3>Shape and search</h3>
+          <span class="hint">what one collection holds, and a filter built by clicking</span>
+        </header>
+
+        <div class="row wrap">
+          <select id="shape-db" class="grow" aria-label="Database"></select>
+          <select id="shape-coll" class="grow" aria-label="Collection"></select>
+          <button id="shape-read" class="ghost" type="button">Read shape</button>
+        </div>
+        <p id="shape-status" class="status"></p>
+
+        <div id="shape-body" class="hidden">
+          <p id="shape-note" class="hint"></p>
+          <div id="shape-map" class="shape-map"></div>
+          <pre id="shape-ddl" class="code shape-ddl"></pre>
+          <div class="row wrap">
+            <button id="shape-download" class="ghost" type="button">Download the .txt</button>
+            <span class="hint">A sample, not the whole collection. Nothing is changed on the server.</span>
+          </div>
+          <div class="table-wrap"><table id="shape-fields"></table></div>
+
+          <div class="filter-card">
+            <header class="card-head">
+              <h3>Search by value</h3>
+              <span class="hint">click a field above, or add one here</span>
+            </header>
+            <div id="filter-rows"></div>
+            <div class="row wrap">
+              <button id="filter-add" class="ghost" type="button">Add a field</button>
+              <select id="filter-join" aria-label="How the rows combine">
+                <option value="$and">all of them (AND)</option>
+                <option value="$or">any of them (OR)</option>
+              </select>
+              <button id="filter-use" class="primary" type="button">Use in Export</button>
+            </div>
+            <pre id="filter-code" class="code"></pre>
+          </div>
+        </div>
+      </section>
+
       <section class="card">
         <header class="card-head">
           <h3>Script</h3>

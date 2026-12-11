@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.0.0
+Version:        3.1.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,28 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Fri Dec 11 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
+- New: the Shape card on the Export page. A collection has no table definition
+  to read, so the card builds one from a sample of the documents: a diagram of
+  the objects and the lists of objects inside them, a table definition with
+  every field, its type, whether it is always or only sometimes filled, and
+  example values. It says how many documents it read of how many there are.
+- New: a list of the fields under the definition. One click on a row puts that
+  field into the search.
+- New: Search by value. Pick a field, pick an operator that fits its type (is,
+  contains, greater than, after a date, and so on), and type a value. Add rows
+  for more fields and combine them with AND or OR. A field of one of a few
+  values becomes a menu, and a date field gets a date box.
+- New: Use in Export puts the query the card writes into the Script box, so the
+  person sees the mongosh code and can save it, share it and run it like any
+  other script. The card never runs by itself, and it uses no model: every
+  line comes from the documents it read.
+- New: database and collection pickers in the card, read through the data
+  source with the login it already holds.
+- Changed: the page writes a shortened sample size of 1,000 documents, the
+  whole collection when it is smaller, and a random sample when it is larger.
+- Docs: the README covers the Shape card, how to read the definition, and what
+  the sample does not show.
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an

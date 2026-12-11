@@ -59,6 +59,36 @@ sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/confi
 sudo systemctl restart mongoscoop
 ```
 
+## Shape, and a search by value
+
+A collection has no table definition. Every document can hold its own fields,
+so a person who knows tables has nothing to read. The **Shape** card on the
+Export page builds a definition from a sample of one collection:
+
+- the **diagram**: the collection, and each object or list of objects inside
+  its documents, shown as a box under the box that holds it;
+- the **definition**: one block per object, with the path, the type, `always`,
+  `usually` or `sometimes` filled, and a note such as the values a field takes,
+  or that it is the key;
+- the **fields** table: the same list with example values. One click on a row
+  puts that field into the search.
+
+Pick a database and a collection, then press **Read shape**. It reads 1,000
+documents — all of them when the collection is smaller, a random sample when it
+is larger — and changes nothing. It is a sample, so a rare field can be absent;
+press **Read shape** again for another sample.
+
+**Search by value** starts from that list: pick a field, an operator that fits
+its type (`is`, `contains`, `greater than`, `after` a date, and so on), and a
+value. Add rows for more fields, and choose **all of them (AND)** or **any of
+them (OR)**. A field of one of a few values offers them in a menu, and a date
+field gets a date box.
+
+**Use in Export** puts the `mongosh` query it wrote into the Script box, where
+the person can read it, change it, save it and share it like any other script.
+The card does not run anything by itself, and it uses no model: every line
+comes from the documents it read.
+
 ## Users, and who sees what
 
 The left bar is the whole page: **Export**, **History** and **Profile** for
