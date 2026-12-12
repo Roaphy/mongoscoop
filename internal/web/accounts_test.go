@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -595,6 +596,60 @@ func TestActivityLog(t *testing.T) {
 	}
 	if !strings.Contains(after, "activity log cleared") {
 		t.Errorf("the clear is not in the log: %s", after)
+	}
+}
+
+// The CSV download holds the same lines as the page, newest first, and only an
+// administrator may take it.
+func TestActivityLogCSVExport(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+
+	recorder := boss.get(t, "/api/audit.csv")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the CSV download: %d %s", recorder.Code, recorder.Body)
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/csv") {
+		t.Errorf("CSV content type = %q", got)
+	}
+	if got := recorder.Header().Get("Content-Disposition"); !strings.Contains(got, `filename="activity-`) || !strings.Contains(got, ".csv\"") {
+		t.Errorf("CSV file name = %q", got)
+	}
+	rows, err := csv.NewReader(strings.NewReader(recorder.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("reading the CSV: %v", err)
+	}
+	if len(rows) < 3 {
+		t.Fatalf("the CSV has too few lines: %q", recorder.Body.String())
+	}
+	if strings.Join(rows[0], ",") != "When,Who,What,Detail" {
+		t.Errorf("CSV head = %v", rows[0])
+	}
+	for _, row := range rows[1:] {
+		if len(row) != 4 {
+			t.Fatalf("a CSV line does not have 4 parts: %v", row)
+		}
+	}
+	joined := recorder.Body.String()
+	for _, want := range []string{"sara", "account added", "signed in"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the CSV does not hold %q: %s", want, joined)
+		}
+	}
+	if strings.Contains(joined, testPassword) || strings.Contains(joined, "sara-temp-pass") {
+		t.Error("the CSV holds a password")
+	}
+	// An empty log still gives a valid file with only the head line.
+	if recorder := boss.post(t, "/api/audit/clear", `{}`); recorder.Code != http.StatusOK {
+		t.Fatalf("clearing: %d %s", recorder.Code, recorder.Body)
+	}
+	after := boss.get(t, "/api/audit.csv").Body.String()
+	if !strings.Contains(after, "When,Who,What,Detail") || !strings.Contains(after, "activity log cleared") {
+		t.Errorf("the CSV after a clear = %q", after)
+	}
+	if recorder := sara.get(t, "/api/audit.csv"); recorder.Code != http.StatusForbidden {
+		t.Errorf("a standard user taking the CSV: %d", recorder.Code)
 	}
 }
 

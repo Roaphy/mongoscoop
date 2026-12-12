@@ -39,6 +39,10 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="profile-created"`,
 		`id="view-activity"`,
 		`id="nav-activity"`,
+		`id="audit-export"`,
+		`id="audit-clear"`,
+		`href="/api/audit.csv"`,
+		"Export CSV",
 		`data-view="activity"`,
 	} {
 		if !strings.Contains(page, id) {
@@ -239,6 +243,15 @@ func TestTheActivityLogHasItsOwnPage(t *testing.T) {
 	}
 	if tableAt < activityAt || tableAt > settingsAt {
 		t.Error("the activity log is not inside the Activity page")
+	}
+	exportAt := strings.Index(page, `id="audit-export"`)
+	if exportAt < activityAt || exportAt > settingsAt || !strings.Contains(page[activityAt:settingsAt], `href="/api/audit.csv"`) {
+		t.Error("the CSV export button is not inside the Activity page")
+	}
+	for _, gone := range []string{`id="audit-export" type="button"`, `getElementById("audit-export")`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the export control has the wrong shape: %s", gone)
+		}
 	}
 
 	sara := savedUser(t, handler, "sara", "sales")

@@ -354,10 +354,10 @@ button.primary, .button {
 }
 button.primary:hover, .button:hover { background: #0d5a42; color: #fff; }
 button.big { padding: 11px 20px; font-size: 15.5px; }
-button.ghost { background: #fff; color: var(--ink); }
-button.ghost:hover { background: #f3f6f9; color: var(--ink); }
-button.danger { color: var(--danger); border-color: #e8cdcb; }
-button.danger.ghost:hover { background: #fdf3f2; }
+button.ghost, a.button.ghost { background: #fff; color: var(--ink); }
+button.ghost:hover, a.button.ghost:hover { background: #f3f6f9; color: var(--ink); }
+button.danger, a.button.danger { color: var(--danger); border-color: #e8cdcb; }
+button.danger.ghost:hover, a.button.danger.ghost:hover { background: #fdf3f2; }
 button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
 /* The File cell of the History table: the two buttons on one line, the same way
    Edit and Delete sit in the data source table, with the file tag beside them.

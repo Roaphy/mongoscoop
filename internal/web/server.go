@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -139,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/group/delete", s.handleGroupDelete)
 	mux.HandleFunc("/api/settings", s.handleSettingsSave)
 	mux.HandleFunc("/api/audit", s.handleAudit)
+	mux.HandleFunc("/api/audit.csv", s.handleAuditCSV)
 	mux.HandleFunc("/api/audit/clear", s.handleAuditClear)
 	mux.HandleFunc("/api/backup", s.handleBackup)
 
@@ -1297,6 +1299,52 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	days := s.cfg.AuditDays
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"entries": s.audit.entries(days)})
+}
+
+// handleAuditCSV downloads the activity log shown on the page, as one CSV file.
+// It reads the same entries, newest first, with the same day rule, so the file
+// cannot miss a line or include a line the page has already dropped.
+func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can export the activity log")
+		return
+	}
+	s.mu.Lock()
+	days := s.cfg.AuditDays
+	s.mu.Unlock()
+
+	var body bytes.Buffer
+	writer := csv.NewWriter(&body)
+	if err := writer.Write([]string{"When", "Who", "What", "Detail"}); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+		return
+	}
+	for _, entry := range s.audit.entries(days) {
+		when := ""
+		if !entry.At.IsZero() {
+			when = entry.At.Format(time.RFC3339)
+		}
+		if err := writer.Write([]string{when, entry.Username, entry.Action, entry.Detail}); err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+			return
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+		return
+	}
+
+	name := "activity-" + time.Now().Format("2006-01-02-150405") + ".csv"
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body.Bytes())
 }
 
 // handleAuditClear empties the activity log.

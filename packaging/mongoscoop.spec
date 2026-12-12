@@ -96,6 +96,7 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- New: the Activity page has an Export CSV button. It downloads the same lines the page shows, newest first, with the same day rule, as one CSV file named with the date and time. Only an administrator may take it, the same rule as reading the log.
 - Fixed: a saved new account left the form titled "Edit “name”" with the username
   box locked, so adding the next person needed another click. The form now clears
   and is ready for the next account; an account that was edited stays open in its

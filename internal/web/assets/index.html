@@ -285,7 +285,10 @@
           <h2>Activity</h2>
           <p class="hint">Every sign-in and every change, newest first. Only an administrator sees this page.</p>
         </div>
-        <button id="audit-clear" class="ghost" type="button">Clear the log</button>
+        <div class="head-actions">
+          <a class="button ghost" href="/api/audit.csv" id="audit-export" download>Export CSV</a>
+          <a class="button ghost danger" href="#" id="audit-clear">Clear the log</a>
+        </div>
       </header>
 
       <section class="card">

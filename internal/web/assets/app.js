@@ -1947,7 +1947,8 @@ byId("settings-save").addEventListener("click", async () => {
   }
 });
 
-byId("audit-clear").addEventListener("click", async () => {
+byId("audit-clear").addEventListener("click", async (event) => {
+  event.preventDefault();
   const status = byId("backup-status");
   if (!window.confirm("Clear the activity log? The entries cannot come back.")) return;
   try {
