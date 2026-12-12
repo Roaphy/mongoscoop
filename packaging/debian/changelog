@@ -27,6 +27,11 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
   * Fixed: saving a new group switched the form to Edit that group, so the
     next group needed another click. The form now clears and is ready for
     the next group; a group that was edited stays open in its own name.
+  * Fixed: a new data source could be saved with a name only. A new source
+    saved by host, port, login must now give its host, database, user and
+    password, in the form and on the server. The connection-string form
+    already carried all of this in one string. An edit still keeps the
+    saved password when its box is empty.
   * Fixed: saving a data source left the edit form open. The form now closes
     and the list shows that the source was saved.
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000

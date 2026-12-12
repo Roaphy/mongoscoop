@@ -553,6 +553,26 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "host is required")
 		return
 	}
+	// A new data source saved by fields must say where it is: database and
+	// login, not a name alone. An edit may leave a box empty only to keep
+	// the saved value, so the checks for a new source use the saved values
+	// filled in below. The URI form carries all of this in one string, so
+	// it is asked for once it is read.
+	isNew := strings.TrimSpace(body.ID) == ""
+	if isNew && !uriMode {
+		if strings.TrimSpace(body.Database) == "" {
+			writeError(w, http.StatusBadRequest, "database is required for a new data source")
+			return
+		}
+		if strings.TrimSpace(body.Username) == "" {
+			writeError(w, http.StatusBadRequest, "user is required for a new data source")
+			return
+		}
+		if body.Password == "" {
+			writeError(w, http.StatusBadRequest, "password is required for a new data source")
+			return
+		}
+	}
 
 	s.mu.Lock()
 	conn := config.Connection{

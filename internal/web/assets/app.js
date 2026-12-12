@@ -1524,16 +1524,42 @@ byId("source-form-close").addEventListener("click", () => {
 
 byId("conn-save").addEventListener("click", async () => {
   const payload = sourcePayload();
+  const status = byId("source-status");
+  // A new source must say where it is. The server asks for the same, so a
+  // scripted request cannot save a name-only source either. An edit keeps
+  // the rules the saved source already meets.
+  const creating = !editing.connectionId;
+  if (!payload.name) {
+    setStatus(status, "Give the data source a name.", "bad");
+    byId("conn-name").focus();
+    return;
+  }
   if (payload.mode === "uri") {
     const saved = currentConnection();
     const unchanged = saved && saved.uri_set && payload.uri === "";
     if (!payload.uri && !unchanged) {
-      setStatus(byId("source-status"), "Paste the connection string.", "bad");
+      setStatus(status, "Paste the connection string.", "bad");
       byId("conn-uri").focus();
       return;
     }
   } else if (!payload.host) {
-    setStatus(byId("source-status"), "Host is required.", "bad");
+    setStatus(status, "Host is required.", "bad");
+    byId("conn-host").focus();
+    return;
+  }
+  if (creating && payload.mode !== "uri" && !payload.database) {
+    setStatus(status, "Database is required for a new data source.", "bad");
+    byId("conn-db").focus();
+    return;
+  }
+  if (creating && payload.mode !== "uri" && !payload.username) {
+    setStatus(status, "User is required for a new data source.", "bad");
+    byId("conn-user").focus();
+    return;
+  }
+  if (creating && payload.mode !== "uri" && !payload.password) {
+    setStatus(status, "Password is required for a new data source.", "bad");
+    byId("conn-pass").focus();
     return;
   }
   if (editing.connectionId) {

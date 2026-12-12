@@ -602,7 +602,7 @@ func TestChangingAConnectionsTypeNeedsANewConnection(t *testing.T) {
 func TestFieldsSaveIgnoresAConnectionString(t *testing.T) {
 	handler := newServer(t, "")
 	recorder := post(t, handler, "/api/connection",
-		`{"name":"Fields","host":"localhost","port":"27018","mode":"fields","uri":"mongodb://u:p@localhost:27018/sales?authSource=admin"}`)
+		`{"name":"Fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass","mode":"fields","uri":"mongodb://u:p@localhost:27018/sales?authSource=admin"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", recorder.Code, recorder.Body)
 	}

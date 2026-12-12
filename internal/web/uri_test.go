@@ -77,7 +77,7 @@ func TestSwitchingToFieldsKeepsTheSavedURI(t *testing.T) {
 
 	// Without the id it is a new connection, and the URI stays.
 	fields = post(t, handler, "/api/connection",
-		`{"name":"Fields","mode":"fields","host":"localhost","port":"27018"}`)
+		`{"name":"Fields","mode":"fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass"}`)
 	if fields.Code != http.StatusOK {
 		t.Fatalf("save the new fields connection: %d %s", fields.Code, fields.Body)
 	}
