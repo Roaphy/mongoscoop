@@ -1,57 +1,51 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
-  * New: the Shape card on the Export page reads one collection and shows what
-    it holds: a diagram of the objects inside it, a definition in mongosh
-    style, and a list of the fields with example values. (1dbf07a)
-  * New: one click on a field in that list puts the field into a search.
-    (1dbf07a)
-  * New: Search by value. Pick a field, an operator that fits its type, and a
-    value. Add more rows and join them with AND or OR. (1dbf07a)
+  * New: the Shape card on the Export page. A collection has no table
+    definition to read, so the card builds one from a sample of the documents:
+    a diagram of the objects and the lists of objects inside them, a definition
+    in mongosh style with every field, its type and whether it is always or
+    only sometimes filled, and a list of the fields with example values. It
+    says how many documents it read of how many there are, and it changes
+    nothing.
+  * New: Search by value. Pick a field, an operator that fits its type (is,
+    contains, greater than, after a date, and so on), and a value. Add rows for
+    more fields and join them with AND or OR. A field of one of a few values
+    becomes a menu, and a date field gets a date box. Order by sorts the rows
+    before the limit is taken.
   * New: Use in Export puts the query the card writes into the Script box,
-    where it can be read, saved, shared and run like any other script.
-    (1dbf07a)
-  * New: the card has a database picker and a collection picker, read through
-    the data source with the login it already holds. (1dbf07a)
-  * New: Copy puts a field or a whole script on the clipboard. (3f85f9f)
-  * New: a run belongs to the server. Closing the page no longer stops it: the
-    query finishes, the file is saved, and the run is in History at the next
-    sign-in. (3f85f9f)
-  * New: a script that prints comma-separated lines gets one cell per value,
-    and its first line names the columns. (4749c1c)
-  * New: a box on the Run card says whether the first printed line names the
-    columns. (8bc402c)
-  * New: Order by in Search by value sorts the rows before the limit is taken.
-    (8bc402c)
-  * New: the page picks the file type: an Excel file by default, or a plain
-    CSV file for another tool. (83e421f)
+    where it can be read, changed, saved, shared and run like any other script.
+    The query names its database, so it reads the collection the card showed
+    and not the database of the connection string. Copy puts a field or the
+    whole script on the clipboard.
+  * New: a run belongs to the server. Closing the page, or an idle sign-out, no
+    longer stops it: the query finishes, the file is saved, and the run is in
+    History at the next sign-in.
+  * New: the page picks the file type. The run is an Excel file unless CSV file
+    (.csv) is picked, for a person who wants plain text for another tool.
   * Changed: every run makes an Excel file, so each cell keeps its type. A code
-    like 007 stays 007, and a long number keeps every digit. (d264999)
-  * Changed: the query the Shape card writes names its database, so it reads
-    the collection it showed and not the database of the connection string.
-    (8bc402c)
-  * Changed: a whole number of more than 15 digits stays text, so Excel shows
-    every digit and not 1.32E+19. (8bc402c)
-  * Changed: a code like 007 or 007.5 stays text, while 0.5 stays a number.
-    (3f85f9f)
+    like 007 stays 007, a whole number of more than 15 digits keeps every digit
+    instead of 1.32E+19, and a plain amount stays a number that a sum can use.
+  * Changed: a script that prints comma-separated lines gets one cell per
+    value, and its first line names the columns. A box on the Run card says
+    whether the first line holds the names.
   * Changed: the two boxes on the Run card and the Excel-friendly setting are
-    gone, because the Excel file keeps the type of every cell. (d264999)
-  * Changed: two scripts of one person cannot share a name. (4749c1c)
+    gone, because the Excel file keeps the type of every cell by itself.
+  * Changed: two scripts of one person cannot share a name, in the page and on
+    the server.
   * Changed: the package restarts the service on an upgrade, so the browser
-    sees the new pages. (4749c1c)
-  * Changed: New user and New group stand together at the top right of Users.
-    (2d2bb97)
-  * Changed: the Groups title and its New group button stand outside the box,
-    as they do for Users. (530a2e9, 000dcae, 3a11f61)
-  * Changed: a message about a script shows under its own card. (8bc402c)
-  * Changed: the footer says 2025. (4749c1c)
-  * Fixed: a query that returns no rows no longer breaks the page. (3f85f9f)
-  * Fixed: a long run or a long script no longer signs the browser out. A
-    request that is still running holds the session open. (d264999)
-  * Fixed: the browser stays signed in for the whole idle time. (2d2bb97)
-  * Fixed: a scroll, a mouse move or a touch counts as use, so a short idle
-    time does not sign a reader out. (3a11f61)
-  * Fixed: the share menu shows a share to public once, as Public. (65185b0)
-  * Fixed: the Save password button sits right under its fields. (65185b0)
+    sees the new pages at once.
+  * Changed: New user and New group stand together at the top right of Users,
+    and the Groups title and its New group button stand outside the box, as
+    they do for Users.
+  * Changed: a message about a script shows under its own card, not at the top
+    of the page.
+  * Changed: the footer says 2025.
+  * Fixed: a query that returns no rows no longer breaks the page.
+  * Fixed: the browser stays signed in for the whole idle time. The sign-in
+    cookie is sent again on every request, a run that is still going holds the
+    session open, and a scroll, a mouse move or a touch counts as use.
+  * Fixed: the share menu shows a share to the public group once, as Public,
+    and the Save password button sits right under its fields.
 
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000
 
