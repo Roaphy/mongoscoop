@@ -96,6 +96,7 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- Fixed: a timed lock opened by itself on the server, but the Users page kept the old Locked (timed) tag and Unlock now button until the page was reloaded. The page now waits for the lock time in the tag, reads the state again one second past it, and redraws the user rows only, so a form being filled in is never lost.
 - Fixed: the Backup card in Settings did not say when the last backup was made. It now shows the date and time of the newest backup file under the safe-keep hint, or "No backup saved yet." when there is none. The date comes from the backup files themselves, so it stays true after a restart.
 - New: the Activity page has an Export CSV button. It downloads the same lines the page shows, newest first, with the same day rule, as one CSV file named with the date and time. Only an administrator may take it, the same rule as reading the log.
 - New: Settings has a Lock minutes box (default 15, from 1 to 1440). It sets how long an account and the computer that tried it stay locked after too many wrong passwords, and how far back a failed try counts. The sign-in message now says how many minutes remain and the time it opens, and how to reach an administrator to unlock it now.

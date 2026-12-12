@@ -42,6 +42,49 @@ const editing = { connectionId: "", scriptId: "", username: "", group: "" };
 
 const byId = (id) => document.getElementById(id);
 
+// A timed lock opens by itself on the server. The page must learn of it
+// without a reload: the tag and the Unlock now button would otherwise stay
+// until the page is reloaded. armLockRefresh takes the exact lock times
+// from the page data, waits a breath past the soonest one, then reads the
+// state again and redraws the user rows only. Only the rows are redrawn, so
+// a form being filled in or a script being typed is never lost. With no lock
+// on the page it does nothing.
+let lockTimer = null;
+
+function armLockRefresh() {
+  if (lockTimer) {
+    clearTimeout(lockTimer);
+    lockTimer = null;
+  }
+  if (!state.me.isAdmin || state.view !== "users") return;
+  const now = Date.now();
+  let soonest = Infinity;
+  for (const user of state.users || []) {
+    if (!user.locked) continue;
+    const at = Date.parse(user.locked_until || "");
+    if (Number.isFinite(at) && at < soonest) soonest = at;
+  }
+  if (!Number.isFinite(soonest)) return;
+  const wait = Math.max(1000, soonest - now + 1000);
+  lockTimer = setTimeout(() => {
+    lockTimer = null;
+    refreshLockRows();
+  }, wait);
+}
+
+async function refreshLockRows() {
+  try {
+    const data = await api("/api/state");
+    if (Array.isArray(data.users)) state.users = data.users;
+    renderUsers();
+    armLockRefresh();
+  } catch (error) {
+    // A failed read changes nothing on the page; the next lock time arms
+    // again from the rows that are still there.
+    armLockRefresh();
+  }
+}
+
 function setStatus(node, text, kind) {
   node.textContent = text || "";
   node.className = "status" + (kind ? " " + kind : "");
@@ -192,6 +235,7 @@ function showView(name) {
   state.view = name;
   // The log changes while the page is open, so it is read again on a visit.
   if (booted && name === "activity") loadAudit();
+  if (booted) armLockRefresh();
 
   for (const view of VIEWS) {
     byId("view-" + view).classList.toggle("hidden", view !== name);
@@ -278,6 +322,7 @@ async function loadState(connectionId, scriptId) {
   updateTarget();
   showView(state.view);
   booted = true;
+  armLockRefresh();
   setPasswordGate(state.mustChange, state.mustChange);
 }
 
