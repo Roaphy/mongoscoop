@@ -567,7 +567,9 @@ function openSourceForm(id) {
     ? "saved — leave empty to keep it"
     : "password";
   byId("conn-options").value = values ? values.options || "" : "";
-  byId("conn-readonly").checked = Boolean(connection && connection.read_only);
+  // Read only is not a choice for now: the box is always ticked, for a saved
+  // source and for a new one, and the server forces it on a save too.
+  byId("conn-readonly").checked = true;
 
   // The saved connection string comes back with its password masked, so both
   // views show what is stored instead of an empty box.
@@ -620,7 +622,7 @@ function sourcePayload() {
     uri: unchanged || mode === "fields" ? "" : uriField,
     mode,
     groups: pickedConnectionGroups(),
-    read_only: byId("conn-readonly").checked
+    read_only: true,
   };
 }
 

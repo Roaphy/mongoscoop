@@ -14,6 +14,14 @@ import (
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
 
+// runDirect runs code in mongosh with no guard in front of it. The tests use
+// it only to seed and to clean up: every script the tool runs goes through
+// the runner, and the runner now always puts the guard in front.
+func runDirect(ctx context.Context, uri, code string) (string, error) {
+	out, err := exec.CommandContext(ctx, "mongosh", "--quiet", uri, "--eval", code).CombinedOutput()
+	return string(out), err
+}
+
 // TestLiveServer is the only test that talks to a real MongoDB through the real
 // mongosh binary. It is skipped unless MONGOSCOOP_LIVE_URI is set, so the normal
 // suite stays hermetic; CI sets it against a throwaway mongo:7 container.
@@ -33,7 +41,8 @@ func TestLiveServer(t *testing.T) {
 	defer cancel()
 
 	// BSON types on purpose: they are what a real query returns and what the
-	// CSV conversion has to unwrap.
+	// CSV conversion has to unwrap. Seeded direct, because the runner only
+	// reads now; the read itself goes through the runner and its guard.
 	seed := `
 const target = db.getSiblingDB("mongoscoop_test").widgets;
 target.drop();
@@ -41,9 +50,11 @@ target.insertMany([
   { name: "ana", price: NumberDecimal("1.50"), meta: { region: "eg" }, born: new Date("2026-01-02T00:00:00Z") },
   { name: "bo", price: NumberDecimal("2.25"), meta: { region: "de" } }
 ]);
-emit(target.find({}, { _id: 0 }).sort({ name: 1 }).toArray());
 `
-	out, err := mongosh.Runner{}.Run(ctx, uri, seed)
+	if out, err := runDirect(ctx, uri, seed); err != nil {
+		t.Fatalf("seed: %v\n%s", err, out)
+	}
+	out, err := mongosh.Runner{}.Run(ctx, uri, `emit(db.getSiblingDB("mongoscoop_test").widgets.find({}, { _id: 0 }).sort({ name: 1 }).toArray());`)
 	if err != nil {
 		t.Fatalf("the live query failed: %v\nstdout: %s\nstderr: %s", err, out.Stdout, out.Stderr)
 	}
@@ -65,7 +76,7 @@ emit(target.find({}, { _id: 0 }).sort({ name: 1 }).toArray());
 		t.Errorf("csv =\n%q\nwant\n%q", csv.String(), want)
 	}
 
-	if _, err := (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`); err != nil {
+	if _, err := runDirect(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`); err != nil {
 		t.Logf("cleanup: %v", err)
 	}
 }
@@ -118,15 +129,16 @@ func TestLiveReadOnlyGuard(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	// Seed two documents, then run every write through a read-only runner.
-	// Start clean: an earlier interrupted run can leave documents behind.
-	_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
+	// Seed two documents direct (the runner only reads now), then run every
+	// write through the runner. Start clean: an earlier interrupted run can
+	// leave documents behind.
+	_, _ = runDirect(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
 	seed := `db.getSiblingDB("mongoscoop_test").widgets.insertMany([{ n: 1 }, { n: 2 }]);`
-	if _, err := (mongosh.Runner{}).Run(ctx, uri, seed); err != nil {
-		t.Fatalf("seed: %v", err)
+	if out, err := runDirect(ctx, uri, seed); err != nil {
+		t.Fatalf("seed: %v\n%s", err, out)
 	}
 	t.Cleanup(func() {
-		_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
+		_, _ = runDirect(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
 	})
 
 	attacks := []string{
@@ -175,7 +187,9 @@ func TestLiveReadOnlyGuard(t *testing.T) {
 	// Each try gets its own short limit: an uncaught throw in mongosh leaves
 	// the shell open, so the run must fail fast instead of waiting out the
 	// whole test budget.
-	blocked := mongosh.Runner{ReadOnly: true}
+	// No ReadOnly flag here on purpose: even a runner asked to write is
+	// guarded now, so the guard is the only thing between a script and a write.
+	blocked := mongosh.Runner{}
 	for _, code := range attacks {
 		tryCtx, cancelTry := context.WithTimeout(ctx, 30*time.Second)
 		out, err := blocked.Run(tryCtx, uri, code)
@@ -232,9 +246,10 @@ func isTwo(v any) bool {
 	}
 }
 
-// TestLiveReadOnlyReadsNothingElse is the other side: with the guard off the
-// same writes work, so a pass above really is the guard and not the server.
-func TestLiveReadOnlyOffWrites(t *testing.T) {
+// TestLiveLoginCanWriteForGuardTest is the other side of the guard test: the
+// same write works direct in mongosh, so a pass above really is the guard and
+// not the server, and the runner (asked for nothing) refuses the same write.
+func TestLiveLoginCanWriteForGuardTest(t *testing.T) {
 	uri := os.Getenv("MONGOSCOOP_LIVE_URI")
 	if strings.TrimSpace(uri) == "" {
 		t.Skip("set MONGOSCOOP_LIVE_URI to a MongoDB where the login may write")
@@ -245,8 +260,13 @@ func TestLiveReadOnlyOffWrites(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	probe := `db.getSiblingDB("mongoscoop_test").widgets.insertOne({ n: 99 });`
-	if _, err := (mongosh.Runner{}).Run(ctx, uri, probe); err != nil {
-		t.Fatalf("the writable runner could not write (%v); the guard test above would prove nothing", err)
+	if out, err := runDirect(ctx, uri, probe); err != nil {
+		t.Fatalf("this login cannot write direct (%v, %s); the guard test above would prove nothing", err, out)
 	}
-	_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").widgets.deleteMany({ n: 99 });`)
+	defer func() {
+		_, _ = runDirect(ctx, uri, `db.getSiblingDB("mongoscoop_test").widgets.deleteMany({ n: 99 });`)
+	}()
+	if _, err := (mongosh.Runner{}).Run(ctx, uri, probe); err == nil {
+		t.Fatal("the runner wrote with no guard; writing must not be supported")
+	}
 }

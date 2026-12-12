@@ -39,7 +39,10 @@ type Runner struct {
 	Bin string
 
 	// ReadOnly puts the write guard in front of a script, so the script can
-	// only read even when the login may write.
+	// only read even when the login may write. Writing is not supported for
+	// now, so RunText sorts this field out: pass true, false, or nothing, and
+	// the guard goes in front of the script all the same. The field stays, so
+	// a caller that one day may write has a switch to pass.
 	ReadOnly bool
 }
 
@@ -96,6 +99,10 @@ func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) 
 	defer os.RemoveAll(dir)
 
 	path := filepath.Join(dir, "query.js")
+	// The guard is not a choice any more: every script through the runner can
+	// only read, whatever the caller asked for. Set it here, not at each call
+	// site, so a new caller cannot forget it and end up writable by mistake.
+	r.ReadOnly = true
 	script := prelude + "\n"
 	if r.ReadOnly {
 		script += guardPrelude + "\n"

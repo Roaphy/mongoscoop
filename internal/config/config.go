@@ -93,6 +93,10 @@ type Connection struct {
 
 	// ReadOnly stops every write from this connection, even when the login
 	// itself may write. The runner puts a guard in front of each script.
+	// Writing is not supported for now, so normalize turns it on for every
+	// connection: an old file, a hand-edited file, and a saved form all load
+	// as read-only. The key stays in the file, so a later version can bring
+	// the switch back without a migration.
 	ReadOnly bool `json:"read_only,omitempty"`
 
 	// Groups are the groups this connection is for: every account in one of them
@@ -463,6 +467,9 @@ func (c *Config) Save() error {
 }
 
 func (c *Connection) normalize() {
+	// Read only is the rule for now, not a choice: turn it on here, the one
+	// place every loaded, saved and hand-written connection passes through.
+	c.ReadOnly = true
 	c.Host = strings.Trim(strings.TrimSpace(c.Host), "[]")
 	c.Port = strings.TrimSpace(c.Port)
 	if c.Port == "" {

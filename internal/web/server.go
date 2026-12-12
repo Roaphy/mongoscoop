@@ -516,6 +516,8 @@ type connectionBody struct {
 	Mode         string `json:"mode"`
 
 	// ReadOnly stops every write from this connection, even for a powerful login.
+	// Writing is not supported for now, so a save ignores a false here and
+	// stores true: no request can make a connection writable.
 	ReadOnly bool `json:"read_only"`
 
 	// Groups are the groups the connection is for; none keeps it to the
@@ -553,7 +555,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
-		ReadOnly:     body.ReadOnly,
+		ReadOnly:     true,
 		Groups:       body.Groups,
 	}
 	var saved config.Connection

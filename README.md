@@ -190,7 +190,9 @@ nothing.
 
 ## The MongoDB user
 
-Use a read-only login: a script is code, so it can only do what its login may do.
+Use a read-only login. The tool stops writes itself for now (see below), and a
+login that cannot write at all is stronger still: a script is code, so it can
+only do what its login may do.
 
 ```javascript
 // mongosh "mongodb://admin:PASSWORD@127.0.0.1:27017/admin?authSource=admin"
@@ -228,9 +230,11 @@ may use it. A new data source starts with **public** ticked, the same way a new
 account joins public; untick every box to keep it to the administrators, who see
 every data source anyway.
 
-Tick **Read only** to stop every write from a data source. Mongo Scoop stops
-the write commands in `mongosh`, before your script runs, so a powerful login
-still cannot change the data through this tool. Reads work as before.
+Every data source is **read only** for now, and writing is not supported.
+Mongo Scoop stops the write commands in `mongosh`, before your script runs, so
+even a powerful login cannot change the data through this tool. The **Read
+only** box in the form is always ticked, and a save stores it that way. Reads
+work as before.
 
 ## Run a query
 
@@ -390,8 +394,10 @@ a warning: nothing is committed, tagged or released while a check fails.
 ## Security
 
 Loopback by default, and a POST from another origin is refused. One query runs at
-a time. The MongoDB login is what stops a write — the "Are you sure?" prompt is a
-reminder, not a permission check. The password is passed to `mongosh` in its
+a time. Every data source is read only for now, so the tool itself stops a write
+before the script runs. A read-only login is a second wall behind it, and the
+"Are you sure?" prompt is only a reminder, not a permission check. The password
+is passed to `mongosh` in its
 command line, so `ps` on the host can see it during a run: another reason for a
 read-only login.
 

@@ -100,10 +100,11 @@ exit 0
   box locked, so adding the next person needed another click. The form now clears
   and is ready for the next account; an account that was edited stays open in its
   own name.
-- New: a Read only switch on each data source. When it is on, a guard in mongosh stops every write before the script runs — write methods, write commands, dropDatabase, createUser and $out/$merge — even when the MongoDB login can write. Reads work as before.
+- Changed: every data source is read only now, and writing is not supported. The guard runs in front of every script, the Read only box in the form is always ticked and locked, and a save stores it that way, so no data source can be made writable. Reads work as before.
 - Fixed: the guard now also stops writes through a second connection (connect, new Mongo), through the internal _mongo and _database handles, through a direct call on the object behind a collection, and through require("child_process").
 - Fixed: a read-only run no longer hangs at the end. mongosh calls close when it exits, and the guard now lets close pass.
 - Fixed: runCommand with a read command (find, ping, listDatabases) works again on a read-only source; only the write commands are stopped.
+- Fixed: saving a data source left the edit form open. The form now closes and the list shows that the source was saved.
 
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
 - New: the Shape card on the Export page. A collection has no table definition

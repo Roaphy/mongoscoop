@@ -215,8 +215,9 @@ func TestLegacyOwnerBecomesTheGroup(t *testing.T) {
 	}
 }
 
-// Security: read_only must survive a save and a load, or an upgrade would
-// quietly make a read-only source writable again.
+// Security: every source is read-only for now, so a save and a load must
+// never produce a writable one. A source saved with no flag (an old file, the
+// older form) loads read-only, and the file it writes back says so.
 func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg, err := Load(path)
@@ -224,7 +225,7 @@ func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.PutConnection(Connection{Name: "Locked", Host: "localhost", Port: "27017", ReadOnly: true})
-	cfg.PutConnection(Connection{Name: "Open", Host: "localhost", Port: "27017"})
+	cfg.PutConnection(Connection{Name: "NoFlag", Host: "localhost", Port: "27017"})
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -232,13 +233,11 @@ func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	locked, ok := back.FindConnection("Locked")
-	if !ok || !locked.ReadOnly {
-		t.Fatalf("read_only lost in a save/load round trip: %+v", locked)
-	}
-	opened, ok := back.FindConnection("Open")
-	if !ok || opened.ReadOnly {
-		t.Fatalf("a writable source became read-only: %+v", opened)
+	for _, name := range []string{"Locked", "NoFlag"} {
+		conn, ok := back.FindConnection(name)
+		if !ok || !conn.ReadOnly {
+			t.Fatalf("source %s is not read-only after a save/load round trip: %+v", name, conn)
+		}
 	}
 	// The file itself carries the flag, so a hand-checked config shows it.
 	raw, err := os.ReadFile(path)

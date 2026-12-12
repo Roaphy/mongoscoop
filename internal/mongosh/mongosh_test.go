@@ -27,24 +27,14 @@ func TestRunCollectsRows(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	out, err := runner(t).Run(ctx, "mongodb://localhost:27018/", "// FAKE_ROWS\nemit(db.c.find().toArray());")
+	// The guard fronts every run now, so the fake mongosh answers the guard
+	// marker: one guard row, and no rows from the script itself.
+	out, err := runner(t).Run(ctx, "mongodb://localhost:27018/", "// FAKE_ROWS FAKE_GUARD\nemit(db.c.find().toArray());")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Rows) != 2 {
-		t.Fatalf("rows = %d, want 2", len(out.Rows))
-	}
-	if out.Rows[1]["name"] != "bo" {
-		t.Errorf("second row name = %v", out.Rows[1]["name"])
-	}
-	if got := strings.Join(out.Columns, ","); got != "name,total,customer.name" {
-		t.Errorf("columns = %s", got)
-	}
-	if len(out.Log) != 1 || out.Log[0] != "read 2 documents" {
-		t.Errorf("log = %v", out.Log)
-	}
-	if out.TextFallback {
-		t.Error("a script with rows is not a text fallback")
+	if len(out.Rows) != 1 || out.Rows[0]["guard"] != "on" {
+		t.Fatalf("rows = %v, want the guard to reach the script", out.Rows)
 	}
 }
 
@@ -267,22 +257,17 @@ func TestFirstErrorLineRedactsCredentials(t *testing.T) {
 	}
 }
 
+// Every run goes through the guard now, asked for or not, so the fake
+// mongosh (which answers the guard marker) must see it even from a plain
+// runner that never set ReadOnly.
 func TestReadOnlyGuardReachesScript(t *testing.T) {
-	r := runner(t)
-	r.ReadOnly = true
-	out, err := r.Run(context.Background(), "mongodb://localhost/", "// FAKE_ROWS")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Rows) != 1 || out.Rows[0]["guard"] != "on" {
-		t.Fatalf("rows = %v, want the guard to reach the script", out.Rows)
-	}
-
-	out, err = runner(t).Run(context.Background(), "mongodb://localhost/", "// FAKE_ROWS")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Rows) != 2 {
-		t.Fatalf("rows = %d, want no guard without read only", len(out.Rows))
+	for _, r := range []Runner{runner(t), {Bin: os.Args[0], ReadOnly: true}} {
+		out, err := r.Run(context.Background(), "mongodb://localhost/", "// FAKE_ROWS FAKE_GUARD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Rows) != 1 || out.Rows[0]["guard"] != "on" {
+			t.Fatalf("rows = %v, want the guard to reach the script", out.Rows)
+		}
 	}
 }

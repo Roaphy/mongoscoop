@@ -78,11 +78,23 @@ func Main() int {
 		fmt.Println(columns + `["invoice","amount"]`)
 		fmt.Println(rows + `[{"invoice":"007","amount":12.5},{"invoice":"0042","amount":7}]`)
 		return 0
-	case strings.Contains(script, "__MONGOSCOOP_READ_ONLY__"):
+	// The guard fronts every script now, so its marker is in every file. Only
+	// a script that asks for the guard's answer by name gets it; the marker
+	// alone must not shadow the FAKE_ROWS answer below.
+	case strings.Contains(script, "FAKE_GUARD"):
 		fmt.Println(columns + `["guard"]`)
 		fmt.Println(rows + `[{"guard":"on"}]`)
 		return 0
 	case strings.Contains(script, "FAKE_ROWS"):
+		// The guard now fronts every script, so the marker is always somewhere
+		// in the text; only the part after it belongs to the script this test
+		// sent. A test that wants the guard's own answer asks for it by name.
+		body := script[strings.LastIndex(script, "FAKE_ROWS"):]
+		if strings.Contains(body, "FAKE_GUARD") {
+			fmt.Println(columns + `["guard"]`)
+			fmt.Println(rows + `[{"guard":"on"}]`)
+			return 0
+		}
 		fmt.Println("read 2 documents")
 		fmt.Println(columns + `["name","total","customer.name"]`)
 		fmt.Println(rows + `[{"name":"ana","total":12.5,"customer":{"name":"ACME"}},{"name":"bo","total":21,"customer":{"name":"Beta"}}]`)
