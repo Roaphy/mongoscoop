@@ -248,7 +248,9 @@ type userBody struct {
 
 	// Original is the name the form opened. It is the same as Username when that
 	// account is being changed, which is how an edit is told from a new account
-	// that asks for a name already in use.
+	// that asks for a name already in use. A request may also omit it: then
+	// a save with no new password is an edit of the named account, and a save
+	// with a new password for an existing name stays refused, as before.
 	Original string `json:"original"`
 }
 
@@ -294,7 +296,13 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	existing, isExisting := s.cfg.FindUser(username)
 	// A name is used by one account only. Press Edit to change an existing one.
-	if isExisting && !strings.EqualFold(strings.TrimSpace(body.Original), existing.Username) {
+	// A page that sends no original at all is an older cached script: its row
+	// button sends the account back with no password, and that save is an
+	// edit, not a second account. A save with a new password still needs the
+	// name the form opened, so an accidental repeat cannot reset a password.
+	original := strings.TrimSpace(body.Original)
+	if isExisting && !strings.EqualFold(original, existing.Username) &&
+		!(original == "" && body.Password == "") {
 		s.mu.Unlock()
 		writeError(w, http.StatusBadRequest, "the username "+existing.Username+" is already taken")
 		return

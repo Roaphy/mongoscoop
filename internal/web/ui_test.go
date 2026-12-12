@@ -48,6 +48,13 @@ func TestPageServesTheNewControls(t *testing.T) {
 	if strings.Contains(page, `id="settings-site"`) {
 		t.Error("the page still has the site name box")
 	}
+	// The page asks for the script and sheet by version, so a browser cannot
+	// keep the old bytes under the same name after a deploy.
+	for _, want := range []string{`src="/assets/app.js?v=`, `href="/assets/style.css?v=`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page does not ask for %s by version", want)
+		}
+	}
 }
 
 // The script that runs the page holds the behaviour a request test cannot reach:

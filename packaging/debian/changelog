@@ -49,6 +49,12 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
   * Fixed: a data source name could be very long and break the table. A
     name is now limited to 25 characters. A real password typed in a name
     is masked as *** before it is saved or shown.
+  * Fixed: Activate and Deactivate looked dead in a browser with an old
+    cached page script. The old script sent no original name, so the
+    server refused the save as a taken name and the status stayed the
+    same. A save with no original and no new password is now taken as
+    an edit of that account. The page now asks for its script and sheet
+    with the version, so the browser cannot keep the old bytes.
   * Changed: a locked account now shows that the lock is timed, with the
     time it opens by itself. The tag reads Locked (timed) and the clock
     time. The sign-in page says the same. An administrator can press

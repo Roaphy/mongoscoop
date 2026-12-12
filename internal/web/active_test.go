@@ -77,6 +77,31 @@ func TestATurnedOffAccountCannotSignIn(t *testing.T) {
 	}
 }
 
+// An old cached page script sends no original with the row save: no
+// password, just the account back with Active changed. The server must
+// take that as an edit, not as a second account, or Activate and
+// Deactivate look dead in that browser while the new script works.
+func TestRowSaveWithNoOriginalStillWorks(t *testing.T) {
+	_, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	savedUser(t, handler, "sara2", "sales")
+
+	body := `{"username":"sara2","role":"user","groups":["sales"],"active":false}`
+	if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusOK {
+		t.Fatalf("row save with no original, off: %d %s", recorder.Code, recorder.Body)
+	}
+	if recorder := signedOut(handler).post(t, "/api/login", `{"username":"sara2","password":"sara2-chosen-pass"}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("sign in after the no-original save: %d", recorder.Code)
+	}
+	body = `{"username":"sara2","role":"user","groups":["sales"],"active":true}`
+	if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusOK {
+		t.Fatalf("row save with no original, on: %d %s", recorder.Code, recorder.Body)
+	}
+	if code := signedOut(handler).post(t, "/api/login", `{"username":"sara2","password":"sara2-chosen-pass"}`).Code; code != http.StatusOK {
+		t.Fatalf("sign in after the no-original reactivate: %d", code)
+	}
+}
+
 func TestAnAccountStartsActive(t *testing.T) {
 	_, handler := newTestServer(t, "")
 	boss := admin(t, handler)
