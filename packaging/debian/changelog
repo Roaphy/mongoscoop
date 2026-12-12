@@ -1,36 +1,62 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
-  * New: the Shape card on the Export page. A collection has no table
-    definition to read, so the card builds one from a sample of the documents:
-    a diagram of the objects and the lists of objects inside them, a table
-    definition with every field, its type, whether it is always or only
-    sometimes filled, and example values. (1dbf07a)
-  * New: a list of the fields under the definition, and one click on a row puts
-    that field into the search. (1dbf07a)
+  * New: the Shape card on the Export page reads one collection and shows what
+    it holds: a diagram of the objects inside it, a definition in mongosh
+    style, and a list of the fields with example values. (1dbf07a)
+  * New: one click on a field in that list puts the field into a search.
+    (1dbf07a)
   * New: Search by value. Pick a field, an operator that fits its type, and a
-    value; add rows and combine them with AND or OR. (1dbf07a)
-  * New: Use in Export puts the query the card writes into the Script box, and
-    Copy puts a field or a whole script on the clipboard. (1dbf07a, 3f85f9f)
-  * New: printed comma-separated text becomes a cell per value, one name
-    belongs to one script, and the install restarts the service. (4749c1c)
-  * New: the header box, the database named in the query it writes, and Order
-    by in the search. (8bc402c)
-  * New: every run is an Excel file by default and each cell keeps its type,
-    so a code like 007 stays 007. A long query keeps the session open until
-    its answer comes. (d264999)
-  * Changed: the page picks the file type, Excel by default or a plain CSV,
-    and History marks every run Excel or CSV. (83e421f)
-  * Changed: New group stands in the head of the Groups card. (000dcae)
+    value. Add more rows and join them with AND or OR. (1dbf07a)
+  * New: Use in Export puts the query the card writes into the Script box,
+    where it can be read, saved, shared and run like any other script.
+    (1dbf07a)
+  * New: the card has a database picker and a collection picker, read through
+    the data source with the login it already holds. (1dbf07a)
+  * New: Copy puts a field or a whole script on the clipboard. (3f85f9f)
+  * New: a run belongs to the server. Closing the page no longer stops it: the
+    query finishes, the file is saved, and the run is in History at the next
+    sign-in. (3f85f9f)
+  * New: a script that prints comma-separated lines gets one cell per value,
+    and its first line names the columns. (4749c1c)
+  * New: a box on the Run card says whether the first printed line names the
+    columns. (8bc402c)
+  * New: Order by in Search by value sorts the rows before the limit is taken.
+    (8bc402c)
+  * New: the page picks the file type: an Excel file by default, or a plain
+    CSV file for another tool. (83e421f)
+  * Changed: every run makes an Excel file, so each cell keeps its type. A code
+    like 007 stays 007, and a long number keeps every digit. (d264999)
+  * Changed: the query the Shape card writes names its database, so it reads
+    the collection it showed and not the database of the connection string.
+    (8bc402c)
+  * Changed: a whole number of more than 15 digits stays text, so Excel shows
+    every digit and not 1.32E+19. (8bc402c)
+  * Changed: a code like 007 or 007.5 stays text, while 0.5 stays a number.
+    (3f85f9f)
+  * Changed: the two boxes on the Run card and the Excel-friendly setting are
+    gone, because the Excel file keeps the type of every cell. (d264999)
+  * Changed: two scripts of one person cannot share a name. (4749c1c)
+  * Changed: the package restarts the service on an upgrade, so the browser
+    sees the new pages. (4749c1c)
+  * Changed: New user and New group stand together at the top right of Users.
+    (2d2bb97)
   * Changed: the Groups title and its New group button stand outside the box,
-    as they do for Users. (530a2e9)
-  * Fixed: the share menu lists public once and shows a share to public as
-    Public, and the Password card has no rule above Save password. (65185b0)
-  * Fixed: the sign-in cookie comes again on every signed-in request, so the
-    browser stays signed in for the whole idle time. (2d2bb97)
-  * Fixed: the activity check follows the idle setting, and a scroll, a mouse
-    move or a touch counts as activity. (3a11f61)
+    as they do for Users. (530a2e9, 000dcae, 3a11f61)
+  * Changed: a message about a script shows under its own card. (8bc402c)
+  * Changed: the footer says 2025. (4749c1c)
+  * Fixed: a query that returns no rows no longer breaks the page. (3f85f9f)
+  * Fixed: a long run or a long script no longer signs the browser out. A
+    request that is still running holds the session open. (d264999)
+  * Fixed: the browser stays signed in for the whole idle time. (2d2bb97)
+  * Fixed: a scroll, a mouse move or a touch counts as use, so a short idle
+    time does not sign a reader out. (3a11f61)
+  * Fixed: the share menu shows a share to public once, as Public. (65185b0)
+  * Fixed: the Save password button sits right under its fields. (65185b0)
+  * Docs: the README explains how to upgrade an installed package. (907ebe9)
   * Docs: the README opens with a moving tour of the page, and the same tour is
     a 32-second video beside it. (e0a6e53, d9ff2be)
+  * Docs: the README has a new screenshot of the Shape card, taken on the demo
+    server against the sales collection. (d000316)
 
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000
 
