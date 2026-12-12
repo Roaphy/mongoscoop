@@ -79,12 +79,10 @@ const (
 	SharePublic  = "public"
 )
 
-// MaxConnectionName is the longest data source name the page holds. It is
-// long enough for a masked connection string such as
-// mongodb://user:***@host:27017/db?authSource=admin (about 60 letters),
-// and short enough that the name stays readable in the table and in the
-// menus.
-const MaxConnectionName = 80
+// MaxConnectionName is the longest data source name the page holds. A
+// short label is enough here; the server, database, and login already have
+// their own columns, so a whole connection string as a name is not needed.
+const MaxConnectionName = 25
 
 // Connection is one MongoDB server plus the login to use on it.
 type Connection struct {

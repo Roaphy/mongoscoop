@@ -39,34 +39,34 @@ func TestSaveConnectionAsURIString(t *testing.T) {
 
 func TestConnectionStringAsNameIsMaskedAndLimited(t *testing.T) {
 	handler := newServer(t, "")
-	maskedName := "mongodb://testuser:***@127.0.0.1:27017/sales?authSource=admin"
 	recorder := post(t, handler, "/api/connection",
-		`{"name":"`+maskedName+`","mode":"fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass"}`)
+		`{"name":"Reporting replica","mode":"fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass"}`)
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("save with a masked string name: %d %s", recorder.Code, recorder.Body)
+		t.Fatalf("save with a short name: %d %s", recorder.Code, recorder.Body)
 	}
 	state := get(t, handler, "/api/state").Body.String()
-	if !strings.Contains(state, `"name":"`+maskedName+`"`) {
-		t.Errorf("the saved name is not the masked string: %s", state)
+	if !strings.Contains(state, `"name":"Reporting replica"`) {
+		t.Errorf("the saved name is not the short name: %s", state)
 	}
 
-	// A real password in the name is masked before it is saved or shown.
-	secret := "mongodb://boss:bosspass@db.internal:27017/sales?authSource=admin"
+	// A real password in the name, in a name short enough for the limit, is
+	// masked before it is saved or shown.
+	secret := "mongodb://b:pw@h/db"
 	recorder = post(t, handler, "/api/connection",
 		`{"name":"`+secret+`","mode":"fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("save with a secret string name: %d %s", recorder.Code, recorder.Body)
 	}
 	state = get(t, handler, "/api/state").Body.String()
-	if strings.Contains(state, "bosspass") {
+	if strings.Contains(state, "bosspass") || strings.Contains(state, ":pw@") {
 		t.Errorf("a real password from the name reached the page: %s", state)
 	}
-	if !strings.Contains(state, "mongodb://boss:***@db.internal:27017/sales?authSource=admin") {
+	if !strings.Contains(state, "mongodb://b:***@h/db") {
 		t.Errorf("the masked name is missing: %s", state)
 	}
 
 	// A very long name is cut to the limit, not refused and not kept whole.
-	long := strings.Repeat("n", 110)
+	long := strings.Repeat("n", 40)
 	recorder = post(t, handler, "/api/connection",
 		`{"name":"`+long+`","mode":"fields","host":"localhost","port":"27018","database":"sales","username":"testuser","password":"testpass"}`)
 	if recorder.Code != http.StatusOK {
@@ -76,11 +76,11 @@ func TestConnectionStringAsNameIsMaskedAndLimited(t *testing.T) {
 	if strings.Contains(state, `"name":"`+long+`"`) {
 		t.Errorf("the long name was kept whole: %s", state)
 	}
-	if !strings.Contains(state, `"name":"`+strings.Repeat("n", 80)+`"`) {
-		t.Errorf("the name was not cut to 80 letters: %s", state)
+	if !strings.Contains(state, `"name":"`+strings.Repeat("n", 25)+`"`) {
+		t.Errorf("the name was not cut to 25 letters: %s", state)
 	}
-	if page := get(t, handler, "/").Body.String(); !strings.Contains(page, `maxlength="80"`) {
-		t.Error("the Name box has no 80-letter limit in the page")
+	if page := get(t, handler, "/").Body.String(); !strings.Contains(page, `maxlength="25"`) {
+		t.Error("the Name box has no 25-letter limit in the page")
 	}
 }
 
