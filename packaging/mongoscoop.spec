@@ -147,11 +147,6 @@ exit 0
   does not sign a reader out. (3a11f61)
 - Fixed: the share menu shows a share to public once, as Public. (65185b0)
 - Fixed: the Save password button sits right under its fields. (65185b0)
-- Docs: the README explains how to upgrade an installed package. (907ebe9)
-- Docs: the README opens with a moving tour of the page, and the same tour is a
-  32-second video beside it. (e0a6e53, d9ff2be)
-- Docs: the README has a new screenshot of the Shape card, taken on the demo
-  server against the sales collection. (d000316)
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an
