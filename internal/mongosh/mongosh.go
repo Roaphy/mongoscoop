@@ -508,14 +508,32 @@ const __mro_col_blocked = new Set([
   "insertOne", "insertMany", "updateOne", "updateMany", "replaceOne",
   "findOneAndUpdate", "findOneAndReplace", "findOneAndDelete",
   "deleteOne", "deleteMany", "insert", "update", "remove", "save",
-  "bulkWrite", "createIndex", "createIndexes", "drop", "dropIndex",
-  "dropIndexes", "renameCollection", "mapReduce",
-  "initializeOrderedBulkWrite", "initializeUnorderedBulkWrite"
+  "bulkWrite", "createIndex", "createIndexes", "ensureIndex", "_createIndexes",
+  "createSearchIndex", "updateSearchIndex", "dropSearchIndex",
+  "drop", "dropIndex", "dropIndexes", "hideIndex", "unhideIndex",
+  "renameCollection", "mapReduce", "convertToCapped",
+  "initializeOrderedBulkWrite", "initializeUnorderedBulkWrite",
+  "initializeOrderedBulkOp", "initializeUnorderedBulkOp",
+  "compactStructuredEncryptionData"
 ]);
 const __mro_db_blocked = new Set([
-  "createCollection", "dropDatabase", "renameCollection", "source",
-  "loadServerScripts", "startTransaction", "commitTransaction",
-  "abortTransaction", "shutdownServer", "executeDbAdminCommand"
+  "createCollection", "createEncryptedCollection", "createView",
+  "dropDatabase", "renameCollection", "source", "loadServerScripts",
+  "startTransaction", "commitTransaction", "abortTransaction",
+  "shutdownServer", "executeDbAdminCommand",
+  "createUser", "updateUser", "changeUserPassword", "dropUser", "dropAllUsers",
+  "grantRolesToUser", "revokeRolesFromUser",
+  "createRole", "updateRole", "dropRole", "dropAllRoles",
+  "grantRolesToRole", "revokeRolesFromRole",
+  "grantPrivilegesToRole", "revokePrivilegesFromRole",
+  "cloneDatabase", "cloneCollection", "copyDatabase",
+  "fsyncLock", "fsyncUnlock", "setProfilingLevel", "setLogLevel",
+  "killOp"
+]);
+// close is not blocked: mongosh calls it on exit, and blocking it makes the
+// shell wait instead of ending, which hangs every read-only run.
+const __mro_mongo_blocked = new Set([
+  "connect", "bulkWrite", "use"
 ]);
 const __mro_commands = new Set([
   "insert", "update", "delete", "create", "drop", "dropdatabase",
@@ -526,9 +544,22 @@ const __mro_commands = new Set([
   "createuser", "dropuser", "updateuser", "createrole", "droprole",
   "updaterole", "grantrolestouser", "revokerolestouser",
   "grantrolestorole", "revokerolestorole",
-  "reshardcollection", "movechunk", "split",
-  "cleanuporphaned", "fsync", "shutdown", "killop", "setparameter"
+  "grantprivilegestoRole", "revokeprivilegestoRole",
+  "createcollection", "createencryptedcollection", "createview",
+  "createindexes",
+  "reshardcollection", "movechunk", "split", "mergechunks",
+  "cleanuporphaned", "fsync", "shutdown", "killop", "setparameter",
+  "updateuser", "changeuserpassword", "dropallusers", "dropallroles",
+  "validate", "repairdatabase", "cloneCollection", "clonecollection",
+  "copydatabase", "setloglevel", "setprofilinglevel"
 ]);
+function __mro_blocked_obj(name) {
+  const fn = function () { __mro_stop(name); };
+  return new Proxy(fn, {
+    get: function () { __mro_stop(name); },
+    apply: function () { __mro_stop(name); }
+  });
+}
 function __mro_scan_stages(stages) {
   if (!Array.isArray(stages)) return;
   for (let i = 0; i < stages.length; i++) {
@@ -539,6 +570,18 @@ function __mro_scan_stages(stages) {
         if (keys[j] === "$out" || keys[j] === "$merge") __mro_stop(keys[j]);
       }
     }
+  }
+}
+function __mro_deep_scan(value, depth) {
+  if (!value || typeof value !== "object" || depth > 4) return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) __mro_deep_scan(value[i], depth + 1);
+    return;
+  }
+  const keys = Object.keys(value);
+  for (let j = 0; j < keys.length; j++) {
+    if (keys[j] === "$out" || keys[j] === "$merge") __mro_stop(keys[j]);
+    __mro_deep_scan(value[keys[j]], depth + 1);
   }
 }
 function __mro_scan_command(cmd) {
@@ -555,8 +598,12 @@ function __mro_scan_command(cmd) {
   }
 }
 function __mro_wrap_collection(coll) {
+  if (!coll || typeof coll !== "object") return coll;
   return new Proxy(coll, {
     get: function (target, prop) {
+      if (prop === "_database" || prop === "_mongo" || prop === "__proto__" || prop === "constructor") {
+        return __mro_blocked_obj(String(prop));
+      }
       const value = Reflect.get(target, prop);
       if (typeof value !== "function") return value;
       const name = String(prop);
@@ -565,21 +612,28 @@ function __mro_wrap_collection(coll) {
       }
       if (name === "aggregate") {
         return function () {
-          __mro_scan_stages(arguments[0]);
+          for (let a = 0; a < arguments.length; a++) __mro_deep_scan(arguments[a], 0);
           return Reflect.apply(value, target, arguments);
         };
+      }
+      if (name === "getDB") {
+        return function () { return __mro_wrap_db(Reflect.apply(value, target, arguments)); };
+      }
+      if (name === "getMongo") {
+        return function () { return __mro_wrap_mongo(Reflect.apply(value, target, arguments)); };
       }
       return function () { return Reflect.apply(value, target, arguments); };
     }
   });
 }
 function __mro_wrap_session(session) {
+  if (!session || typeof session !== "object") return session;
   return new Proxy(session, {
     get: function (target, prop) {
       const value = Reflect.get(target, prop);
       if (typeof value !== "function") return value;
       const name = String(prop);
-      if (name === "withTransaction" || name === "commitTransaction" || name === "abortTransaction") {
+      if (name === "withTransaction" || name === "commitTransaction" || name === "abortTransaction" || name === "startTransaction") {
         return function () { __mro_stop(name); };
       }
       return function () { return Reflect.apply(value, target, arguments); };
@@ -587,14 +641,19 @@ function __mro_wrap_session(session) {
   });
 }
 function __mro_wrap_mongo(mongo) {
+  if (!mongo || typeof mongo !== "object") return mongo;
   return new Proxy(mongo, {
     get: function (target, prop) {
       const value = Reflect.get(target, prop);
       if (typeof value !== "function") return value;
       const name = String(prop);
+      if (__mro_mongo_blocked.has(name)) {
+        return function () { __mro_stop(name); };
+      }
       return function () {
         const reply = Reflect.apply(value, target, arguments);
         if (name === "getDB") return __mro_wrap_db(reply);
+        if (name === "getCollection") return __mro_wrap_collection(reply);
         if (name === "startSession") return __mro_wrap_session(reply);
         return reply;
       };
@@ -602,41 +661,84 @@ function __mro_wrap_mongo(mongo) {
   });
 }
 function __mro_wrap_db(database) {
+  if (!database || typeof database !== "object") return database;
   return new Proxy(database, {
     get: function (target, prop) {
+      if (typeof prop !== "string") return Reflect.get(target, prop);
+      if (prop === "_mongo" || prop === "__proto__" || prop === "constructor" || prop === "_collections") {
+        return __mro_blocked_obj(prop);
+      }
       const value = Reflect.get(target, prop);
-      if (typeof prop !== "string") return value;
       if (typeof value === "function") {
         const name = prop;
         if (__mro_db_blocked.has(name)) {
           return function () { __mro_stop(name); };
         }
         return function () {
-          if (name === "runCommand" || name === "adminCommand" || name === "runCommandRaw") {
+          if (name === "runCommand" || name === "adminCommand" || name === "runCommandRaw" || name === "runReadCommand" || name === "runAdminReadCommand" || name === "aggregate") {
             __mro_scan_command(arguments[0]);
+            if (name === "aggregate") {
+              for (let a = 0; a < arguments.length; a++) __mro_deep_scan(arguments[a], 0);
+            }
           }
           const reply = Reflect.apply(value, target, arguments);
           if (name === "getCollection") return __mro_wrap_collection(reply);
           if (name === "getSiblingDB") return __mro_wrap_db(reply);
           if (name === "getMongo") return __mro_wrap_mongo(reply);
+          if (name === "getCollectionNames" || name === "getCollectionInfos") return reply;
           return reply;
         };
       }
       if (value && typeof value === "object" && typeof value.insertOne === "function") {
         return __mro_wrap_collection(value);
       }
+      if (value && typeof value === "object" && typeof value.runCommand === "function" && typeof value.getSiblingDB === "function") {
+        return __mro_wrap_db(value);
+      }
       return value;
     }
   });
 }
-globalThis.Mongo = function () {
-  __mro_stop("new Mongo(...)");
-};
+function __mro_scan_method_name(name) {
+  if (__mro_col_blocked.has(name) || __mro_db_blocked.has(name) || __mro_mongo_blocked.has(name)) return true;
+  const low = name.toLowerCase();
+  return low.startsWith("insert") || low.startsWith("update") || low.startsWith("delete") ||
+    low.startsWith("create") || low.startsWith("drop") || low.startsWith("remove") ||
+    low === "save" || low === "bulkwrite" || low.startsWith("rename") ||
+    low.startsWith("grant") || low.startsWith("revoke") || low.startsWith("clone") ||
+    low.startsWith("copy") || low.startsWith("shutdown") || low.startsWith("fsync") ||
+    low.startsWith("mapreduce");
+}
+try {
+  const __mro_dbc = db.constructor;
+  const __mro_collc = db.getCollection("x").constructor;
+  const __mro_mongoc = db.getMongo().constructor;
+  for (const proto of [__mro_dbc && __mro_dbc.prototype, __mro_collc && __mro_collc.prototype, __mro_mongoc && __mro_mongoc.prototype]) {
+    if (!proto) continue;
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      if (__mro_scan_method_name(name)) {
+        try { Object.defineProperty(proto, name, { value: function () { __mro_stop(name); }, writable: true, configurable: true }); } catch (e) {}
+      }
+    }
+  }
+} catch (e) {}
+try { delete globalThis.connect; } catch (e) {}
+try { globalThis.connect = function () { __mro_stop("connect"); }; } catch (e) {}
+try { globalThis.Mongo = function () { __mro_stop("new Mongo(...)"); }; } catch (e) {}
+try {
+  const __mro_req = globalThis.require;
+  if (typeof __mro_req === "function") {
+    globalThis.require = function (name) {
+      if (typeof name === "string" && (name === "child_process" || name.startsWith("node:child_process"))) {
+        __mro_stop("require(\"" + name + "\")");
+      }
+      return __mro_req.apply(this, arguments);
+    };
+  }
+} catch (e) {}
 try {
   globalThis.db = __mro_wrap_db(globalThis.db);
-} catch (e) {
-  // No database in this shell. There is nothing to guard.
-}
+} catch (e) {}
 // ----- your script -----`
 
 // footer reports what emit() collected.

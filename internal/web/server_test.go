@@ -867,3 +867,68 @@ func TestReadOnlyConnectionIsSavedAndGuarded(t *testing.T) {
 		t.Fatalf("read-only run did not get the guard: %s", run.Body)
 	}
 }
+
+// Security: a standard user cannot turn the switch off, and cannot save a
+// read-only source as a writable one. Only an administrator changes it.
+func TestReadOnlySwitchIsAdministratorOnly(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler) // writable source
+
+	// Make it read-only as the administrator.
+	rec := boss.post(t, "/api/connection",
+		`{"id":"`+id+`","name":"Reporting","host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"testuser","password":"testpass","read_only":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("administrator could not set read_only: %d %s", rec.Code, rec.Body)
+	}
+
+	sara := savedUser(t, handler, "sara", "sales")
+	// sara has no group on this source, so she cannot even see it.
+	if rec := sara.post(t, "/api/connection",
+		`{"id":"`+id+`","name":"Reporting","host":"localhost","read_only":false}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("standard user changing read_only: %d, want 403", rec.Code)
+	}
+	if rec := sara.post(t, "/api/connection",
+		`{"name":"mine","host":"localhost","read_only":false}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("standard user adding a writable source: %d, want 403", rec.Code)
+	}
+
+	// The source is still read-only for the administrator.
+	state := boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"read_only":true`) {
+		t.Fatalf("read_only was turned off by a standard user: %s", state)
+	}
+	run := boss.post(t, "/api/run", `{"connection_id":"`+id+`","code":"// anything"}`)
+	if !strings.Contains(run.Body.String(), `"columns":["guard"]`) {
+		t.Fatalf("run after the attack did not get the guard: %s", run.Body)
+	}
+}
+
+// Security: a standard user who is given a read-only source can run it, and the
+// run still gets the guard, so she cannot write through it.
+func TestReadOnlyGuardAppliesToStandardUserRuns(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	rec := boss.post(t, "/api/connection",
+		`{"name":"Given","host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"boss","password":"testpass","groups":["sales"],"read_only":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save read-only source: %d %s", rec.Code, rec.Body)
+	}
+	var answer struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	sara := savedUser(t, handler, "sara", "sales")
+	state := sara.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"read_only":true`) {
+		t.Fatalf("sara does not see the read-only flag: %s", state)
+	}
+	run := sara.post(t, "/api/run", `{"connection_id":"`+answer.ID+`","code":"// anything"}`)
+	if !strings.Contains(run.Body.String(), `"columns":["guard"]`) {
+		t.Fatalf("standard user run did not get the guard: %s", run.Body)
+	}
+}

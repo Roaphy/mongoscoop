@@ -214,3 +214,38 @@ func TestLegacyOwnerBecomesTheGroup(t *testing.T) {
 		t.Errorf("a source with no assignment = %q, want no group", got)
 	}
 }
+
+// Security: read_only must survive a save and a load, or an upgrade would
+// quietly make a read-only source writable again.
+func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PutConnection(Connection{Name: "Locked", Host: "localhost", Port: "27017", ReadOnly: true})
+	cfg.PutConnection(Connection{Name: "Open", Host: "localhost", Port: "27017"})
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, ok := back.FindConnection("Locked")
+	if !ok || !locked.ReadOnly {
+		t.Fatalf("read_only lost in a save/load round trip: %+v", locked)
+	}
+	opened, ok := back.FindConnection("Open")
+	if !ok || opened.ReadOnly {
+		t.Fatalf("a writable source became read-only: %+v", opened)
+	}
+	// The file itself carries the flag, so a hand-checked config shows it.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"read_only": true`) {
+		t.Errorf("the saved file does not carry read_only: %s", raw)
+	}
+}

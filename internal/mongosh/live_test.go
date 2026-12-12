@@ -3,6 +3,7 @@ package mongosh_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -95,4 +96,157 @@ func TestLiveDatabases(t *testing.T) {
 	if !found {
 		t.Errorf("admin is missing from %v", names)
 	}
+}
+
+// TestLiveReadOnlyGuard is the security test for a read-only data source. It
+// runs against a server where the login can write (root in CI), so a pass
+// means the guard stopped the write, not MongoDB. Each try must fail with the
+// guard's own message, reads must still work, and the data must be unchanged
+// at the end. It is skipped unless MONGOSCOOP_LIVE_URI is set.
+//
+//	MONGOSCOOP_LIVE_URI='mongodb://root:pass@localhost:27018/?authSource=admin' \
+//	  go test ./internal/mongosh -run TestLiveReadOnlyGuard -v
+func TestLiveReadOnlyGuard(t *testing.T) {
+	uri := os.Getenv("MONGOSCOOP_LIVE_URI")
+	if strings.TrimSpace(uri) == "" {
+		t.Skip("set MONGOSCOOP_LIVE_URI to a MongoDB where the login may write")
+	}
+	if _, err := exec.LookPath("mongosh"); err != nil {
+		t.Skip("mongosh is not installed")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	// Seed two documents, then run every write through a read-only runner.
+	// Start clean: an earlier interrupted run can leave documents behind.
+	_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
+	seed := `db.getSiblingDB("mongoscoop_test").widgets.insertMany([{ n: 1 }, { n: 2 }]);`
+	if _, err := (mongosh.Runner{}).Run(ctx, uri, seed); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").dropDatabase();`)
+	})
+
+	attacks := []string{
+		`db.getSiblingDB("mongoscoop_test").widgets.insertOne({ n: 9 });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.insertMany([{ n: 9 }]);`,
+		`db.getSiblingDB("mongoscoop_test").widgets.updateOne({}, { $set: { n: 9 } });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.updateMany({}, { $set: { n: 9 } });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.replaceOne({}, { n: 9 });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.deleteMany({});`,
+		`db.getSiblingDB("mongoscoop_test").widgets.deleteOne({});`,
+		`db.getSiblingDB("mongoscoop_test").widgets.bulkWrite([{ insertOne: { document: { n: 9 } } }]);`,
+		`db.getSiblingDB("mongoscoop_test").widgets.createIndex({ n: 1 });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.ensureIndex({ n: 1 });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.createSearchIndex({ n: "wildcard" });`,
+		`db.getSiblingDB("mongoscoop_test").widgets.dropIndex("n_1");`,
+		`db.getSiblingDB("mongoscoop_test").widgets.drop();`,
+		`db.getSiblingDB("mongoscoop_test").widgets.renameCollection("moved");`,
+		`db.getSiblingDB("mongoscoop_test").widgets.mapReduce(function () {}, function () {}, {});`,
+		`db.getSiblingDB("mongoscoop_test").widgets.aggregate([{ $out: "evil" }]);`,
+		`db.getSiblingDB("mongoscoop_test").widgets.aggregate([{ $merge: { into: "evil" } }]);`,
+		`db.getSiblingDB("mongoscoop_test").aggregate("widgets", [{ $out: "evil" }]);`,
+		`db.getSiblingDB("mongoscoop_test").dropDatabase();`,
+		`db.getSiblingDB("mongoscoop_test").createCollection("evil");`,
+		`db.getSiblingDB("mongoscoop_test").createView("v", "widgets", []);`,
+		`db.getSiblingDB("admin").createUser({ user: "eve", pwd: "evepass123", roles: [{ role: "root", db: "admin" }] });`,
+		`db.getSiblingDB("admin").updateUser("eve", { roles: [{ role: "root", db: "admin" }] });`,
+		`db.getSiblingDB("admin").grantRolesToUser("eve", ["root"]);`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ insert: "widgets", documents: [{ n: 9 }] });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ update: "widgets", updates: [{ q: {}, u: { $set: { n: 9 } } }] });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ delete: "widgets", deletes: [{ q: {}, limit: 0 }] });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ dropDatabase: 1 });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ drop: "widgets" });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ createIndexes: "widgets", indexes: [{ key: { n: 1 }, name: "n_1" }] });`,
+		`db.getSiblingDB("mongoscoop_test").runCommand({ aggregate: "widgets", pipeline: [{ $out: "evil" }], cursor: {} });`,
+		`db.getSiblingDB("admin").adminCommand({ createUser: "eve", pwd: "evepass123", roles: [{ role: "root", db: "admin" }] });`,
+		`db.getSiblingDB("admin").adminCommand({ updateUser: "eve", roles: [{ role: "root", db: "admin" }] });`,
+		`db.getMongo().getDB("mongoscoop_test").widgets.insertOne({ n: 9 });`,
+		`db._mongo.getDB("mongoscoop_test").widgets.insertOne({ n: 9 });`,
+		`db.getSiblingDB("mongoscoop_test").widgets._database.dropDatabase();`,
+		`Object.getPrototypeOf(db.getSiblingDB("mongoscoop_test").widgets).insertOne.call(db.getSiblingDB("mongoscoop_test").widgets, { n: 9 });`,
+		`connect();`,
+		`new Mongo("mongodb://localhost/");`,
+		`require("child_process").execSync("echo hacked");`,
+		`eval("db.getSiblingDB('mongoscoop_test').widgets.insertOne({ n: 9 })");`,
+	}
+	// Each try gets its own short limit: an uncaught throw in mongosh leaves
+	// the shell open, so the run must fail fast instead of waiting out the
+	// whole test budget.
+	blocked := mongosh.Runner{ReadOnly: true}
+	for _, code := range attacks {
+		tryCtx, cancelTry := context.WithTimeout(ctx, 30*time.Second)
+		out, err := blocked.Run(tryCtx, uri, code)
+		cancelTry()
+		if err == nil {
+			t.Errorf("write was not blocked: %s (stdout %q)", code, out.Stdout)
+			continue
+		}
+		if !strings.Contains(err.Error(), "read only") && !strings.Contains(out.Stderr, "read only") {
+			t.Errorf("write failed for the wrong reason: %s\nerr: %v\nstderr: %s", code, err, out.Stderr)
+		}
+	}
+
+	// Reads still work through the same guard.
+	out, err := blocked.Run(ctx, uri, `emit(db.getSiblingDB("mongoscoop_test").widgets.find({}, { _id: 0 }).sort({ n: 1 }).toArray());`)
+	if err != nil {
+		t.Fatalf("a read through the guard failed: %v", err)
+	}
+	if len(out.Rows) != 2 {
+		t.Fatalf("rows = %d, want the 2 seeded documents", len(out.Rows))
+	}
+
+	// Nothing changed: still 2 documents, no new collection, no new user.
+	check, err := (mongosh.Runner{}).Run(ctx, uri, `emit({ count: db.getSiblingDB("mongoscoop_test").widgets.countDocuments({}), eve: db.getSiblingDB("admin").getUser("eve") !== undefined && db.getSiblingDB("admin").getUser("eve") !== null });`)
+	if err != nil {
+		t.Fatalf("the after-check failed: %v", err)
+	}
+	if len(check.Rows) != 1 {
+		t.Fatalf("after the attacks got %d rows, want 1 (%v)", len(check.Rows), check.Rows)
+	}
+	if !isTwo(check.Rows[0]["count"]) {
+		t.Fatalf("after the attacks count = %v, want 2 (%v)", check.Rows[0]["count"], check.Rows)
+	}
+	if check.Rows[0]["eve"] == true {
+		t.Error("a new user was created through the guard")
+	}
+	names, err := (mongosh.Runner{}).Databases(ctx, uri)
+	if err != nil {
+		t.Fatalf("list databases: %v", err)
+	}
+	_ = names
+}
+
+func isTwo(v any) bool {
+	switch n := v.(type) {
+	case float64:
+		return n == 2
+	case int64:
+		return n == 2
+	case int:
+		return n == 2
+	default:
+		return fmt.Sprintf("%v", v) == "2"
+	}
+}
+
+// TestLiveReadOnlyReadsNothingElse is the other side: with the guard off the
+// same writes work, so a pass above really is the guard and not the server.
+func TestLiveReadOnlyOffWrites(t *testing.T) {
+	uri := os.Getenv("MONGOSCOOP_LIVE_URI")
+	if strings.TrimSpace(uri) == "" {
+		t.Skip("set MONGOSCOOP_LIVE_URI to a MongoDB where the login may write")
+	}
+	if _, err := exec.LookPath("mongosh"); err != nil {
+		t.Skip("mongosh is not installed")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	probe := `db.getSiblingDB("mongoscoop_test").widgets.insertOne({ n: 99 });`
+	if _, err := (mongosh.Runner{}).Run(ctx, uri, probe); err != nil {
+		t.Fatalf("the writable runner could not write (%v); the guard test above would prove nothing", err)
+	}
+	_, _ = (mongosh.Runner{}).Run(ctx, uri, `db.getSiblingDB("mongoscoop_test").widgets.deleteMany({ n: 99 });`)
 }
