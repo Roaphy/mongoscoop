@@ -1247,7 +1247,6 @@ function openUserForm(user) {
   byId("user-active").checked = !user || user.active !== false;
   // A new account joins the public group unless another one is ticked.
   renderGroupPicks(user ? user.groups || [] : ["public"]);
-  byId("user-group-new").value = "";
   setStatus(byId("user-form-status"), "");
   byId("user-name").focus();
   byId("user-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1855,20 +1854,6 @@ byId("settings-backup").addEventListener("click", async () => {
 });
 
 byId("user-new").addEventListener("click", () => openUserForm(null));
-
-// A name typed in the box becomes one more group, ticked.
-byId("user-group-add").addEventListener("click", () => {
-  const input = byId("user-group-new");
-  const name = input.value.trim();
-  if (!name) {
-    input.focus();
-    return;
-  }
-  const picked = pickedGroups();
-  if (!picked.some((group) => group.toLowerCase() === name.toLowerCase())) picked.push(name);
-  renderGroupPicks(picked);
-  input.value = "";
-});
 
 // --- groups -------------------------------------------------------------
 

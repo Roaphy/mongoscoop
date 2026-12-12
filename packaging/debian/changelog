@@ -21,6 +21,9 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     that is signed in at that moment stops at once. Old accounts load as
     active, so nothing changes for them. Ticking the box again lets the
     person in.
+  * Changed: the new-user form no longer makes a new group. The Add group
+    box in that form is gone; a group is made only in the Groups tab, and
+    the hint under the group ticks says so.
   * Fixed: saving a data source left the edit form open. The form now closes
     and the list shows that the source was saved.
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000

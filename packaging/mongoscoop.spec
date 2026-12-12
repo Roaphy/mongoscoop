@@ -101,6 +101,7 @@ exit 0
   and is ready for the next account; an account that was edited stays open in its
   own name.
 - New: the user form has an Active tick box, ticked by default. Unticked, the account cannot sign in even with the right password, and a browser that is signed in at that moment stops at once. Old accounts load as active, so nothing changes for them. Ticking the box again lets the person in.
+- Changed: the new-user form no longer makes a new group. The Add group box in that form is gone; a group is made only in the Groups tab, and the hint under the group ticks says so.
 - Changed: every data source is read only now, and writing is not supported. The guard runs in front of every script, the Read only box in the form is always ticked and locked, and a save stores it that way, so no data source can be made writable. Reads work as before.
 - Fixed: the guard now also stops writes through a second connection (connect, new Mongo), through the internal _mongo and _database handles, through a direct call on the object behind a collection, and through require("child_process").
 - Fixed: a read-only run no longer hangs at the end. mongosh calls close when it exits, and the guard now lets close pass.
