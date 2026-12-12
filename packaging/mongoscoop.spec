@@ -96,38 +96,131 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
-- Fixed: the lock message showed the opening time in UTC (ending in Z), so on a machine set to local time the clock looked hours wrong. It now shows the server machine's local time with its offset, for example 2026-12-12T20:55:08+02:00.
-- Changed: the History download button now shows a down-arrow icon only, for both Excel and CSV files. The tag beside it still says Excel or CSV, and the hover text and screen reader name still say what will be downloaded.
-- New: the Users page has an Export CSV button beside New user. It downloads every account in the same order as the table, with type, groups, created date, password state (set or must be changed, never the password), active yes or no, and lock state with the time it opens. Only an administrator may take it.
-- Fixed: a timed lock opened by itself on the server, but the Users page kept the old Locked (timed) tag and Unlock now button until the page was reloaded. The page now waits for the lock time in the tag, reads the state again one second past it, and redraws the user rows only, so a form being filled in is never lost.
-- Fixed: the Backup card in Settings did not say when the last backup was made. It now shows the date and time of the newest backup file under the safe-keep hint, or "No backup saved yet." when there is none. The date comes from the backup files themselves, so it stays true after a restart.
-- New: the Activity page has an Export CSV button. It downloads the same lines the page shows, newest first, with the same day rule, as one CSV file named with the date and time. Only an administrator may take it, the same rule as reading the log.
-- New: Settings has a Lock minutes box (default 15, from 1 to 1440). It sets how long an account and the computer that tried it stay locked after too many wrong passwords, and how far back a failed try counts. The sign-in message now says how many minutes remain and the time it opens, and how to reach an administrator to unlock it now.
-- Changed: the sign-in message for a locked account is now one clear line. It says the account is temporarily locked, how many minutes to try again in, the time it opens, and to contact an administrator to unlock it now. It no longer says the old computer-only words with a fixed fifteen minutes.
-- Fixed: a saved new account left the form titled "Edit “name”" with the username
-  box locked, so adding the next person needed another click. The form now clears
-  and is ready for the next account; an account that was edited stays open in its
-  own name.
-- New: the user form has an Active tick box, ticked by default. Unticked, the account cannot sign in even with the right password, and a browser that is signed in at that moment stops at once. Old accounts load as active, so nothing changes for them. Ticking the box again lets the person in.
-- Changed: the new-user form no longer makes a new group. The Add group box in that form is gone; a group is made only in the Groups tab, and the hint under the group ticks says so.
-- Fixed: saving a new group switched the form to Edit that group, so the next group needed another click. The form now clears and is ready for the next group; a group that was edited stays open in its own name.
-- Fixed: a new data source could be saved with a name only. A new source saved by host, port, login must now give its host, database, user and password, in the form and on the server. The connection-string form already carried all of this in one string. An edit still keeps the saved password when its box is empty.
-- Fixed: saving a user or a group left its form open. Both forms now close after a save and say so on the list, the same as a data source. The saved user still signs in with the password you gave and chooses a new one.
-- Fixed: the row Deactivate and Activate buttons sent the opposite value to the server from the words on the button, so pressing Deactivate turned the account on and the page said "Activated ahmed." The button words, colour and the value sent now come from one variable, and the saved state is checked against it before the green line is shown.
-- Fixed: the row Deactivate and Activate buttons said the change was saved, but the Users list could still show the old value in a browser that kept the old page script. The row action now checks the refreshed list before it shows the green line, and the page script is no longer cached. A failed refresh now says to reload the page.
-- Fixed: the Active tick box in the New user and Edit user forms was badly laid out. It sat inside the two-column field grid, so the box and its word were split apart. It now has its own row under the text fields, in the same tick-box style as the other boxes, with a short hint under it.
-- Fixed: a data source name could be very long and break the table. A name is now limited to 25 characters. A real password typed in a name is masked as *** before it is saved or shown.
-- Fixed: a locked account tag in Users held the full words Locked (timed) and the clock time on one long line, so the row grew taller than the others and pushed the buttons out of line. The tag now reads only Locked (timed) or Computer wait. The time it opens stays in the hover text. The Status column keeps one fixed width, the tags stay on one line, and every row button keeps the same height, so locked, waiting, active, and not active rows all line up the same way.
-- Fixed: the Users table overlapped between cells. The fixed column widths were too small for two status tags side by side (Active with Locked (timed), or Not active with Computer wait) and for four row buttons (Deactivate or Activate, Unlock now, Edit, Delete), so the tags ran into the buttons and the buttons ran past the edge and looked cut. Every cell now stays on one line, the table takes the width its cells need with a least width of 1120px, and the table box scrolls sideways on a narrow screen instead of squeezing the cells. A long user name or group list is cut with dots at a set width, and its full text stays in the hover text.
-- Fixed: Activate and Deactivate looked dead in a browser with an old cached page script. The old script sent no original name, so the server refused the save as a taken name and the status stayed the same. A save with no original and no new password is now taken as an edit of that account. The page now asks for its script and sheet with the version, so the browser cannot keep the old bytes.
-- Changed: a locked account now shows that the lock is timed, with the time it opens by itself. The tag reads Locked (timed) and the clock time. The sign-in page says the same. An administrator can press Unlock now to release the lock at once; the server allows only an administrator to do that. This is the same lock as before, shown clearly. It opens by itself after fifteen minutes.
-- Fixed: Unlock now opened only the account lock, so the person still got too many sign-in tries from this computer and had to wait fifteen minutes. Sign-in asks the computer first. Unlock now now also clears that account's tries from the computer wait. Tries for other accounts on the same computer stay in place.
-- Changed: the Users table now has a button in each row to turn an account on or off. Activate is green, Deactivate is a quiet red ghost, and the status shows Active, Not active, and Locked as separate tags, so Locked (too many wrong passwords) is no longer mixed with Not active (turned off by an administrator). Your own row has no such button.
-- Changed: every data source is read only now, and writing is not supported. The guard runs in front of every script, the Read only box in the form is always ticked and locked, and a save stores it that way, so no data source can be made writable. Reads work as before.
-- Fixed: the guard now also stops writes through a second connection (connect, new Mongo), through the internal _mongo and _database handles, through a direct call on the object behind a collection, and through require("child_process").
-- Fixed: a read-only run no longer hangs at the end. mongosh calls close when it exits, and the guard now lets close pass.
-- Fixed: runCommand with a read command (find, ping, listDatabases) works again on a read-only source; only the write commands are stopped.
-- Fixed: saving a data source left the edit form open. The form now closes and the list shows that the source was saved.
+- New: the Users page has an Export CSV button beside New user. It downloads
+  every account in the same order as the table, with type, groups, created
+  date, password state (set or must be changed, never the password), active
+  yes or no, and lock state with the time it opens. Only an administrator may
+  take it.
+- New: the Activity page has an Export CSV button. It downloads the same lines
+  the page shows, newest first, with the same day rule, as one CSV file named
+  with the date and time. Only an administrator may take it, the same rule as
+  reading the log.
+- New: Settings has a Lock minutes box (default 15, from 1 to 1440). It sets
+  how long an account and the computer that tried it stay locked after too
+  many wrong passwords, and how far back a failed try counts. The sign-in
+  message now says how many minutes remain and the time it opens, and how to
+  reach an administrator to unlock it now.
+- New: the user form has an Active tick box, ticked by default. Unticked, the
+  account cannot sign in even with the right password, and a browser that is
+  signed in at that moment stops at once. Old accounts load as active, so
+  nothing changes for them. Ticking the box again lets the person in.
+- Changed: the History download button now shows a down-arrow icon only, for
+  both Excel and CSV files. The tag beside it still says Excel or CSV, and the
+  hover text and screen reader name still say what will be downloaded.
+- Changed: the sign-in message for a locked account is now one clear line. It
+  says the account is temporarily locked, how many minutes to try again in,
+  the time it opens, and to contact an administrator to unlock it now. It no
+  longer says the old computer-only words with a fixed fifteen minutes.
+- Changed: the new-user form no longer makes a new group. The Add group box in
+  that form is gone; a group is made only in the Groups tab, and the hint
+  under the group ticks says so.
+- Changed: a locked account now shows that the lock is timed, with the time it
+  opens by itself. The tag reads Locked (timed) and the clock time. The
+  sign-in page says the same. An administrator can press Unlock now to release
+  the lock at once; the server allows only an administrator to do that. This
+  is the same lock as before, shown clearly. It opens by itself after fifteen
+  minutes.
+- Changed: the Users table now has a button in each row to turn an account on
+  or off. Activate is green, Deactivate is a quiet red ghost, and the status
+  shows Active, Not active, and Locked as separate tags, so Locked (too many
+  wrong passwords) is no longer mixed with Not active (turned off by an
+  administrator). Your own row has no such button.
+- Changed: every data source is read only now, and writing is not supported.
+  The guard runs in front of every script, the Read only box in the form is
+  always ticked and locked, and a save stores it that way, so no data source
+  can be made writable. Reads work as before.
+- Fixed: the lock message showed the opening time in UTC (ending in Z), so on
+  a machine set to local time the clock looked hours wrong. It now shows the
+  server machine's local time with its offset, for example
+  2026-12-12T20:55:08+02:00.
+- Fixed: a timed lock opened by itself on the server, but the Users page kept
+  the old Locked (timed) tag and Unlock now button until the page was
+  reloaded. The page now waits for the lock time in the tag, reads the state
+  again one second past it, and redraws the user rows only, so a form being
+  filled in is never lost.
+- Fixed: the Backup card in Settings did not say when the last backup was
+  made. It now shows the date and time of the newest backup file under the
+  safe-keep hint, or "No backup saved yet." when there is none. The date comes
+  from the backup files themselves, so it stays true after a restart.
+- Fixed: a saved new account left the form titled "Edit “name”" with the
+  username box locked, so adding the next person needed another click. The
+  form now clears and is ready for the next account; an account that was
+  edited stays open in its own name.
+- Fixed: saving a new group switched the form to Edit that group, so the next
+  group needed another click. The form now clears and is ready for the next
+  group; a group that was edited stays open in its own name.
+- Fixed: a new data source could be saved with a name only. A new source saved
+  by host, port, login must now give its host, database, user and password, in
+  the form and on the server. The connection-string form already carried all
+  of this in one string. An edit still keeps the saved password when its box
+  is empty.
+- Fixed: saving a user or a group left its form open. Both forms now close
+  after a save and say so on the list, the same as a data source. The saved
+  user still signs in with the password you gave and chooses a new one.
+- Fixed: the row Deactivate and Activate buttons sent the opposite value to
+  the server from the words on the button, so pressing Deactivate turned the
+  account on and the page said "Activated ahmed." The button words, colour and
+  the value sent now come from one variable, and the saved state is checked
+  against it before the green line is shown.
+- Fixed: the row Deactivate and Activate buttons said the change was saved,
+  but the Users list could still show the old value in a browser that kept the
+  old page script. The row action now checks the refreshed list before it
+  shows the green line, and the page script is no longer cached. A failed
+  refresh now says to reload the page.
+- Fixed: the Active tick box in the New user and Edit user forms was badly
+  laid out. It sat inside the two-column field grid, so the box and its word
+  were split apart. It now has its own row under the text fields, in the same
+  tick-box style as the other boxes, with a short hint under it.
+- Fixed: a data source name could be very long and break the table. A name is
+  now limited to 25 characters. A real password typed in a name is masked as
+  *** before it is saved or shown.
+- Fixed: a locked account tag in Users held the full words Locked (timed) and
+  the clock time on one long line, so the row grew taller than the others and
+  pushed the buttons out of line. The tag now reads only Locked (timed) or
+  Computer wait. The time it opens stays in the hover text. The Status column
+  keeps one fixed width, the tags stay on one line, and every row button keeps
+  the same height, so locked, waiting, active, and not active rows all line up
+  the same way.
+- Fixed: the Users table overlapped between cells. The fixed column widths
+  were too small for two status tags side by side (Active with Locked (timed),
+  or Not active with Computer wait) and for four row buttons (Deactivate or
+  Activate, Unlock now, Edit, Delete), so the tags ran into the buttons and
+  the buttons ran past the edge and looked cut. Every cell now stays on one
+  line, the table takes the width its cells need with a least width of 1120px,
+  and the table box scrolls sideways on a narrow screen instead of squeezing
+  the cells. A long user name or group list is cut with dots at a set width,
+  and its full text stays in the hover text.
+- Fixed: Activate and Deactivate looked dead in a browser with an old cached
+  page script. The old script sent no original name, so the server refused the
+  save as a taken name and the status stayed the same. A save with no original
+  and no new password is now taken as an edit of that account. The page now
+  asks for its script and sheet with the version, so the browser cannot keep
+  the old bytes.
+- Fixed: Unlock now opened only the account lock, so the person still got too
+  many sign-in tries from this computer and had to wait fifteen minutes.
+  Sign-in asks the computer first. Unlock now now also clears that account's
+  tries from the computer wait. Tries for other accounts on the same computer
+  stay in place.
+- Fixed: the guard now also stops writes through a second connection (connect,
+  new Mongo), through the internal _mongo and _database handles, through a
+  direct call on the object behind a collection, and through
+  require("child_process").
+- Fixed: a read-only run no longer hangs at the end. mongosh calls close when
+  it exits, and the guard now lets close pass.
+- Fixed: runCommand with a read command (find, ping, listDatabases) works
+  again on a read-only source; only the write commands are stopped.
+- Fixed: saving a data source left the edit form open. The form now closes and
+  the list shows that the source was saved.
 
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
 - New: the Shape card on the Export page. A collection has no table definition
