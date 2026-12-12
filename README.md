@@ -9,6 +9,12 @@ Export MongoDB query results to an Excel file from a browser page instead of a
 shell: pick a saved connection, run a `mongosh` script, download the rows as an
 `.xlsx` file. One static Go binary — no Node, no driver, no Python.
 
+https://github.com/user-attachments/assets/2d2ea0a4-4fb0-4f45-8bbf-cbfb8d85cbe8
+
+*A 32-second tour of the page: pick a data source, read the shape of one
+collection, build a search by clicking, make the Excel file, then the history,
+the users and the settings.*
+
 Installed once on the database host with one command; after that everything —
 connections, scripts, exported files — happens in the browser, and the command
 line is optional.
@@ -16,8 +22,6 @@ line is optional.
 Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone
 or replica set, including Atlas (`mongodb+srv://`). Every release is built and
 smoke-installed on RHEL 8, RHEL 9 and Ubuntu 22.04 in CI.
-
-https://github.com/user-attachments/assets/2d2ea0a4-4fb0-4f45-8bbf-cbfb8d85cbe8
 
 ## Why not `mongoexport`?
 
