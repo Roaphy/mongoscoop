@@ -146,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/audit", s.handleAudit)
 	mux.HandleFunc("/api/audit.csv", s.handleAuditCSV)
 	mux.HandleFunc("/api/audit/clear", s.handleAuditClear)
+	mux.HandleFunc("/api/users.csv", s.handleUsersCSV)
 	mux.HandleFunc("/api/backup", s.handleBackup)
 
 	return s.guard(mux)
@@ -1369,6 +1370,84 @@ func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := "activity-" + time.Now().Format("2006-01-02-150405") + ".csv"
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body.Bytes())
+}
+
+// handleUsersCSV downloads the accounts shown on the Users page, as one CSV
+// file in the same order. It never holds a password or its hash, only whether
+// a password is set. Only an administrator may take it, the same rule as
+// reading the Users page.
+func (s *Server) handleUsersCSV(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	if me := viewerOf(r); !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can export the users")
+		return
+	}
+	s.mu.Lock()
+	users := append([]config.User(nil), s.cfg.Users...)
+	signinAttempts := s.cfg.SigninAttempts
+	s.mu.Unlock()
+
+	var body bytes.Buffer
+	writer := csv.NewWriter(&body)
+	head := []string{"User", "Type", "Group", "Created", "Password", "Active", "Locked", "Locked until"}
+	if err := writer.Write(head); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+		return
+	}
+	for _, user := range users {
+		kind := "Standard user"
+		if user.Role == "admin" {
+			kind = "Administrator"
+		}
+		password := "set"
+		if user.MustChange {
+			password = "must be changed"
+		}
+		if user.PasswordHash == "" {
+			password = "none"
+		}
+		active := "no"
+		if !user.Disabled {
+			active = "yes"
+		}
+		locked := ""
+		until := ""
+		if s.attempts.userLocked(user.Username, signinAttempts) {
+			locked = "Locked (timed)"
+			until = stamp(lockedUntilTime(s.attempts, user.Username, signinAttempts))
+		} else if s.attempts.userWaitsFrom(user.Username, signinAttempts) {
+			locked = "Computer wait"
+		}
+		row := []string{
+			user.Username,
+			kind,
+			strings.Join(user.Groups, ", "),
+			stamp(user.CreatedAt),
+			password,
+			active,
+			locked,
+			until,
+		}
+		if err := writer.Write(row); err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+			return
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
+		return
+	}
+
+	name := "users-" + time.Now().Format("2006-01-02-150405") + ".csv"
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	w.Header().Set("Cache-Control", "no-store")

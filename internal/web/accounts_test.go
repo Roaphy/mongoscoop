@@ -653,6 +653,50 @@ func TestActivityLogCSVExport(t *testing.T) {
 	}
 }
 
+// The users CSV holds the accounts as the Users page shows them, and never a
+// password or its hash. Only an administrator may take it.
+func TestUsersCSVExport(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+
+	recorder := boss.get(t, "/api/users.csv")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the CSV download: %d %s", recorder.Code, recorder.Body)
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/csv") {
+		t.Errorf("CSV content type = %q", got)
+	}
+	if got := recorder.Header().Get("Content-Disposition"); !strings.Contains(got, `filename="users-`) || !strings.Contains(got, ".csv\"") {
+		t.Errorf("CSV file name = %q", got)
+	}
+	rows, err := csv.NewReader(strings.NewReader(recorder.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("reading the CSV: %v", err)
+	}
+	if len(rows) < 3 {
+		t.Fatalf("the CSV has too few lines: %q", recorder.Body.String())
+	}
+	wantHead := []string{"User", "Type", "Group", "Created", "Password", "Active", "Locked", "Locked until"}
+	if strings.Join(rows[0], ",") != strings.Join(wantHead, ",") {
+		t.Errorf("CSV head = %v", rows[0])
+	}
+	joined := recorder.Body.String()
+	for _, want := range []string{"sara", "sales", "admin"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the CSV does not hold %q: %s", want, joined)
+		}
+	}
+	for _, secret := range []string{testPassword, "sara-temp-pass", "sara-chosen-pass", "pbkdf2"} {
+		if strings.Contains(joined, secret) {
+			t.Errorf("the CSV holds a password: %s", joined)
+		}
+	}
+	if recorder := sara.get(t, "/api/users.csv"); recorder.Code != http.StatusForbidden {
+		t.Errorf("a standard user taking the CSV: %d", recorder.Code)
+	}
+}
+
 // A backup is a dated copy of the config beside it.
 func TestBackupCopiesTheConfig(t *testing.T) {
 	handler := newServer(t, "")

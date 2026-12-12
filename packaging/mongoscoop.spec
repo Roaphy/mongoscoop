@@ -96,6 +96,7 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- New: the Users page has an Export CSV button beside New user. It downloads every account in the same order as the table, with type, groups, created date, password state (set or must be changed, never the password), active yes or no, and lock state with the time it opens. Only an administrator may take it.
 - Fixed: a timed lock opened by itself on the server, but the Users page kept the old Locked (timed) tag and Unlock now button until the page was reloaded. The page now waits for the lock time in the tag, reads the state again one second past it, and redraws the user rows only, so a form being filled in is never lost.
 - Fixed: the Backup card in Settings did not say when the last backup was made. It now shows the date and time of the newest backup file under the safe-keep hint, or "No backup saved yet." when there is none. The date comes from the backup files themselves, so it stays true after a restart.
 - New: the Activity page has an Export CSV button. It downloads the same lines the page shows, newest first, with the same day rule, as one CSV file named with the date and time. Only an administrator may take it, the same rule as reading the log.

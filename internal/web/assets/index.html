@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.1.1e" />
+<link rel="stylesheet" href="/assets/style.css?v=3.1.1f" />
 </head>
 <body>
 <header class="topbar">
@@ -414,6 +414,7 @@
           <p class="hint">Two kinds of account: an <strong>administrator</strong> runs the server and adds data sources; a <strong>standard user</strong> only exports what was given to them.</p>
         </div>
         <div class="head-actions">
+          <a class="button ghost" href="/api/users.csv" id="users-export" download>Export CSV</a>
           <button id="user-new" class="primary" type="button">New user</button>
         </div>
       </header>
@@ -541,6 +542,6 @@
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.1.1e"></script>
+<script src="/assets/app.js?v=3.1.1f"></script>
 </body>
 </html>

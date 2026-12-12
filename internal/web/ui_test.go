@@ -45,6 +45,8 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="backup-last"`,
 		"Lock minutes",
 		`href="/api/audit.csv"`,
+		`id="users-export"`,
+		`href="/api/users.csv"`,
 		"Export CSV",
 		`data-view="activity"`,
 	} {
