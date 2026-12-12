@@ -168,13 +168,6 @@ exit 0
 - Docs: the README describes the Shape card, explains how to upgrade, and has
   a new screenshot of the card.
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
-- Changed: a data source is shared with groups, not with people. A person can
-  be in several groups and a data source can be in several groups, so an
-  export is open to everyone in any of them. A source that 2.0.0 gave to one
-  person now belongs to that person's first group, so the other people in that
-  group can use it too, and a source whose person was deleted stays with the
-  administrators. An administrator gives each data source its groups in the
-  data source form or on the Groups page.
 - New: the Groups page. An administrator adds a group with at least one
   account, renames it, changes who is in it, and deletes it. A rename follows
   the accounts, data sources, scripts and runs that use it. A delete moves the
@@ -196,6 +189,13 @@ exit 0
   again after every redraw.
 - New: a password field in the user form, and a password card in Profile that
   asks for the current password only when the account chose its own.
+- Changed: a data source is shared with groups, not with people. A person can
+  be in several groups and a data source can be in several groups, so an
+  export is open to everyone in any of them. A source that 2.0.0 gave to one
+  person now belongs to that person's first group, so the other people in that
+  group can use it too, and a source whose person was deleted stays with the
+  administrators. An administrator gives each data source its groups in the
+  data source form or on the Groups page.
 - Changed: the site name is gone, and an optional company name takes its place.
   It shows in the top bar, in the browser tab and on the sign-in page.
 - Changed: the Activity log moved out of Settings into a page of its own; the
@@ -214,6 +214,7 @@ exit 0
 - Docs: the README covers groups, the company name, the Activity page, the
   account lock, what the 2.0.0 upgrade changes, and the checks to run before a
   commit or a release.
+
 
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 2.0.0-1
 - New: accounts, in the People card. An administrator adds a person with a
@@ -245,6 +246,25 @@ exit 0
   queried against the real sign-in flow.
 
 * Mon Dec 07 2026 Ahmed Habeeb <ahmed@localhost> - 1.1.0-1
+- New: the bind and port moved out of the systemd unit into the config, as
+  "bind" and "port" in config.json. The file is written on the first start and
+  the unit runs a plain `mongoscoop gui --open=false`, so opening the page to the
+  LAN is one edit to /var/lib/mongoscoop/config.json and a restart, with no
+  drop-in. --bind/--port on the command line still override it.
+- New: a connection can be tried before it is saved. Test runs the typed values
+  and Databases lists what they reach; neither writes anything to the config.
+- New: an Ubuntu and Debian .deb for amd64, built with dpkg-deb on ubuntu:22.04
+  and installed, run and queried in CI like the RPMs, with maintainer scripts
+  that create the account and its data directory, keep /var/lib/mongoscoop on
+  remove and delete it on purge.
+- Changed: the history keeps the last 25 runs instead of 50, every row has its
+  own Delete for that run and its CSV, and "Delete empty runs" / "Clear history"
+  still prune in bulk.
+- Changed: the connection Name is visible in both connection modes, instead of
+  hiding behind whichever mode is not selected.
+- Changed: the first sign-in is admin/admin and the page blocks everything else
+  until the password is changed; the new one is stored as a salted
+  PBKDF2-SHA256 hash, and `mongoscoop passwd` resets it offline.
 - Fixed: a config.json written by 1.0.0 has no "bind" or "port" line, so the
   documented edit to open the page to the LAN matched nothing and the service
   stayed on 127.0.0.1:8787. The start-up now writes those two settings into an
@@ -260,25 +280,6 @@ exit 0
 - Fixed: the CSV link and the Delete button in a history row no longer touch.
 - Fixed: the release workflow checks the tag out before the notes are written, so
   a v* tag publishes the release instead of failing at that step.
-- New: the bind and port moved out of the systemd unit into the config, as
-  "bind" and "port" in config.json. The file is written on the first start and
-  the unit runs a plain `mongoscoop gui --open=false`, so opening the page to the
-  LAN is one edit to /var/lib/mongoscoop/config.json and a restart, with no
-  drop-in. --bind/--port on the command line still override it.
-- New: a connection can be tried before it is saved. Test runs the typed values
-  and Databases lists what they reach; neither writes anything to the config.
-- Changed: the history keeps the last 25 runs instead of 50, every row has its
-  own Delete for that run and its CSV, and "Delete empty runs" / "Clear history"
-  still prune in bulk.
-- Changed: the connection Name is visible in both connection modes, instead of
-  hiding behind whichever mode is not selected.
-- Changed: the first sign-in is admin/admin and the page blocks everything else
-  until the password is changed; the new one is stored as a salted
-  PBKDF2-SHA256 hash, and `mongoscoop passwd` resets it offline.
-- New: an Ubuntu and Debian .deb for amd64, built with dpkg-deb on ubuntu:22.04
-  and installed, run and queried in CI like the RPMs, with maintainer scripts
-  that create the account and its data directory, keep /var/lib/mongoscoop on
-  remove and delete it on purge.
 - Docs: the README documents emit() as what fills the CSV, the first sign-in and
   `mongoscoop passwd`, and the config-based bind; the test instructions are gone
   and the whole file is about half its length. Install, first sign-in, the
@@ -287,6 +288,7 @@ exit 0
   steps end with `ss -tunlp | grep 8787` so the result is checked, not assumed.
 - CI: artifacts are named per format (pkg-rpm-el8, pkg-rpm-el9, pkg-deb-22.04),
   and a v* tag attaches both formats to the release.
+
 
 * Sun Dec 06 2026 Ahmed Habeeb <ahmed@localhost> - 1.0.0-1
 - One package per RHEL major: el8 and el9 are built in their own containers,
