@@ -145,7 +145,6 @@ exit 0
 - Changed: New user and New group stand at the top right of their section.
 - Changed: the Groups title, its hint and New group stand outside the card,
   above the table, as they do for Users.
-- Changed: the footer says 2025.
 - Fixed: a query that returns no rows no longer breaks the page.
 - Fixed: a long run or a long script no longer signs the browser out. A request
   that is still running holds the session open.
@@ -159,10 +158,8 @@ exit 0
   as Public.
 - Fixed: the Save password button sits right under its fields, with no rule
   above it.
-- Docs: the README covers the Shape card, how to read the definition, and what
-  the sample does not show.
-- Docs: the README explains how to upgrade an installed package.
-- Docs: the README carries a new screenshot of the Shape card.
+- Docs: the README describes the Shape card, explains how to upgrade, and has
+  a new screenshot of the card.
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an
