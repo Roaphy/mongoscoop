@@ -45,9 +45,8 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="backup-last"`,
 		`id="backup-restore-pick"`,
 		`id="settings-restore"`,
-		`class="backup-row"`,
-		">Save backup<",
-		">Restore<",
+		"Restore backup",
+		"Restoring replaces every account",
 		"Lock minutes",
 		`href="/api/audit.csv"`,
 		`id="users-export"`,
@@ -103,7 +102,7 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		"async function refreshLockRows(",
 		"Date.parse(user.locked_until",
 		"Last backup: ",
-		"No backup yet.",
+		"No backup saved yet.",
 		"state.lastBackup",
 	} {
 		if !strings.Contains(script, want) {
