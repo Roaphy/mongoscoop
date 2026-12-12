@@ -1,71 +1,9 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
-  * New: the Shape card on the Export page. A collection has no table
-    definition to read, so the card builds one from a sample of the documents:
-    a diagram of the objects and the lists of objects inside them, a definition
-    in mongosh style with every field, its type and whether it is always or
-    only sometimes filled, and a list of the fields with example values. It
-    says how many documents it read of how many there are, and it changes
-    nothing.
-  * New: a database picker and a collection picker in the Shape card. They are
-    read through the data source, with the login it already holds.
-  * New: Search by value. Pick a field, an operator that fits its type (is,
-    contains, starts with, greater than, after a date, and so on), and a value.
-    A field of one of a few values becomes a menu, and a date field gets a date
-    box.
-  * New: more than one condition in the search. Add a row for each field, then
-    choose all of them (AND) or any of them (OR).
-  * New: Order by in the search. Pick a field and a direction, and the query
-    sorts on that field before it takes its 1,000 rows.
-  * New: Use in Export. The query the card writes goes into the Script box,
-    where it can be read, changed, saved and shared like any other script.
-  * New: Copy puts a field or the whole script on the clipboard, and the Search
-    by value card has its own Copy for the query.
-  * New: the file type picker above Run and make the file. The run is an Excel
-    file unless CSV file (.csv) is picked, for a person who wants plain text
-    for another tool.
-  * New: a run belongs to the server. Closing the page, or an idle sign-out, no
-    longer stops it: the query finishes, the file is saved, and the run is in
-    History at the next sign-in.
-  * New: a printed line of comma-separated values becomes one cell per value,
-    and its first line names the columns.
-  * New: a box on the Run card says whether the first printed line names the
-    columns.
-  * Changed: every run makes an Excel file, so each cell keeps its type. A code
-    like 007 stays 007, a whole number of more than 15 digits keeps every digit
-    instead of 1.32E+19, and a plain amount stays a number that a sum can use.
-  * Changed: a code like 007 or 007.5 stays text, while 0.5 stays a number, so
-    a code keeps its shape in the file.
-  * Changed: the two boxes on the Run card and the Excel-friendly setting are
-    gone, because the Excel file keeps the type of every cell by itself.
-  * Changed: the query the Shape card writes names its database, so it reads the
-    collection the card showed and not the database of the connection string.
-  * Changed: two scripts of one person cannot share a name, in the page and on
-    the server.
-  * Changed: the Use in Export button moved under the code it writes, where the
-    person reads it.
-  * Changed: a message about a script shows under its own card, not at the top
-    of the page.
-  * Changed: the package restarts the service on an upgrade, so the browser
-    sees the new pages at once.
-  * Changed: New user and New group stand at the top right of their section.
-  * Changed: the Groups title, its hint and New group stand outside the card,
-    above the table, as they do for Users.
-  * Fixed: a query that returns no rows no longer breaks the page.
-  * Fixed: a long run or a long script no longer signs the browser out. A
-    request that is still running holds the session open.
-  * Fixed: the browser stays signed in for the whole idle time, because the
-    sign-in cookie is sent again on every request.
-  * Fixed: a scroll, a mouse move or a touch counts as use, so a short idle time
-    does not sign a reader out.
-  * Fixed: the wait between two touches follows the idle setting: a quarter of
-    it, so 1 minute gives a touch every 15 seconds.
-  * Fixed: the share menu lists public once, and a share to the public group
-    shows as Public.
-  * Fixed: the Save password button sits right under its fields, with no rule
-    above it.
-  * Docs: the README describes the Shape card, explains how to upgrade, and has
-    a new screenshot of the card.
+  * Fixed: a saved new account left the form titled "Edit “name”" with the
+    username box locked, so adding the next person needed another click. The
+    form now clears and is ready for the next account; an account that was
+    edited stays open in its own name.
 
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000
 

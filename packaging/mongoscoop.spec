@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.0
+Version:        3.1.1
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,12 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- Fixed: a saved new account left the form titled "Edit “name”" with the username
+  box locked, so adding the next person needed another click. The form now clears
+  and is ready for the next account; an account that was edited stays open in its
+  own name.
+
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
 - New: the Shape card on the Export page. A collection has no table definition
   to read, so the card builds one from a sample of the documents: a diagram of
