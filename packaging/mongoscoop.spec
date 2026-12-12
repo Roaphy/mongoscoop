@@ -96,6 +96,7 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- Fixed: the Backup card in Settings did not say when the last backup was made. It now shows the date and time of the newest backup file under the safe-keep hint, or "No backup saved yet." when there is none. The date comes from the backup files themselves, so it stays true after a restart.
 - New: the Activity page has an Export CSV button. It downloads the same lines the page shows, newest first, with the same day rule, as one CSV file named with the date and time. Only an administrator may take it, the same rule as reading the log.
 - New: Settings has a Lock minutes box (default 15, from 1 to 1440). It sets how long an account and the computer that tried it stay locked after too many wrong passwords, and how far back a failed try counts. The sign-in message now says how many minutes remain and the time it opens, and how to reach an administrator to unlock it now.
 - Changed: the sign-in message for a locked account is now one clear line. It says the account is temporarily locked, how many minutes to try again in, the time it opens, and to contact an administrator to unlock it now. It no longer says the old computer-only words with a fixed fifteen minutes.

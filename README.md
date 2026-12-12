@@ -316,7 +316,8 @@ runs, and a **Delete** there removes the run, and its file, for its owner too.
   **Activity** page is kept. `0` keeps everything.
 
 **Save a config backup** copies `config.json` to `backups/config-<date>.json`
-beside it and says the path.
+beside it, says the path, and the card shows the date and time of the latest
+backup under the hint (or “No backup saved yet.”).
 
 ## Activity
 

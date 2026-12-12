@@ -407,6 +407,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
+	// The Backup card shows when the last config copy was made. Only the
+	// administrator sees the Settings page, so only she is told.
+	lastBackup := ""
+	if me.isAdmin() {
+		lastBackup = stamp(latestBackupTime())
+	}
+
 	// The retention settings are applied before the history is read, so a run that
 	// is past its days, or over the run count, is gone for everyone who looks.
 	_, _ = s.runs.prune(keepDays)
@@ -443,6 +450,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"max_rows":             maxRows,
 		"company_name":         companyName,
 		"help_email":           helpEmail,
+		"last_backup":          lastBackup,
 		"connections":          connections,
 		"scripts":              scripts,
 		"runs":                 visibleRuns,
@@ -1422,7 +1430,41 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: target})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target, "at": stamp(time.Now())})
+}
+
+// latestBackupTime is when the newest config copy was made, from the backup
+// files themselves, so the date stays true after a restart and needs no stored
+// setting. It is the zero time when no backup exists or the folder cannot be
+// read. Only files with the backup name count, so an unrelated file in the
+// folder does not move the date.
+func latestBackupTime() time.Time {
+	dir, err := config.Dir()
+	if err != nil {
+		return time.Time{}
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "backups"))
+	if err != nil {
+		return time.Time{}
+	}
+	latest := time.Time{}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "config-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	return latest
 }
 
 func (s *Server) connection(id string) (config.Connection, string, bool) {

@@ -220,6 +220,7 @@ async function loadState(connectionId, scriptId) {
   state.users = data.users || [];
   state.groups = data.groups || [];
   state.version = data.version || "";
+  state.lastBackup = data.last_backup || "";
   state.mustChange = Boolean(data.must_change_password);
   state.settings = {
     idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
@@ -272,6 +273,7 @@ async function loadState(connectionId, scriptId) {
   renderGroups();
   renderProfile();
   renderSettings();
+  renderLastBackup();
   renderAudit();
   updateTarget();
   showView(state.view);
@@ -1407,6 +1409,15 @@ function applyCompanyName() {
   document.title = company ? "Mongo Scoop · " + company : "Mongo Scoop";
 }
 
+function renderLastBackup() {
+  const line = byId("backup-last");
+  if (!line) return;
+  const when = formatStamp(state.lastBackup || "");
+  line.textContent = when
+    ? "Last backup: " + when + "."
+    : "No backup saved yet.";
+}
+
 function renderSettings() {
   if (!state.me.isAdmin) return;
   const settings = state.settings;
@@ -1988,6 +1999,8 @@ byId("settings-backup").addEventListener("click", async () => {
   setStatus(status, "Copying…");
   try {
     const answer = await api("/api/backup", {});
+    if (answer.at) state.lastBackup = answer.at;
+    renderLastBackup();
     setStatus(status, "Saved a copy: " + answer.path, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");

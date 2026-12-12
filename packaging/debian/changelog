@@ -1,5 +1,10 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
+  * Fixed: the Backup card in Settings did not say when the last backup
+    was made. It now shows the date and time of the newest backup file
+    under the safe-keep hint, or "No backup saved yet." when there is
+    none. The date comes from the backup files themselves, so it stays
+    true after a restart.
   * Changed: every data source is read only now, and writing is not supported.
     The guard runs in front of every script, the Read only box in the form is
     always ticked and locked, and a save stores it that way, so no data source

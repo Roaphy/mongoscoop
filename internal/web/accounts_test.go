@@ -668,12 +668,23 @@ func TestBackupCopiesTheConfig(t *testing.T) {
 	}
 	var answer struct {
 		Path string `json:"path"`
+		At   string `json:"at"`
 	}
 	if err := jsonUnmarshal(recorder.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
 	if answer.Path == "" {
 		t.Fatal("the answer does not say where the copy is")
+	}
+
+	// The card shows the date of the newest backup. The backup answer carries
+	// the time, and the page state carries the same time for the administrator.
+	if answer.At == "" {
+		t.Fatal("the answer does not say when the copy was made")
+	}
+	state := boss.get(t, "/api/state")
+	if !strings.Contains(state.Body.String(), `"last_backup":"`+answer.At+`"`) {
+		t.Fatalf("the state does not carry the last backup time: %s", state.Body)
 	}
 	data, err := os.ReadFile(answer.Path)
 	if err != nil {

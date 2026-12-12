@@ -42,6 +42,7 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="audit-export"`,
 		`id="audit-clear"`,
 		`id="settings-lock"`,
+		`id="backup-last"`,
 		"Lock minutes",
 		`href="/api/audit.csv"`,
 		"Export CSV",
@@ -87,6 +88,10 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		"const nextActive = inactive;",
 		"toggle.textContent = nextActive ? \"Activate\" : \"Deactivate\";",
 		"setUserActive(user, nextActive, toggle)",
+		"function renderLastBackup(",
+		"Last backup: ",
+		"No backup saved yet.",
+		"state.lastBackup",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script is missing the row turn on or off check: %s", want)
