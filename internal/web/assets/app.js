@@ -950,23 +950,51 @@ function renderUsers() {
     password.textContent = user.must_change_password ? "must be changed" : "set";
     row.append(password);
 
-    // Locked is the sign-in rule: too many wrong passwords for this account.
-    // Not active is a choice of the administrator: the account is off. Only
-    // the locked badge gets an action, so an inactive account shows this
-    // badge instead of "Active".
-    const statusCell = document.createElement("td");
-    const stateBadge = document.createElement("span");
+    // Two different stops, with two different buttons:
+    // - Not active: an administrator turned the account off. The button
+    //   here turns it on again; Edit has the same tick box.
+    // - Locked: too many wrong passwords. Only Unlock opens that.
+    // An active account gets a Deactivate button, so turning it off is one
+    // click in the row, not a hunt through the form.
     const inactive = user.active === false;
-    stateBadge.className = "badge" + (inactive || user.locked ? " locked" : "");
-    stateBadge.textContent = inactive ? "Not active" : user.locked ? "Locked" : "Active";
-    statusCell.append(stateBadge);
+    const statusCell = document.createElement("td");
+    const badges = document.createElement("span");
+    badges.className = "status-badges";
+    const stateBadge = document.createElement("span");
+    stateBadge.className = "badge " + (inactive ? "inactive" : "active");
+    stateBadge.textContent = inactive ? "Not active" : "Active";
+    badges.append(stateBadge);
+    if (user.locked) {
+      const lockBadge = document.createElement("span");
+      lockBadge.className = "badge locked";
+      lockBadge.textContent = "Locked";
+      badges.append(lockBadge);
+    }
+    statusCell.append(badges);
     row.append(statusCell);
 
     const action = document.createElement("td");
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
 
-    if (user.locked && user.active !== false) {
+    // Turn on / turn off, in the row. Your own account has no button: the
+    // server refuses to turn off the account you are signed in with, and
+    // the form says the same. The last working administrator is refused
+    // there too, and the answer is shown under the table.
+    const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
+    if (!isMe) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = inactive ? "mini primary" : "mini danger ghost";
+      toggle.textContent = inactive ? "Activate" : "Deactivate";
+      toggle.title = inactive
+        ? "Let " + user.username + " sign in again"
+        : "Stop " + user.username + " from signing in, even with the right password";
+      toggle.addEventListener("click", () => setUserActive(user, !inactive, toggle));
+      buttons.append(toggle);
+    }
+
+    if (user.locked) {
       const unlock = document.createElement("button");
       unlock.type = "button";
       unlock.className = "mini ghost";
@@ -1250,6 +1278,33 @@ function openUserForm(user) {
   setStatus(byId("user-form-status"), "");
   byId("user-name").focus();
   byId("user-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Turn an account on or off from its row. The whole account goes back
+// unchanged except for Active, so the saved password, role, and groups stay
+// as they are. The server may still refuse (your own account, the last
+// working administrator); its answer is shown under the table.
+async function setUserActive(user, active, button) {
+  const status = byId("user-status");
+  if (button) button.disabled = true;
+  try {
+    await api("/api/user", {
+      username: user.username,
+      original: user.username,
+      role: user.role,
+      groups: user.groups || [],
+      active
+    });
+    await loadState(editing.connectionId, editing.scriptId);
+    setStatus(status,
+      active
+        ? "Activated " + user.username + "."
+        : user.username + " is now not active and cannot sign in.",
+      "good");
+  } catch (error) {
+    if (button) button.disabled = false;
+    setStatus(status, error.message, "bad");
+  }
 }
 
 // Unlock lets a locked account try its own password again.

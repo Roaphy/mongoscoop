@@ -681,6 +681,28 @@ input.readonly {
   border-color: #f4cfcf;
   color: #9c2320;
 }
+/* The two states of an account in the Users table. Active is the plain
+   green accent tag; Not active is grey, so an account that is off does not
+   look like an error (Locked is the red one). The two tags can stand side
+   by side when an account is both off and locked. */
+.badge.active {
+  background: var(--accent-soft);
+  border-color: #cfe8dd;
+  color: #0f5a43;
+}
+.badge.inactive {
+  background: #f1f4f7;
+  border-color: #dde4ea;
+  color: var(--muted);
+}
+.status-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+/* The row buttons in Users: every button is one height, so Activate,
+   Deactivate, Unlock, Edit, and Delete share one base line. Activate is
+   the green primary, Deactivate is the quiet red ghost, the rest stay
+   ghost. */
+#users .row-actions > button { height: 28px; }
+#users button.mini.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#users button.mini.primary:hover { background: #0d5a42; color: #fff; }
 
 .share-select { padding: 3px 6px; font-size: 12.5px; width: auto; min-width: 132px; }
 .owner-select { padding: 3px 6px; font-size: 12.5px; width: auto; min-width: 150px; }
