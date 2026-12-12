@@ -545,6 +545,9 @@ func TestLockedAccountIsUnlockedByTheAdministrator(t *testing.T) {
 	if !strings.Contains(state, `"locked":true`) {
 		t.Errorf("the account list does not say the account is locked: %s", state)
 	}
+	if !strings.Contains(state, `"locked_until":"`) {
+		t.Errorf("the account list does not give the release time: %s", state)
+	}
 
 	if recorder := sara.post(t, "/api/user/unlock", `{"username":"sara"}`); recorder.Code != http.StatusForbidden {
 		t.Errorf("a standard user unlocking an account: %d", recorder.Code)

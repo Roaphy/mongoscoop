@@ -36,6 +36,12 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     close after a save and say so on the list, the same as a data source.
     The saved user still signs in with the password you gave and chooses
     a new one.
+  * Changed: a locked account now shows that the lock is timed, with the
+    time it opens by itself. The tag reads Locked (timed) and the clock
+    time. The sign-in page says the same. An administrator can press
+    Unlock now to release the lock at once; the server allows only an
+    administrator to do that. This is the same lock as before, shown
+    clearly. It opens by itself after fifteen minutes.
   * Changed: the Users table now has a button in each row to turn an
     account on or off. Activate is green, Deactivate is a quiet red
     ghost, and the status shows Active, Not active, and Locked as

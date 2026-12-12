@@ -20,9 +20,16 @@ func TestTheLockLiftsAfterTheWindow(t *testing.T) {
 	if !server.attempts.userLocked("sara", 1) {
 		t.Error("a try inside the window does not lock the account")
 	}
-	// A limit of 0 turns the lock off.
-	if server.attempts.userLocked("sara", 0) {
-		t.Error("the lock is on with the rule turned off")
+	// The release time is fifteen minutes after that try.
+	until, locked := server.attempts.userLockedUntil("sara", 1)
+	if !locked || until.IsZero() || time.Until(until) <= 0 {
+		t.Errorf("release time = %v locked=%v", until, locked)
+	}
+	if time.Until(until) > attemptWindow {
+		t.Errorf("release time is past the window: %v", until)
+	}
+	if _, locked := server.attempts.userLockedUntil("sara", 0); locked {
+		t.Error("locked with the rule turned off")
 	}
 }
 

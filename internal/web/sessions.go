@@ -353,10 +353,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Too many wrong passwords lock the account itself, not only the computer,
-	// so moving to another computer gains nothing. An administrator opens it.
-	if s.attempts.userLocked(user.Username, s.signinAttempts()) {
+	// so moving to another computer gains nothing. The lock is timed: it
+	// opens by itself when the tries leave the fifteen-minute window, and an
+	// administrator can open it at once in Users. The message says both.
+	if until, locked := s.attempts.userLockedUntil(user.Username, s.signinAttempts()); locked {
 		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account locked"})
-		writeError(w, http.StatusLocked, "this account is locked after too many wrong passwords; an administrator can open it in Users")
+		writeError(w, http.StatusLocked, "this account is locked after too many wrong passwords; it opens by itself at "+stamp(until)+" (about fifteen minutes), or an administrator can open it now in Users")
 		return
 	}
 	if !s.checkPassword(user, body.Password) {

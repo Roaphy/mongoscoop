@@ -70,12 +70,25 @@ func (a *attemptLog) cleared(host string) {
 // window. It is the account that is locked, not the computer, so a person who
 // moved to another computer gains nothing. A limit of 0 turns the lock off.
 func (a *attemptLog) userLocked(username string, limit int) bool {
+	_, locked := a.userLockedUntil(username, limit)
+	return locked
+}
+
+// userLockedUntil also says when the lock opens by itself. The tries that
+// count are the ones in the last fifteen minutes, so the lock opens when the
+// oldest of the newest `limit` tries leaves that window. With tries at once,
+// that is fifteen minutes after the first of the ones that reached the limit.
+func (a *attemptLog) userLockedUntil(username string, limit int) (time.Time, bool) {
 	if limit <= 0 || username == "" {
-		return false
+		return time.Time{}, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return len(a.recent(a.people, foldName(username))) >= limit
+	got := a.recent(a.people, foldName(username))
+	if len(got) < limit {
+		return time.Time{}, false
+	}
+	return got[len(got)-limit].Add(attemptWindow), true
 }
 
 // userFailed records one wrong password for an account.
@@ -87,6 +100,16 @@ func (a *attemptLog) userFailed(username string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.people[key] = append(a.recent(a.people, key), time.Now())
+}
+
+// lockedUntilTime is a small helper for server.go, so the state code can ask
+// in one call.
+func lockedUntilTime(a *attemptLog, username string, limit int) time.Time {
+	when, locked := a.userLockedUntil(username, limit)
+	if !locked {
+		return time.Time{}
+	}
+	return when
 }
 
 // userCleared opens a locked account. A good sign-in does it, and so does a new

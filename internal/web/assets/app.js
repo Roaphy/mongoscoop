@@ -953,7 +953,9 @@ function renderUsers() {
     // Two different stops, with two different buttons:
     // - Not active: an administrator turned the account off. The button
     //   here turns it on again; Edit has the same tick box.
-    // - Locked: too many wrong passwords. Only Unlock opens that.
+    // - Locked (timed): too many wrong passwords. It opens by itself when
+    //   the tries leave the fifteen-minute window; the tag shows the time.
+    //   Unlock now opens it at once, for an administrator only.
     // An active account gets a Deactivate button, so turning it off is one
     // click in the row, not a hunt through the form.
     const inactive = user.active === false;
@@ -967,7 +969,11 @@ function renderUsers() {
     if (user.locked) {
       const lockBadge = document.createElement("span");
       lockBadge.className = "badge locked";
-      lockBadge.textContent = "Locked";
+      const until = formatStamp(user.locked_until);
+      lockBadge.textContent = until ? "Locked (timed) · opens " + until : "Locked (timed)";
+      lockBadge.title = until
+        ? "Too many wrong passwords. This opens by itself at " + until + "; Unlock now releases it at once. Only an administrator can unlock."
+        : "Too many wrong passwords. This opens by itself in about fifteen minutes; Unlock now releases it at once.";
       badges.append(lockBadge);
     }
     statusCell.append(badges);
@@ -997,9 +1003,12 @@ function renderUsers() {
     if (user.locked) {
       const unlock = document.createElement("button");
       unlock.type = "button";
-      unlock.className = "mini ghost";
-      unlock.textContent = "Unlock";
-      unlock.title = "Let this account sign in again with its own password";
+      unlock.className = "mini primary";
+      const until = formatStamp(user.locked_until);
+      unlock.textContent = "Unlock now";
+      unlock.title = until
+        ? "Release this timed lock now, before " + until + ". The lock also opens by itself then. Only an administrator can do this."
+        : "Release this timed lock now. It also opens by itself in about fifteen minutes.";
       unlock.addEventListener("click", () => unlockUser(user));
       buttons.append(unlock);
     }
@@ -1307,13 +1316,17 @@ async function setUserActive(user, active, button) {
   }
 }
 
-// Unlock lets a locked account try its own password again.
+// Unlock now releases a timed lock at once. It does not change the password.
+// The server allows only an administrator; this button is shown to one desk.
 async function unlockUser(user) {
   const status = byId("user-status");
+  const question = "Unlock " + user.username + " now?" +
+    " The timed lock will open by itself in about fifteen minutes.";
+  if (!window.confirm(question)) return;
   try {
     await api("/api/user/unlock", { username: user.username });
     await loadState(editing.connectionId, editing.scriptId);
-    setStatus(status, "Opened " + user.username + " again.", "good");
+    setStatus(status, "Unlocked " + user.username + " now. They can sign in with their own password.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }

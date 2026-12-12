@@ -360,8 +360,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 				"has_password":         user.PasswordHash != "",
 				"created_at":           stamp(user.CreatedAt),
 				// Locked is a state of the sign-in rule, not of the account file:
-				// it clears by itself when the window passes.
-				"locked": s.attempts.userLocked(user.Username, signinAttempts),
+				// it clears by itself when the window passes. locked_until
+				// tells the page when, so it can show the release time and not
+				// only the word Locked.
+				"locked":       s.attempts.userLocked(user.Username, signinAttempts),
+				"locked_until": stamp(lockedUntilTime(s.attempts, user.Username, signinAttempts)),
 			})
 			for _, name := range user.Groups {
 				name = strings.TrimSpace(name)
