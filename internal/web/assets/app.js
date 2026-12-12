@@ -1904,20 +1904,13 @@ byId("group-save").addEventListener("click", async () => {
     setStatus(status, "Tick at least one account for the group.", "bad");
     return;
   }
-  // A new group leaves the form empty and ready for the next one; a group
-  // that was edited stays open in its own name.
-  const creating = !editing.group;
   try {
     await api("/api/group", { name, original: editing.group, users });
     await loadState(editing.connectionId, editing.scriptId);
-    if (creating) {
-      openGroupForm(null);
-      setStatus(status, "Saved the group " + name + ".", "good");
-      return;
-    }
-    editing.group = name;
-    byId("group-form-title").textContent = "Edit “" + name + "”";
-    setStatus(status, "Saved the group " + name + ".", "good");
+    // A save ends the edit: close the form and say so where the list is.
+    byId("group-form-card").classList.add("hidden");
+    editing.group = "";
+    setStatus(byId("group-status"), "Saved the group " + name + ".", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -1950,9 +1943,6 @@ byId("user-save").addEventListener("click", async () => {
     setStatus(formStatus, "Tick at least one group.", "bad");
     return;
   }
-  // A new account leaves the form empty and ready for the next one; an account
-  // that was edited stays open in its own name.
-  const creating = !editing.username;
   try {
     await api("/api/user", {
       username,
@@ -1963,20 +1953,14 @@ byId("user-save").addEventListener("click", async () => {
       groups
     });
     await loadState(editing.connectionId, editing.scriptId);
-    if (creating) {
-      openUserForm(null);
-      setStatus(formStatus,
-        "Saved. " + username + " signs in with that password and chooses a new one.",
-        "good");
-      return;
-    }
-    editing.username = username;
-    byId("user-form-title").textContent = "Edit “" + username + "”";
-    byId("user-name").readOnly = true;
-    byId("user-pass").value = "";
-    renderGroupPicks(groups);
-    setStatus(formStatus,
-      password ? "Saved. " + username + " signs in with that password and chooses a new one." : "Saved.",
+    // A save ends the edit: close the form and say so where the list is, so
+    // the next step is the table, not the same boxes again.
+    byId("user-form-card").classList.add("hidden");
+    editing.username = "";
+    setStatus(byId("user-status"),
+      password
+        ? "Saved “" + username + "”. " + username + " signs in with that password and chooses a new one."
+        : "Saved “" + username + "”. ",
       "good");
   } catch (error) {
     setStatus(formStatus, error.message, "bad");

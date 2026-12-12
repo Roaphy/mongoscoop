@@ -32,6 +32,10 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     password, in the form and on the server. The connection-string form
     already carried all of this in one string. An edit still keeps the
     saved password when its box is empty.
+  * Fixed: saving a user or a group left its form open. Both forms now
+    close after a save and say so on the list, the same as a data source.
+    The saved user still signs in with the password you gave and chooses
+    a new one.
   * Fixed: saving a data source left the edit form open. The form now closes
     and the list shows that the source was saved.
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000

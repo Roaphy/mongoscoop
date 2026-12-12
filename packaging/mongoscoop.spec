@@ -104,6 +104,7 @@ exit 0
 - Changed: the new-user form no longer makes a new group. The Add group box in that form is gone; a group is made only in the Groups tab, and the hint under the group ticks says so.
 - Fixed: saving a new group switched the form to Edit that group, so the next group needed another click. The form now clears and is ready for the next group; a group that was edited stays open in its own name.
 - Fixed: a new data source could be saved with a name only. A new source saved by host, port, login must now give its host, database, user and password, in the form and on the server. The connection-string form already carried all of this in one string. An edit still keeps the saved password when its box is empty.
+- Fixed: saving a user or a group left its form open. Both forms now close after a save and say so on the list, the same as a data source. The saved user still signs in with the password you gave and chooses a new one.
 - Changed: every data source is read only now, and writing is not supported. The guard runs in front of every script, the Read only box in the form is always ticked and locked, and a save stores it that way, so no data source can be made writable. Reads work as before.
 - Fixed: the guard now also stops writes through a second connection (connect, new Mongo), through the internal _mongo and _database handles, through a direct call on the object behind a collection, and through require("child_process").
 - Fixed: a read-only run no longer hangs at the end. mongosh calls close when it exits, and the guard now lets close pass.
