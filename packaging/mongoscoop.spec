@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.1.1
+Version:        3.1.1
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,11 +95,6 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
-* Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1.1-1
-- Fixed: the page footer showed the wrong year. It now reads © 2026 Roaphy on
-  the sign-in page and on the main page, in the plain packages and in the
-  custom Stark Technology packages alike.
-
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
 - New: Settings can now restore a saved config backup. The Backup card lists
   every saved backup, newest first, with its date and time. Restoring replaces
