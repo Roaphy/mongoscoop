@@ -78,26 +78,6 @@ To go back, install the older package file the same way, so keep it before you
 upgrade. **Settings → Save a config backup** is worth one click before a big
 upgrade.
 
-### What changes when you upgrade
-
-Nothing to change in the config, the accounts or the data. These are the
-changes a person notices after the upgrade:
-
-- **3.1.0, from 3.0.0:** the **Shape** card on the Export page reads one
-  collection and shows its fields, and **Search by value** builds a query from
-  a click. The run is an Excel file unless **CSV file (.csv)** is picked, and
-  the Excel file keeps the type of every cell, so a code like `007` stays `007`
-  and a long number keeps every digit. A run belongs to the server: closing the
-  page, or an idle sign-out, no longer stops it. The page stays signed in for
-  the whole idle time, and a click, a key, a wheel, a mouse move or a touch
-  counts as use.
-- **3.0.0, from 2.0.0:** a data source that 2.0.0 gave to one person now
-  belongs to that person's first group, so the other people in that group can
-  use it too. After the upgrade, open each data source and untick the groups
-  that should not have it. A source whose person was deleted stays with the
-  administrators. An account made before 3.0.0 shows a dash for **Created**,
-  because the date was not kept, and the Activity page starts empty.
-
 ## First sign-in
 
 Open `http://127.0.0.1:8787` and sign in as `admin` / `admin`. It asks for a new
@@ -108,97 +88,99 @@ sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/confi
 sudo systemctl restart mongoscoop
 ```
 
-## Shape, and a search by value
+## Shape: the table definition MongoDB does not give you
 
-A collection has no table definition. Every document can hold its own fields,
-so a person who knows tables has nothing to read. The **Shape** card on the
-Export page builds a definition from a sample of one collection:
+MongoDB has no schema to read. Every document can hold its own fields, so a
+person who knows tables opens a collection and finds nothing to look at. The
+**Shape** card on the Export page reads one collection and writes the definition
+for you: the objects, the fields, the types, the values, and a search built from
+them. One click, no model, no guesswork.
 
 ![The Shape card after Read shape: the diagram of orders, customer and lines, the definition in mongosh style, the field list with example values, a search by value, and the query it writes for Use in Export](docs/mongoscoop-shape.png)
 
-- the **diagram**: the collection, and each object or list of objects inside
-  its documents, shown as a box under the box that holds it. A long diagram
-  scrolls in its own box, and the arrow above it hides it when you need the
-  room;
-- the **definition**: one block per object, with the path, the type, `always`,
-  `usually` or `sometimes` filled, and a note such as the values a field takes,
-  or that it is the key. **Copy** above it puts the whole definition on the
-  clipboard;
-- the **fields** table: the same list with example values. One click on a row
+### How it reads a collection
+
+1. **It counts.** `estimatedDocumentCount()` says how many documents there are,
+   so the page can say "240 documents" before it reads one.
+2. **It takes a sample.** A collection of 1,000 documents or fewer is read in
+   full. A larger one is read with `$sample`, so the 1,000 documents are spread
+   over the whole collection and not taken from the first page. The cap is
+   5,000.
+3. **It walks every path.** Each document is walked five levels deep, and every
+   path is counted: `customer.name`, `lines[].sku`, and so on. An object, or a
+   list of objects, becomes a box of its own.
+4. **It measures how full each field is.** A field seen in every sampled
+   document is `always`; in 80% or more, `usually`; below that, `sometimes`. A
+   field that is null or empty is noted with its count.
+5. **It picks the type.** The most common type wins. A second type that covers
+   at least a tenth of the sample makes the field `text or number`, with a note,
+   so a mixed field is shown and not hidden.
+6. **It finds the menus.** A text field with 20 different values or fewer
+   becomes `choice(n)`, and the search offers those values in a menu instead of
+   a text box.
+7. **It draws the boxes.** The collection is the top box, and every object and
+   list of objects sits under the box that holds it.
+8. **It writes the definition.** One block per box, in columns: path, type,
+   `always` / `usually` / `sometimes`, and a note — the values a field takes,
+   that it is the key, or that it holds two types.
+
+The header of the definition says what it read: "sampled 1,000 of 240,512
+documents on 12 Dec 2026 14:20", or "read all 240 documents". When the sample
+holds more than one document shape, it says how many.
+
+### What you get
+
+- the **diagram** — the collection and the objects inside it, one box under
+  another. A long diagram scrolls in its own box, and the arrow above it hides
+  it when you need the room;
+- the **definition** — the whole collection in mongosh style. **Copy** puts it
+  on the clipboard, ready for a ticket, a wiki page or a review;
+- the **fields** table — the same list with example values. One click on a row
   puts that field into the search.
 
-Pick a database and a collection, then press **Read shape**. It reads 1,000
-documents — all of them when the collection is smaller, a random sample when it
-is larger — and changes nothing. It is a sample, so a rare field can be absent;
-press **Read shape** again for another sample.
+### Search by value
 
-**Search by value** starts from that list: pick a field, an operator that fits
-its type (`is`, `contains`, `greater than`, `after` a date, and so on), and a
-value. Add rows for more fields, and choose **all of them (AND)** or **any of
-them (OR)**. A field of one of a few values offers them in a menu, and a date
-field gets a date box.
+The search is built from the definition, so it offers only what the collection
+really holds. Pick a field, and the operators follow its type: `is`,
+`contains`, `starts with` and `is not` for text, `greater than` and `less than`
+for a number, `on`, `after` and `before` for a date, and `is empty` for any
+field. A `choice` field offers its values in a menu, and a date field gets a
+date box.
 
-**Order by** is optional: pick a field and **A to Z, small to big** or **Z to A,
-big to small**, and the query sorts on that field before it takes its 1,000 rows.
-Leave it at **no order** when the order does not matter.
+Add a row for each field you want, and join them with **all of them (AND)** or
+**any of them (OR)**. **Order by** sorts on a field before the limit is taken,
+so the 1,000 rows are the first of that order and not a random 1,000.
 
-**Use in Export** puts the `mongosh` query it wrote into the Script box, where
-the person can read it, change it, save it and share it like any other script.
-The query names its database with `db.getSiblingDB(...)`, because `mongosh`
-otherwise starts in the database of the connection string. The card does not run
-anything by itself, and it uses no model: every line comes from the documents it
-read.
+### The query it writes
 
-## Users, and who sees what
+**Use in Export** puts the query into the Script box, where it can be read,
+changed, saved and shared like any other script:
 
-The left bar is the whole page: **Export**, **History** and **Profile** for
-everyone, and **Data sources**, **Users**, **Activity** and **Settings** for an
-administrator.
-An administrator adds the accounts that may sign in there: a username, a
-password, a type (administrator or standard user) and one or **more
-groups** —
-tick none and the account joins **public**. The password given here is
-temporary: the user chooses a new one at the next sign-in, or in **Profile**. A username is 2 to 32 letters,
-digits, dots, dashes or underscores, and one name belongs to one account. A
-password needs 8 characters or more, with a letter and a digit or a symbol. A
-data source is given to a
-**group**, not to one person, so a whole team gets it at once and a new account
-in that group gets it too. A data source can also be given to **more than one
-group**, and an account in two groups sees the data sources of both. A standard user only sees the data sources of their group and their own
-history; adding, editing and deleting them stays with the administrator.
+```javascript
+// sales.orders — from a sample of 240 documents
+const database = db.getSiblingDB("sales");
+const query = { "status": "paid" };
+const rows = database.getCollection("orders")
+  .find(query, { _id: 0 })
+  .limit(1000)
+  .toArray();
 
-One account is signed in on one browser at a time: a new sign-in ends the older
-session, and that browser goes back to the sign-in page at once. The same page
-watches its own session, so an idle sign-out also shows at once, not at the next
-click. A click, a key or a wheel in the page counts as use, and so does a query
-that is still running: a long run does not sign the browser out in the middle.
+emit(rows);
+```
 
-**Users** also shows the **Created** date and time of every account, and a
-**Status**:
-**Active**, or **Locked** after too many wrong passwords. **Unlock** in that row opens it again, and so
-does a new password from the administrator.
+The database is named with `db.getSiblingDB(...)`, because `mongosh` otherwise
+starts in the database of the connection string, and the query would read
+nothing.
 
-The **Groups** table under the accounts lists every group and who is in it.
-**New group** makes one, **Edit** renames it and changes who is in it, and
-**Delete** removes it: its accounts join **public**, the data sources given to it
-stop using it, and runs or scripts shared with it become private. A rename
-follows the group everywhere: accounts, data sources, scripts and runs.
-**public** is the default group and stays. Every list of tick boxes has a
-**Find** box above it, and **All** / **None** buttons that work on the names in
-view, so a long list is still quick to set.
+### What it never does
 
-**Profile** is your own account: your username, the date and time it was made,
-your groups, the data sources you may export from, and a form to set your password. The name and the group are the
-administrator's to set.
-
-Every run is private by default. Its **Shared** menu can open it to the owner's
-group, or to anyone signed in. A saved script has the same three choices on the
-Export page: **private**, **my group**, or **public** to anyone signed in —
-sharing a script lets others run it, never change it. Administrators see every
-account's history.
-
-Connections, scripts and runs saved by 1.1 have no owner, so they belong to the
-administrators until one is assigned in the owner menu.
+- It never writes: no update, no insert, no delete. The card only reads.
+- It uses no model and no outside service. Every line comes from the documents
+  it read, so the same collection gives the same definition.
+- It keeps no value of a field whose name looks like a password, a secret, a
+  token or an API key.
+- It is a sample. A rare field can be absent from one read; press **Read shape**
+  again for another sample.
 
 ## The MongoDB user
 
