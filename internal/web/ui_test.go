@@ -131,6 +131,12 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		// and screen readers. The old words on the link stay gone: the tag
 		// beside it already says Excel or CSV.
 		"icon.className = \"download-icon\"",
+		// The History download is a big, thick drawn arrow, not a thin text
+		// letter. The thick stroke and the svg viewBox stay, so the icon
+		// cannot shrink back to a small letter.
+		"<svg viewBox=",
+		"stroke-width=\"3.2\"",
+		"M12 3v11",
 		"link.className = \"mini ghost download\"", `byId("nav-activity")`,
 		// The page watches its own session and says a person is here, so the
 		// idle rule does not sign out a browser that is in use.

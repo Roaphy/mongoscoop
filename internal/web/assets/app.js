@@ -881,7 +881,14 @@ function renderHistory() {
     const icon = document.createElement("span");
     icon.className = "download-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = "\u2193";
+    // A big, thick drawn arrow, not a thin text letter: a shaft, a wide head,
+    // and a base line, with the same thick stroke on every part.
+    icon.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 3v11" />' +
+      '<path d="M4.5 9.5 12 17l7.5-7.5" />' +
+      '<path d="M4 21h16" />' +
+      "</svg>";
     link.append(icon);
     link.className = "mini ghost download";
     link.title = downloadName;
