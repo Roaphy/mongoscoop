@@ -75,7 +75,18 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		// idle rule does not sign out a browser that is in use.
 		`new EventSource("/api/session/watch")`,
 		`api("/api/session/touch", {})`,
-		`for (const kind of ["pointerdown", "keydown", "input", "wheel"])`,
+		// A click, a key, a wheel and a move of the mouse are all use.
+		`for (const kind of ["pointerdown", "keydown", "input", "wheel", "pointermove"])`,
+		// A scroll does not bubble, so it is caught on the way down: the page
+		// scrolls its own column, and a touch screen never sends a wheel.
+		`window.addEventListener("scroll", touchSession, { passive: true, capture: true })`,
+		// The wait between two touches is a quarter of the idle setting, with no
+		// fixed number that could be longer than the setting itself.
+		"function touchEvery() {",
+		`const idle = Number(state.settings.idleMinutes) || 0;`,
+		`return Math.max(1000, (idle * 60000) / 4);`,
+		`if (idle <= 0) return Infinity;`,
+		`if (now - lastTouch < touchEvery()) return;`,
 		"loadState().then(() => {",
 		"watchSession();",
 	} {
@@ -317,9 +328,24 @@ func TestEachNewButtonSitsWithItsTable(t *testing.T) {
 		t.Error("New group is not in the head of the Groups card")
 	}
 
+	// It wears the same green button as New user, and it is centred on the line
+	// of the card title instead of sitting on the baseline of the small hint.
+	windowEnd := groupButtonAt + 200
+	if windowEnd > len(page) {
+		windowEnd = len(page)
+	}
+	if !strings.Contains(page[headAt:windowEnd], `class="primary"`) {
+		t.Error("New group does not use the same green button as New user")
+	}
 	style := boss.get(t, "/assets/style.css").Body.String()
-	if !strings.Contains(style, ".card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }") {
-		t.Error("the stylesheet does not keep the card title and its hint on one line")
+	for _, want := range []string{
+		".card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }",
+		".card-head > .primary { align-self: center; }",
+		".head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }",
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("the stylesheet does not hold %s", want)
+		}
 	}
 }
 

@@ -136,18 +136,33 @@ function watchSession() {
 // server so, at most once a minute, and the sign-out waits for a quiet page.
 let lastTouch = 0;
 
+// How long to wait between two touches. It is a quarter of the idle setting, so
+// four touches fit in one idle window: 1 minute gives a touch every 15 seconds,
+// and 10 minutes gives one every 2.5 minutes. No fixed number, so the wait always
+// follows the setting. One second is the floor, for the smallest setting.
+function touchEvery() {
+  const idle = Number(state.settings.idleMinutes) || 0;
+  // 0 turns the automatic sign-out off, so there is nothing to keep open.
+  if (idle <= 0) return Infinity;
+  return Math.max(1000, (idle * 60000) / 4);
+}
+
 function touchSession() {
   if (sessionEnded) return;
   const now = Date.now();
-  if (now - lastTouch < 60000) return;
+  if (now - lastTouch < touchEvery()) return;
   lastTouch = now;
   // A failed touch is not a sign-out; the watch and the next call decide.
   api("/api/session/touch", {}).catch(() => {});
 }
 
-for (const kind of ["pointerdown", "keydown", "input", "wheel"]) {
+for (const kind of ["pointerdown", "keydown", "input", "wheel", "pointermove"]) {
   window.addEventListener(kind, touchSession, { passive: true });
 }
+// A scroll event does not bubble, so it is caught on the way down. That covers
+// the scrolling column of the page, a dragged scroll bar and a touch screen,
+// which never sends a wheel event.
+window.addEventListener("scroll", touchSession, { passive: true, capture: true });
 
 // The same card asks for the first password and for a later change; only the
 // "current password" box differs.

@@ -696,6 +696,9 @@ input.readonly {
 /* A card title with its hint beside it, and the button of the card at the far
    right, so the button that adds a row stands above the table it fills. */
 .card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+/* A green button in a card head sits on the same line as the title, centred on
+   it, the same way the New user button sits at the top right of the page. */
+.card-head > .primary { align-self: center; }
 
 .gate-actions { margin-top: 4px; }
 .gate-actions button { margin-top: 12px; }
