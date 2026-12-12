@@ -703,13 +703,21 @@ input.readonly {
   border-color: #dde4ea;
   color: var(--muted);
 }
-/* Users Status column: one fixed width, tags on one line, never wrapped.
-   The lock tag stays short; its full time lives in the hover text, so a
-   locked row is the same height as every other row. */
-#users { table-layout: fixed; }
-#users th:nth-child(6), #users td.cell-status { width: 190px; }
-#users th:nth-child(7), #users td.cell-actions { width: 330px; }
-td.cell-status { white-space: nowrap; overflow: hidden; vertical-align: middle; }
+/* Users table: one line per row, no overlap. Every cell stays on one line
+   and the table takes the width its cells need; the table box scrolls
+   sideways on a narrow screen instead of squeezing the cells together.
+   Fixed column widths squeezed the status tags and the row buttons into
+   the next cell, so the table sizes to its content now. A long user name
+   or group list is cut with dots at a set width instead of pushing the
+   other cells; the full text is in its hover text. */
+#users { table-layout: auto; min-width: 1120px; }
+#users th, #users td { white-space: nowrap; vertical-align: middle; padding: 6px 8px; }
+#users td.cell-ellipsis {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+td.cell-status { white-space: nowrap; vertical-align: middle; }
 .status-badges {
   display: inline-flex;
   flex-wrap: nowrap;

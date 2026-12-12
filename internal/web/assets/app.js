@@ -927,7 +927,9 @@ function renderUsers() {
     const row = document.createElement("tr");
 
     const name = document.createElement("td");
+    name.className = "cell-ellipsis";
     name.textContent = user.username;
+    name.title = user.username;
     row.append(name);
 
     const role = document.createElement("td");
@@ -938,7 +940,9 @@ function renderUsers() {
     row.append(role);
 
     const group = document.createElement("td");
+    group.className = "cell-ellipsis";
     group.textContent = (user.groups || []).join(", ") || "—";
+    group.title = group.textContent;
     row.append(group);
 
     // When the account was made, so an old account is told from a new one.

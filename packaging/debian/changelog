@@ -72,6 +72,16 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     stay on one line, and every row button keeps the same height, so
     locked, waiting, active, and not active rows all line up the same
     way.
+  * Fixed: the Users table overlapped between cells. The fixed column
+    widths were too small for two status tags side by side (Active with
+    Locked (timed), or Not active with Computer wait) and for four row
+    buttons (Deactivate or Activate, Unlock now, Edit, Delete), so the
+    tags ran into the buttons and the buttons ran past the edge and
+    looked cut. Every cell now stays on one line, the table takes the
+    width its cells need with a least width of 1120px, and the table
+    box scrolls sideways on a narrow screen instead of squeezing the
+    cells. A long user name or group list is cut with dots at a set
+    width, and its full text stays in the hover text.
   * Fixed: Activate and Deactivate looked dead in a browser with an old
     cached page script. The old script sent no original name, so the
     server refused the save as a taken name and the status stayed the

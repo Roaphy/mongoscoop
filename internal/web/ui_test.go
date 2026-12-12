@@ -132,19 +132,32 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 			t.Errorf("the stylesheet does not hold %s", want)
 		}
 	}
-	// The Users Status column keeps one width and one line height, and the
-	// row buttons keep one height, so a locked row cannot stretch the table
-	// or push the buttons out of line.
+	// The Users table stays on one line per row with no overlap: the table
+	// takes the width its cells need (least width 1120px, so the box scrolls
+	// sideways on a narrow screen), every cell is nowrap, and a long user
+	// name or group list is cut with dots at a set width. The old fixed
+	// column widths squeezed the status tags and the row buttons into the
+	// next cell, so they must stay gone.
 	for _, want := range []string{
-		"#users { table-layout: fixed; }",
-		"#users th:nth-child(6), #users td.cell-status { width: 190px; }",
-		"#users th:nth-child(7), #users td.cell-actions { width: 330px; }",
-		"td.cell-status { white-space: nowrap; overflow: hidden; vertical-align: middle; }",
+		"#users { table-layout: auto; min-width: 1120px; }",
+		"#users th, #users td { white-space: nowrap; vertical-align: middle; padding: 6px 8px; }",
+		"#users td.cell-ellipsis {",
+		"max-width: 190px;",
+		"text-overflow: ellipsis;",
+		"td.cell-status { white-space: nowrap; vertical-align: middle; }",
 		"flex-wrap: nowrap",
 		"td.cell-actions { white-space: nowrap; vertical-align: middle; }",
 	} {
 		if !strings.Contains(style, want) {
-			t.Errorf("the stylesheet does not hold the fixed Users row rule: %s", want)
+			t.Errorf("the stylesheet does not hold the one-line Users row rule: %s", want)
+		}
+	}
+	for _, gone := range []string{
+		"#users { table-layout: fixed; }",
+		"#users th:nth-child(6), #users td.cell-status { width: 190px; }",
+	} {
+		if strings.Contains(style, gone) {
+			t.Errorf("the stylesheet still holds the squeezed Users rule: %s", gone)
 		}
 	}
 	// The lock tag itself stays short: no date and time inside it, and no
@@ -154,7 +167,7 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 			t.Errorf("the lock tag still carries the long text: %s", gone)
 		}
 	}
-	for _, want := range []string{`"Locked (timed)"`, `"Computer wait"`, `"cell-status"`, `"cell-actions"`} {
+	for _, want := range []string{`"Locked (timed)"`, `"Computer wait"`, `"cell-status"`, `"cell-actions"`, `"cell-ellipsis"`, `name.title = user.username`, `group.title = group.textContent`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
 		}
