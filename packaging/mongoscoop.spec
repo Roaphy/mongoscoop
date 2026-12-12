@@ -115,8 +115,8 @@ exit 0
   source with the login it already holds.
 - Changed: the page writes a shortened sample size of 1,000 documents, the
   whole collection when it is smaller, and a random sample when it is larger.
-- Docs: the README covers the Shape card, how to read the definition, and what
-  the sample does not show.
+- Docs: the README covers the Shape card, how to read the definition, what the
+  sample does not show, and how to upgrade an installed package.
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an

@@ -49,6 +49,43 @@ from MongoDB's repository, or set `mongosh_bin` in `config.json` to its path.
 | `/usr/bin/mongoscoop` | the binary |
 | `/var/lib/mongoscoop` | config, run history, CSVs (owned by `mongoscoop`) |
 
+## Upgrade
+
+Install the newer package over the old one. The config, the accounts, the data
+sources and the history stay where they are, in `/var/lib/mongoscoop`.
+
+```bash
+# RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
+sudo dnf -y upgrade ./mongoscoop-3.1.0-1.el9.x86_64.rpm
+
+# Ubuntu 22.04+ / Debian 12
+sudo apt-get install -y ./mongoscoop_3.1.0_amd64.deb
+
+sudo systemctl restart mongoscoop
+mongoscoop --version
+```
+
+The restart signs everyone out, because a session lives in memory. Nothing else
+is needed: the page and the API come from the binary, so the next reload shows
+the new version.
+
+Check the package as well:
+
+```bash
+rpm -q mongoscoop                 # RHEL, Rocky, Alma
+dpkg -s mongoscoop | head -n 3    # Ubuntu, Debian
+```
+
+To go back, install the older package file the same way, so keep it before you
+upgrade. **Settings → Save a config backup** is worth one click before a big
+upgrade.
+
+### Upgrading from 3.0.0
+
+Nothing to change. 3.1.0 adds the **Shape** card to the Export page. The
+accounts, the groups, the data sources, the scripts and the history are read as
+they are.
+
 ## First sign-in
 
 Open `http://127.0.0.1:8787` and sign in as `admin` / `admin`. It asks for a new
