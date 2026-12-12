@@ -1412,23 +1412,26 @@ function renderLog(lines) {
 }
 
 function renderResult(result) {
+  // A run with no rows can come back with no list at all.
+  const columns = result.columns || [];
+  const rows = result.rows || [];
   byId("result").classList.remove("hidden");
   byId("download").href = result.download;
   byId("download").setAttribute("download", "");
-  byId("run-summary").textContent = result.row_count + " row(s) · " + result.columns.length +
+  byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
   if (result.text_fallback) {
     note.classList.remove("hidden");
     note.textContent = "The script did not use emit(), so its printed lines became one column called output.";
-  } else if (result.row_count > result.rows.length) {
+  } else if (result.row_count > rows.length) {
     note.classList.remove("hidden");
-    note.textContent = "The table shows the first " + result.rows.length + " rows; the CSV has all " + result.row_count + ".";
+    note.textContent = "The table shows the first " + rows.length + " rows; the CSV has all " + result.row_count + ".";
   } else {
     note.classList.add("hidden");
     note.textContent = "";
   }
-  renderPreview(result.columns, result.rows);
+  renderPreview(columns, rows);
   renderLog(result.log);
 }
 
@@ -2083,6 +2086,10 @@ function renderShape() {
 
   byId("shape-ddl").textContent = shape.ddl;
 
+  byId("shape-map-count").textContent = shape.blocks.length +
+    (shape.blocks.length === 1 ? " block" : " blocks");
+  setMapOpen(true);
+
   const map = byId("shape-map");
   map.replaceChildren();
   for (const block of shape.blocks) {
@@ -2101,6 +2108,89 @@ function renderShape() {
 
   renderShapeFields();
   renderFilterRows();
+}
+
+// The diagram opens again after each read, and the arrow hides it when the
+// page needs the room.
+function setMapOpen(open) {
+  byId("shape-map-wrap").classList.toggle("closed", !open);
+  const button = byId("shape-map-toggle");
+  button.textContent = (open ? "▾" : "▸") + " Diagram";
+  button.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function toggleMap() {
+  setMapOpen(byId("shape-map-wrap").classList.contains("closed"));
+}
+
+// The page can be opened over plain http on a local network, where the
+// clipboard API is not there. The old copy command is the fallback. The button
+// says what happened, so the page needs no message for it.
+async function copyText(text, button, node) {
+  const flash = (label, ms) => {
+    if (button.dataset.label === undefined) button.dataset.label = button.textContent;
+    button.textContent = label;
+    clearTimeout(button.flashTimer);
+    button.flashTimer = setTimeout(() => {
+      button.textContent = button.dataset.label;
+    }, ms);
+  };
+  // Last help: mark the text, so Ctrl+C copies it.
+  const mark = () => {
+    if (!node) return;
+    if (node.tagName === "TEXTAREA") {
+      node.focus();
+      node.select();
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash("Copied", 1400);
+      return;
+    } catch (error) {
+      // Fall through to the old way.
+    }
+  }
+  // The old copy command needs the text in the page, so the box sits on the
+  // page, not off it, and it is invisible.
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("aria-hidden", "true");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "0";
+  area.style.width = "1px";
+  area.style.height = "1px";
+  area.style.padding = "0";
+  area.style.border = "0";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.focus();
+  // The old command can refuse once and work on the next try, so it gets two.
+  let ok = false;
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    area.select();
+    area.setSelectionRange(0, text.length);
+    try {
+      ok = document.execCommand("copy");
+    } catch (error) {
+      ok = false;
+    }
+  }
+  area.remove();
+  if (ok) {
+    flash("Copied", 1400);
+    return;
+  }
+  mark();
+  flash("Press Ctrl+C", 4000);
 }
 
 function renderShapeFields() {
@@ -2330,6 +2420,14 @@ function useFilterInExport() {
 }
 
 byId("shape-read").addEventListener("click", readShape);
+byId("shape-map-toggle").addEventListener("click", toggleMap);
+byId("shape-copy").addEventListener("click", () => {
+  if (!shapeState.data) return;
+  copyText(shapeState.data.ddl, byId("shape-copy"), byId("shape-ddl"));
+});
+byId("script-copy").addEventListener("click", () => {
+  copyText(byId("script-code").value, byId("script-copy"), byId("script-code"));
+});
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
 byId("filter-join").addEventListener("change", updateFilterCode);

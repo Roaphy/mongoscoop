@@ -130,16 +130,33 @@ func TestExcelKeepsLeadingZeros(t *testing.T) {
 }
 
 func TestExcelTextLeavesOtherValuesAlone(t *testing.T) {
-	for _, value := range []string{"0", "0.5", "0:30", "a007", "007a", "", "0 07"} {
+	for _, value := range []string{"0", "0.5", "0.50", "0:30", "a007", "007a", "", "0 07", "007..5", "007."} {
 		if got := excelText(value); got != value {
 			t.Errorf("excelText(%q) = %q, want it unchanged", value, got)
 		}
 	}
-	for _, value := range []string{"00", "007", "0042"} {
+	for _, value := range []string{"00", "007", "0042", "007.5", "00.5"} {
 		want := `="` + value + `"`
 		if got := excelText(value); got != want {
 			t.Errorf("excelText(%q) = %q, want %q", value, got, want)
 		}
+	}
+}
+
+// A code with a decimal part keeps its zeros as text, but 0.5 is a real number
+// and must stay one that Excel can read and sum.
+func TestExcelTextKeepsACodeZeroButNotADecimalZero(t *testing.T) {
+	rows := []map[string]any{row(t, `{"code":"007.5","half":"0.5"}`)}
+	var out bytes.Buffer
+	if err := Write(&out, []string{"code", "half"}, rows, true); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimPrefix(out.String(), "\ufeff")
+	if !strings.Contains(got, `"=""007.5"""`) {
+		t.Errorf("007.5 was not kept as text: %q", got)
+	}
+	if !strings.Contains(got, ",0.5\n") {
+		t.Errorf("0.5 must stay a number: %q", got)
 	}
 }
 

@@ -691,7 +691,20 @@ input.readonly {
 
 /* The Shape card: what a collection holds, its definition, and a search built
    from its fields. */
-.shape-map { display: grid; gap: 6px; margin: 12px 0; }
+.shape-map-head { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; }
+.shape-toggle { padding: 4px 10px; font-size: 12.5px; }
+/* A big diagram stays in its own box and scrolls, so the page keeps its place. */
+.shape-map-wrap {
+  max-height: 300px;
+  margin: 8px 0 12px;
+  padding: 2px 8px 2px 2px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7faf8;
+}
+.shape-map-wrap.closed { display: none; }
+.shape-map { display: grid; gap: 6px; margin: 8px; }
 .shape-box {
   display: grid;
   gap: 2px;
@@ -720,6 +733,30 @@ input.readonly {
   white-space: pre;
 }
 .shape-ddl { max-height: 320px; }
+.code-wrap { position: relative; }
+.copy-code {
+  position: absolute;
+  top: 16px;
+  right: 10px;
+  padding: 3px 10px;
+  border: 1px solid #2c4a3d;
+  border-radius: 6px;
+  background: #1b3229;
+  color: #dbeae3;
+  font-size: 12px;
+  cursor: pointer;
+}
+.copy-code:hover { background: #24463a; }
+/* The script box is light, so its button is light too. The button sits in its
+   own row above the box, where it covers no code. */
+.script-tools { justify-content: space-between; align-items: center; margin-top: 10px; }
+.script-tools .copy-code { position: static; }
+.copy-code.light {
+  border-color: var(--line);
+  background: #ffffff;
+  color: var(--muted);
+}
+.copy-code.light:hover { background: #eef5f1; color: #14202b; }
 tr.pick-row { cursor: pointer; }
 tr.pick-row:hover td { background: var(--accent-soft); }
 .filter-card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }

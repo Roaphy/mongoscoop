@@ -103,10 +103,13 @@ so a person who knows tables has nothing to read. The **Shape** card on the
 Export page builds a definition from a sample of one collection:
 
 - the **diagram**: the collection, and each object or list of objects inside
-  its documents, shown as a box under the box that holds it;
+  its documents, shown as a box under the box that holds it. A long diagram
+  scrolls in its own box, and the arrow above it hides it when you need the
+  room;
 - the **definition**: one block per object, with the path, the type, `always`,
   `usually` or `sometimes` filled, and a note such as the values a field takes,
-  or that it is the key;
+  or that it is the key. **Copy** above it puts the whole definition on the
+  clipboard;
 - the **fields** table: the same list with example values. One click on a row
   puts that field into the search.
 
@@ -253,6 +256,10 @@ by default: it adds a UTF-8 BOM so accented text opens right, and it writes a co
 like `007` as the text `="007"` so Excel shows 007 instead of 7. Turn it off when
 the file feeds another tool — a plain CSV keeps the raw `007`. The History page
 says on every run which file it holds: **plain CSV** or **Excel-friendly**.
+
+A run belongs to the server, not to the open page. Closing the page, or an idle
+sign-out, does not stop it: the query finishes, the CSV is saved, and the run is
+in **History** at the next sign-in. Only the time limit stops it.
 
 **History** keeps the last 25 runs, each with its own **Delete**; **Delete empty
 runs** and **Clear history** both ask first. An administrator sees every account's

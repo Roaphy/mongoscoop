@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -272,6 +274,32 @@ func TestDownloadKeepsLeadingZeros(t *testing.T) {
 	}
 	if !strings.Contains(raw, "\n007,12.5") {
 		t.Errorf("a plain CSV must hold the raw 007: %q", raw)
+	}
+}
+
+// A run belongs to the server, not to the open page. Closing the page cancels
+// the request, and the run must still finish and reach the history, or the work
+// is lost every time someone shuts the laptop.
+func TestRunFinishesWhenThePageIsClosed(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+	me := admin(t, handler)
+
+	// A page that is already gone before the run starts: its request is done.
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequest(http.MethodPost, "/api/run",
+		strings.NewReader(`{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"closed page"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(me.cookie)
+	handler.ServeHTTP(httptest.NewRecorder(), request.WithContext(gone))
+
+	body := get(t, handler, "/api/runs").Body.String()
+	if !strings.Contains(body, `"label":"closed page"`) {
+		t.Errorf("the run of a closed page is not in the history: %s", body)
+	}
+	if !strings.Contains(body, `"rows":2`) {
+		t.Errorf("the run of a closed page has no rows: %s", body)
 	}
 }
 

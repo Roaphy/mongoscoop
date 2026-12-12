@@ -74,11 +74,19 @@
 
         <div id="shape-body" class="hidden">
           <p id="shape-note" class="hint"></p>
-          <div id="shape-map" class="shape-map"></div>
-          <pre id="shape-ddl" class="code shape-ddl"></pre>
+          <div class="shape-map-head">
+            <button id="shape-map-toggle" class="ghost shape-toggle" type="button" aria-expanded="true" aria-controls="shape-map-wrap">▾ Diagram</button>
+            <span id="shape-map-count" class="hint"></span>
+          </div>
+          <div id="shape-map-wrap" class="shape-map-wrap">
+            <div id="shape-map" class="shape-map"></div>
+          </div>
+          <div class="code-wrap">
+            <pre id="shape-ddl" class="code shape-ddl"></pre>
+            <button id="shape-copy" class="copy-code" type="button" title="Copy the definition">Copy</button>
+          </div>
           <div class="row wrap">
             <button id="shape-download" class="ghost" type="button">Download the .txt</button>
-            <span class="hint">A sample, not the whole collection. Nothing is changed on the server.</span>
           </div>
           <div class="table-wrap"><table id="shape-fields"></table></div>
 
@@ -119,6 +127,10 @@
         </div>
 
         <label class="field">Name<input id="script-name" placeholder="paid orders by month" /></label>
+        <div class="row wrap script-tools">
+          <span class="hint">The mongosh script</span>
+          <button id="script-copy" class="copy-code light" type="button" title="Copy the script">Copy</button>
+        </div>
         <textarea id="script-code" class="code" spellcheck="false" rows="14"></textarea>
 
         <div class="row wrap">

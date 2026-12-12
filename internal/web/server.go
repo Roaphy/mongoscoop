@@ -864,7 +864,12 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	// The run belongs to the server, not to the open page. A closed page or an
+	// ended session cancels the request, and withoutCancel keeps that away from
+	// mongosh: the query finishes and the CSV is saved, so the run is in the
+	// history at the next sign-in. Only the time limit stops it, and a shutdown
+	// that waits for the handler.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 	defer cancel()
 
 	started := time.Now()

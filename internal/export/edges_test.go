@@ -59,6 +59,21 @@ func TestColumnsAreUnique(t *testing.T) {
 	}
 }
 
+// A query that matches nothing still gives the page a list to read, so the
+// browser does not meet a missing value where it expects columns.
+func TestNoRowsGivesAnEmptyList(t *testing.T) {
+	got := Columns(nil, nil)
+	if got == nil {
+		t.Fatal("columns = nil, want an empty list")
+	}
+	if len(got) != 0 {
+		t.Errorf("columns = %v, want none", got)
+	}
+	if records := Records(nil, got, 100); records == nil {
+		t.Error("rows = nil, want an empty list")
+	}
+}
+
 func TestEmptyResultStillHasAHeader(t *testing.T) {
 	var out bytes.Buffer
 	if err := Write(&out, []string{"month", "total"}, nil, false); err != nil {

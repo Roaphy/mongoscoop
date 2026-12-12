@@ -128,7 +128,9 @@ func Columns(rows []map[string]any, hint []string) []string {
 		}
 	}
 
-	var order []string
+	// A run with no rows still hands the page a list, not a missing value:
+	// the page reads its length.
+	order := make([]string, 0, len(hint)+len(union))
 	seen := map[string]bool{}
 	add := func(key string) {
 		if key == "" || seen[key] {
@@ -218,10 +220,11 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	return writer.Error()
 }
 
-// excelText stops Excel from reading a value as a number. A cell holding 007 is
+// excelText stops Excel from reading a code as a number. A cell holding 007 is
 // opened as 7 by Excel, so in the Excel-friendly file it is written as ="007",
-// which Excel shows as the text 007. Every other value is left alone, and a
-// plain CSV keeps the raw value for the next tool.
+// which Excel shows as the text 007. A code with decimals, like 007.5, is kept
+// the same way. A plain number such as 0.5, or any other value, is left alone,
+// and a plain CSV keeps the raw value for the next tool.
 func excelText(cell string) string {
 	if !leadingZero(cell) {
 		return cell
@@ -229,13 +232,23 @@ func excelText(cell string) string {
 	return `="` + strings.ReplaceAll(cell, `"`, `""`) + `"`
 }
 
-// leadingZero reports a value Excel would read as a number and so lose the zero
-// from: a zero followed by digits only, like 007 or 0042.
+// leadingZero reports a value Excel would read as a number and so lose a zero
+// from: the part before the dot starts with 0 and has a second digit, like 007,
+// 0042 or 007.5. A plain decimal such as 0.5 has no spare zero, so it is left
+// as a number that Excel can sum.
 func leadingZero(cell string) bool {
-	if len(cell) < 2 || cell[0] != '0' {
-		return false
+	whole, fraction := cell, ""
+	if dot := strings.IndexByte(cell, '.'); dot >= 0 {
+		whole, fraction = cell[:dot], cell[dot+1:]
+		if fraction == "" || !allDigits(fraction) {
+			return false
+		}
 	}
-	for _, digit := range cell[1:] {
+	return len(whole) > 1 && whole[0] == '0' && allDigits(whole)
+}
+
+func allDigits(text string) bool {
+	for _, digit := range text {
 		if digit < '0' || digit > '9' {
 			return false
 		}
