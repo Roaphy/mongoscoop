@@ -11,6 +11,10 @@ shell: pick a saved connection, run a `mongosh` script, download the rows as an
 
 ![A tour of the page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then the history, the users and the settings](docs/mongoscoop-tour.gif)
 
+▶ **[Watch the tour as a video (32 seconds, MP4)](docs/mongoscoop-tour.mp4)** — a live
+recording of the same page: the click on **Read shape**, the typed value, the run,
+and the file.
+
 Installed once on the database host with one command; after that everything —
 connections, scripts, exported files — happens in the browser, and the command
 line is optional.
