@@ -19,6 +19,11 @@ install -d -m 0750 -o mongoscoop -g mongoscoop /var/lib/mongoscoop
 
 if [ -d /run/systemd/system ]; then
     systemctl --system daemon-reload >/dev/null 2>&1 || true
+    # On an upgrade the old process keeps the old program in memory, so the
+    # browser would still get the old pages. Restart it when it is running.
+    if systemctl --system is-active --quiet mongoscoop.service; then
+        systemctl --system restart mongoscoop.service >/dev/null 2>&1 || true
+    fi
 fi
 
 exit 0

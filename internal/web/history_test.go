@@ -363,6 +363,12 @@ func TestScriptsAreSavedRenamedAndDeleted(t *testing.T) {
 		t.Errorf("the rename did not stick: %s", state.Body)
 	}
 
+	// A second script with the name in use is refused, whatever the case.
+	recorder = post(t, handler, "/api/script", `{"name":"paid ORDERS V2","code":"emit([]);"}`)
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "already exists") {
+		t.Fatalf("a duplicate name: %d %s", recorder.Code, recorder.Body)
+	}
+
 	recorder = post(t, handler, "/api/script/delete", `{"id":"`+saved.ID+`"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", recorder.Code, recorder.Body)

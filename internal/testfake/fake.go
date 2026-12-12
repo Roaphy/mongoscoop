@@ -62,6 +62,11 @@ func Main() int {
 	case strings.Contains(script, "db.version()"):
 		fmt.Println(`{"version":"8.0.4","ping":1}`)
 		return 0
+	case strings.Contains(script, "FAKE_CSV"):
+		fmt.Println("Date_created_at,transaction_id,amount")
+		fmt.Println(`"2026-11-10","1320000162","190.00"`)
+		fmt.Println(`"2026-11-11","1320000163","{""LOGIN"":""x"",""PIN"":""y""}"`)
+		return 0
 	case strings.Contains(script, "FAKE_TEXT"):
 		fmt.Println("first line")
 		fmt.Println("second line")

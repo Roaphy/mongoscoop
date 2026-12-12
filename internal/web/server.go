@@ -778,6 +778,19 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 			group = existing.Group
 		}
 	}
+	// Two scripts of one person with the same name cannot be told apart in the
+	// menu, so the second one is refused. Names of other people's private
+	// scripts are not compared: the viewer cannot see them.
+	for _, script := range s.cfg.Scripts {
+		if script.ID == body.ID || script.Owner != me.Username {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(script.Name), strings.TrimSpace(body.Name)) {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, "a script called “"+script.Name+"” already exists; choose another name or open it from the list")
+			return
+		}
+	}
 	id := s.cfg.PutScript(config.Script{
 		ID: body.ID, Name: body.Name, Code: body.Code,
 		Owner: owner, Visibility: visibility, Group: group,

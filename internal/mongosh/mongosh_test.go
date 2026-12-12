@@ -61,6 +61,42 @@ func TestRunTextFallback(t *testing.T) {
 	}
 }
 
+func TestPrintedCSVLinesBecomeCells(t *testing.T) {
+	out, err := runner(t).Run(context.Background(), "mongodb://localhost/", "// FAKE_CSV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TextFallback {
+		t.Fatal("expected the text fallback")
+	}
+	if got := strings.Join(out.Columns, ","); got != "Date_created_at,transaction_id,amount" {
+		t.Errorf("columns = %s", got)
+	}
+	if len(out.Rows) != 2 {
+		t.Fatalf("rows = %v", out.Rows)
+	}
+	if out.Rows[0]["amount"] != "190.00" {
+		t.Errorf("first row = %v", out.Rows[0])
+	}
+	// The quotes around the JSON value keep its commas inside one cell.
+	if out.Rows[1]["amount"] != `{"LOGIN":"x","PIN":"y"}` {
+		t.Errorf("the JSON cell = %v", out.Rows[1]["amount"])
+	}
+}
+
+func TestPrintedNumbersGetColumnNames(t *testing.T) {
+	columns, rows, ok := splitPrinted([]string{"1,2,3", "4,5,6"})
+	if !ok {
+		t.Fatal("two lines of numbers have to split")
+	}
+	if got := strings.Join(columns, ","); got != "column_1,column_2,column_3" {
+		t.Errorf("columns = %s", got)
+	}
+	if len(rows) != 2 || rows[0]["column_2"] != "2" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
 func TestRunBareJSONArray(t *testing.T) {
 	out, err := runner(t).Run(context.Background(), "mongodb://localhost/", "// FAKE_JSON")
 	if err != nil {

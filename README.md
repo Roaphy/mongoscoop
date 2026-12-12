@@ -246,8 +246,10 @@ emit(rows);
 ```
 
 A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over
-one row at a time. Without `emit()`, a printed JSON array becomes the rows and
-plain text becomes a column called `output`.
+one row at a time. Without `emit()`, a printed JSON array becomes the rows.
+Printed lines of comma-separated values get a cell per value, and their first
+line becomes the header when it holds only names. A line with no separator
+becomes a column called `output`.
 
 **Run and make the CSV** shows the first 200 rows; **Download CSV** has all of
 them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,

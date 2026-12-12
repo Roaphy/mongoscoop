@@ -12,6 +12,7 @@ package mongosh
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -141,17 +142,103 @@ func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, 
 	}
 	res.Columns, res.Rows, res.Log = cols, rows, logLines
 	if len(res.Rows) == 0 && len(res.Log) > 0 {
-		// The script printed plain text instead of emit(). Hand back a CSV with
-		// one column rather than an empty file.
-		res.Rows = make([]map[string]any, 0, len(res.Log))
-		for _, line := range res.Log {
-			res.Rows = append(res.Rows, map[string]any{"output": line})
+		// The script printed plain text instead of emit(). Give every printed
+		// value its own cell, because a line of values in one cell cannot be
+		// used in a spreadsheet. A line with no separator stays one column.
+		if textColumns, textRows, ok := splitPrinted(res.Log); ok {
+			res.Columns, res.Rows = textColumns, textRows
+		} else {
+			res.Rows = make([]map[string]any, 0, len(res.Log))
+			for _, line := range res.Log {
+				res.Rows = append(res.Rows, map[string]any{"output": line})
+			}
+			res.Columns = []string{"output"}
 		}
-		res.Columns = []string{"output"}
 		res.Log = nil
 		res.TextFallback = true
 	}
 	return res, nil
+}
+
+// splitPrinted turns the lines a script printed into columns and rows. A script
+// that prints its own comma-separated lines gets a cell per value. The lines
+// must all hold the same number of fields, and the first line becomes the
+// header when every field reads like a column name.
+func splitPrinted(lines []string) ([]string, []map[string]any, bool) {
+	records := make([][]string, 0, len(lines))
+	for _, line := range lines {
+		fields, ok := splitCSVLine(line)
+		if !ok || len(fields) < 2 {
+			return nil, nil, false
+		}
+		records = append(records, fields)
+	}
+	width := len(records[0])
+	for _, fields := range records {
+		if len(fields) != width {
+			return nil, nil, false
+		}
+	}
+
+	header := len(records) > 1 && looksLikeHeader(records[0])
+	names := make([]string, width)
+	if header {
+		copy(names, records[0])
+		records = records[1:]
+	} else {
+		for i := range names {
+			names[i] = fmt.Sprintf("column_%d", i+1)
+		}
+	}
+
+	rows := make([]map[string]any, 0, len(records))
+	for _, fields := range records {
+		row := make(map[string]any, width)
+		for i, name := range names {
+			row[name] = fields[i]
+		}
+		rows = append(rows, row)
+	}
+	return names, rows, true
+}
+
+// splitCSVLine reads one printed line as comma-separated values. Quotes are
+// honoured, so a JSON value with commas in it stays in one cell.
+func splitCSVLine(line string) ([]string, bool) {
+	reader := csv.NewReader(strings.NewReader(line))
+	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
+	record, err := reader.Read()
+	if err != nil {
+		return nil, false
+	}
+	for i, field := range record {
+		record[i] = strings.TrimSpace(field)
+	}
+	return record, true
+}
+
+// looksLikeHeader says whether a printed line names the columns instead of
+// holding data: every field is a plain name, and no two fields are the same.
+// A date, a number or a JSON value fails this test and stays a row.
+func looksLikeHeader(fields []string) bool {
+	seen := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if field == "" || len(field) > 64 || seen[field] {
+			return false
+		}
+		seen[field] = true
+		for i, r := range field {
+			switch {
+			case r == '_' || r == '.' || r == '-' || r == ' ':
+			case r >= '0' && r <= '9' && i > 0:
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			default:
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // serverLabel is the host and port from the connection string, without the

@@ -734,16 +734,18 @@ input.readonly {
 }
 .shape-ddl { max-height: 320px; }
 .code-wrap { position: relative; }
+/* The button sits inside the code box, a small step in from the right edge,
+   so it never covers the scroll bar of the box. */
 .copy-code {
   position: absolute;
-  top: 16px;
-  right: 10px;
-  padding: 3px 10px;
+  top: 13px;
+  right: 28px;
+  padding: 2px 8px;
   border: 1px solid #2c4a3d;
   border-radius: 6px;
   background: #1b3229;
   color: #dbeae3;
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
 }
 .copy-code:hover { background: #24463a; }

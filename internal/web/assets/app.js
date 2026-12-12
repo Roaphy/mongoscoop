@@ -1423,7 +1423,9 @@ function renderResult(result) {
   const note = byId("preview-note");
   if (result.text_fallback) {
     note.classList.remove("hidden");
-    note.textContent = "The script did not use emit(), so its printed lines became one column called output.";
+    note.textContent = columns.length > 1
+      ? "The script printed text instead of emit(), so its lines are split into " + columns.length + " columns."
+      : "The script did not use emit(), so its printed lines became one column called output.";
   } else if (result.row_count > rows.length) {
     note.classList.remove("hidden");
     note.textContent = "The table shows the first " + rows.length + " rows; the CSV has all " + result.row_count + ".";
@@ -1591,6 +1593,14 @@ byId("script-save").addEventListener("click", async () => {
   if (!name) {
     setStatus(byId("run-status"), "Give the script a name before saving.", "warn");
     byId("script-name").focus();
+    return;
+  }
+  const lower = name.toLowerCase();
+  const clash = state.scripts.find((s) => s.id !== editing.scriptId && String(s.name || "").trim().toLowerCase() === lower);
+  if (clash) {
+    setStatus(byId("run-status"), "A script called “" + clash.name + "” already exists. Use another name, or open it from the list.", "bad");
+    byId("script-name").focus();
+    byId("script-name").select();
     return;
   }
   if (editing.scriptId) {
@@ -2428,23 +2438,14 @@ byId("shape-copy").addEventListener("click", () => {
 byId("script-copy").addEventListener("click", () => {
   copyText(byId("script-code").value, byId("script-copy"), byId("script-code"));
 });
+byId("filter-copy").addEventListener("click", () => {
+  copyText(byId("filter-code").textContent, byId("filter-copy"), byId("filter-code"));
+});
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
 byId("filter-join").addEventListener("change", updateFilterCode);
 byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", loadShapeDatabases);
-byId("shape-download").addEventListener("click", () => {
-  if (!shapeState.data) return;
-  const blob = new Blob([shapeState.data.ddl], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = shapeState.data.collection + "-shape.txt";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-});
 
 loadState().then(() => {
   // The Excel-friendly box starts the way the administrator set it.
