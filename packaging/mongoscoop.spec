@@ -96,6 +96,7 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- Fixed: the lock message showed the opening time in UTC (ending in Z), so on a machine set to local time the clock looked hours wrong. It now shows the server machine's local time with its offset, for example 2026-12-12T20:55:08+02:00.
 - Changed: the History download button now shows a down-arrow icon only, for both Excel and CSV files. The tag beside it still says Excel or CSV, and the hover text and screen reader name still say what will be downloaded.
 - New: the Users page has an Export CSV button beside New user. It downloads every account in the same order as the table, with type, groups, created date, password state (set or must be changed, never the password), active yes or no, and lock state with the time it opens. Only an administrator may take it.
 - Fixed: a timed lock opened by itself on the server, but the Users page kept the old Locked (timed) tag and Unlock now button until the page was reloaded. The page now waits for the lock time in the tag, reads the state again one second past it, and redraws the user rows only, so a form being filled in is never lost.

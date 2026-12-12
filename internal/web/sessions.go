@@ -38,11 +38,19 @@ func (s *Server) idleTimeout() time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
+// lockUntilText is the lock opening time for the sign-in words. It uses the
+// server machine's local time, not UTC, because these words go straight to
+// the page with no browser conversion. An offset like +02:00 keeps the time
+// clear when the reader is on another machine.
+func lockUntilText(until time.Time) string {
+	return until.Local().Format("2006-01-02T15:04:05-07:00")
+}
+
 // lockMessage is the words a locked sign-in shows: when it opens by itself,
 // and that an administrator can open it now. It says the setting, not a fixed
 // number, because the window is now set in Settings ("Lock minutes").
 func (s *Server) lockMessage(until time.Time) string {
-	return fmt.Sprintf("Account temporarily locked due to too many sign-in attempts. Try again in %d minutes (at %s), or contact your administrator to unlock it now.", s.lockMinutes(), stamp(until))
+	return fmt.Sprintf("Account temporarily locked due to too many sign-in attempts. Try again in %d minutes (at %s), or contact your administrator to unlock it now.", s.lockMinutes(), lockUntilText(until))
 }
 
 // session is one signed-in browser.
