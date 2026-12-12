@@ -55,6 +55,21 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 	boss := admin(t, handler)
 
 	script := boss.get(t, "/assets/app.js").Body.String()
+	// The row turn on or off click must check the refreshed row before it
+	// shows the green Saved line, and the script must not be kept from an
+	// older build by the browser cache.
+	for _, want := range []string{
+		"async function setUserActive(",
+		"refreshed.active !== active",
+		"Saved, but the list did not refresh. Reload the page.",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script is missing the row turn on or off check: %s", want)
+		}
+	}
+	if recorder := boss.get(t, "/assets/app.js"); recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("page script cache header = %q, want no-store", recorder.Header().Get("Cache-Control"))
+	}
 	for _, want := range []string{
 		`connection ? connection.groups || [] : ["public"]`,
 		"function applyPickFilter(",

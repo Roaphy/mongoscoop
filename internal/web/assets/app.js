@@ -964,6 +964,8 @@ function renderUsers() {
     badges.className = "status-badges";
     const stateBadge = document.createElement("span");
     stateBadge.className = "badge " + (inactive ? "inactive" : "active");
+    // The tag must agree with the row button. Only a missing active key is
+    // treated as active, which is also what the server sends for old rows.
     stateBadge.textContent = inactive ? "Not active" : "Active";
     badges.append(stateBadge);
     if (user.locked) {
@@ -1304,7 +1306,16 @@ async function setUserActive(user, active, button) {
       groups: user.groups || [],
       active
     });
+    // The table must agree with the message at once. The reload replaces the
+    // row from the server; this check proves Active or Not active came back
+    // before the green line is shown. A failed reload is shown as a failure
+    // in that same line.
     await loadState(editing.connectionId, editing.scriptId);
+    const refreshed = (state.users || []).find((u) => u.username === user.username);
+    if (!refreshed || refreshed.active !== active) {
+      setStatus(status, "Saved, but the list did not refresh. Reload the page.", "bad");
+      return;
+    }
     setStatus(status,
       active
         ? "Activated " + user.username + "."

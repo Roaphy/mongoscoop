@@ -147,7 +147,10 @@ func (s *Server) Handler() http.Handler {
 
 func cacheable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
+		// A changed page script must reach an open browser at once. no-cache
+		// can let a browser keep old bytes after a normal reload in some
+		// setups, which can leave the new Buttons beside the old list code.
+		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
 }

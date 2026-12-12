@@ -30,19 +30,24 @@ func turnOff(t *testing.T, admin *client, username string, active bool) {
 func TestATurnedOffAccountCannotSignIn(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	boss := admin(t, handler)
-	sara := savedUser(t, handler, "sara", "sales")
+	sara := savedUser(t, handler, "sara2", "sales")
 
-	turnOff(t, boss, "sara", false)
-	user, ok := server.cfg.FindUser("sara")
+	turnOff(t, boss, "sara2", false)
+	user, ok := server.cfg.FindUser("sara2")
 	if !ok || !user.Disabled {
-		t.Fatalf("sara after the unticked save: %+v ok=%v", user, ok)
+		t.Fatalf("sara2 after the row deactivate save: %+v ok=%v", user, ok)
 	}
 
 	// The right password is refused, and the browser that was signed in is
 	// signed out at once instead of waiting for the idle time.
-	attempt := signedOut(handler).post(t, "/api/login", `{"username":"sara","password":"sara-chosen-pass"}`)
+	attempt := signedOut(handler).post(t, "/api/login", `{"username":"sara2","password":"sara2-chosen-pass"}`)
 	if attempt.Code != http.StatusForbidden {
 		t.Fatalf("sign in while off: %d %s", attempt.Code, attempt.Body)
+	}
+	if recorder := boss.get(t, "/api/state"); recorder.Code != http.StatusOK {
+		t.Fatalf("the administrator still reads the list: %d", recorder.Code)
+	} else if body := recorder.Body.String(); !strings.Contains(body, `"username":"sara2"`) || !strings.Contains(body, `"active":false`) {
+		t.Errorf("the refreshed list does not show sara2 as not active: %s", body)
 	}
 	if recorder := sara.get(t, "/api/state"); recorder.Code != http.StatusForbidden {
 		t.Fatalf("a live session after the turn-off: %d %s", recorder.Code, recorder.Body)
@@ -50,7 +55,7 @@ func TestATurnedOffAccountCannotSignIn(t *testing.T) {
 
 	// A wrong password still gets the plain answer, so the off state is not
 	// told to a stranger who only guesses names.
-	wrong := signedOut(handler).post(t, "/api/login", `{"username":"sara","password":"not-the-pass"}`)
+	wrong := signedOut(handler).post(t, "/api/login", `{"username":"sara2","password":"not-the-pass"}`)
 	if wrong.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong password for an account that is off: %d %s", wrong.Code, wrong.Body)
 	}
@@ -58,12 +63,16 @@ func TestATurnedOffAccountCannotSignIn(t *testing.T) {
 	// The state handed to the administrator says she is not active.
 	state := boss.get(t, "/api/state").Body.String()
 	if !strings.Contains(state, `"active":false`) {
-		t.Errorf("state does not say sara is off: %s", state)
+		t.Errorf("state does not say sara2 is off: %s", state)
 	}
 
 	// Tick it again, and she signs in with the same password.
-	turnOff(t, boss, "sara", true)
-	if code := signedOut(handler).post(t, "/api/login", `{"username":"sara","password":"sara-chosen-pass"}`).Code; code != http.StatusOK {
+	turnOff(t, boss, "sara2", true)
+	state = boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"username":"sara2"`) || strings.Contains(state, `"active":false`) {
+		t.Errorf("the refreshed list does not show sara2 as active: %s", state)
+	}
+	if code := signedOut(handler).post(t, "/api/login", `{"username":"sara2","password":"sara2-chosen-pass"}`).Code; code != http.StatusOK {
 		t.Fatalf("sign in after the tick again: %d", code)
 	}
 }
