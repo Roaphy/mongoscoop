@@ -46,8 +46,13 @@ const (
 	DefaultPreviewRows = 200
 
 	// DefaultSigninAttempts is how many failed sign-ins one address may make in
-	// fifteen minutes.
+	// the lock window (DefaultSigninLockMinutes minutes).
 	DefaultSigninAttempts = 10
+
+	// DefaultSigninLockMinutes is how long an account and the computer that
+	// tried it stay locked after too many failed sign-ins. The counter is a
+	// sliding window of this length, so it is also when a try stops counting.
+	DefaultSigninLockMinutes = 15
 
 	// DefaultAuditDays is how long the audit log is kept.
 	DefaultAuditDays = 30
@@ -202,9 +207,15 @@ type Config struct {
 	// keeps every row either way.
 	PreviewRows int `json:"preview_rows"`
 
-	// SigninAttempts is how many failed sign-ins one address may make in fifteen
-	// minutes before it has to wait. 0 turns the limit off.
+	// SigninAttempts is how many failed sign-ins one address may make in the
+	// lock window before it has to wait. 0 turns the limit off.
 	SigninAttempts int `json:"signin_attempts"`
+
+	// SigninLockMinutes is how many minutes the lock lasts. Failed tries count
+	// only inside this window, so the lock opens by itself when the oldest try
+	// that reached the limit leaves it. 0 falls back to the default. It is
+	// separate from SigninAttempts: a lock can be long or short on its own.
+	SigninLockMinutes int `json:"signin_lock_minutes"`
 
 	// AuditDays is how long the audit log is kept. 0 keeps everything.
 	AuditDays int `json:"audit_days"`
@@ -227,21 +238,22 @@ type Config struct {
 // Default is the state a first run starts from.
 func Default() *Config {
 	return &Config{
-		Version:        1,
-		MongoshBin:     DefaultMongoshBin,
-		TimeoutSeconds: DefaultTimeoutSeconds,
-		Connections:    []Connection{},
-		Scripts:        []Script{},
-		Users:          []User{},
-		Bind:           DefaultBind,
-		Port:           DefaultPort,
-		IdleMinutes:    DefaultIdleMinutes,
-		KeepDays:       DefaultKeepDays,
-		KeepRuns:       DefaultKeepRuns,
-		PreviewRows:    DefaultPreviewRows,
-		SigninAttempts: DefaultSigninAttempts,
-		AuditDays:      DefaultAuditDays,
-		MaxRows:        DefaultMaxRows,
+		Version:           1,
+		MongoshBin:        DefaultMongoshBin,
+		TimeoutSeconds:    DefaultTimeoutSeconds,
+		Connections:       []Connection{},
+		Scripts:           []Script{},
+		Users:             []User{},
+		Bind:              DefaultBind,
+		Port:              DefaultPort,
+		IdleMinutes:       DefaultIdleMinutes,
+		KeepDays:          DefaultKeepDays,
+		KeepRuns:          DefaultKeepRuns,
+		PreviewRows:       DefaultPreviewRows,
+		SigninAttempts:    DefaultSigninAttempts,
+		SigninLockMinutes: DefaultSigninLockMinutes,
+		AuditDays:         DefaultAuditDays,
+		MaxRows:           DefaultMaxRows,
 	}
 }
 
@@ -329,6 +341,9 @@ func (c *Config) normalize() {
 	}
 	if c.SigninAttempts < 0 {
 		c.SigninAttempts = 0
+	}
+	if c.SigninLockMinutes <= 0 {
+		c.SigninLockMinutes = DefaultSigninLockMinutes
 	}
 	if c.AuditDays < 0 {
 		c.AuditDays = 0

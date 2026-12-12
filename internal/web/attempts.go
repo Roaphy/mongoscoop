@@ -10,14 +10,16 @@ import (
 
 // attemptLog counts failed sign-ins per address, so one browser cannot try
 // passwords without end, and per account, so an account that is guessed at is
-// locked for an administrator to open again. It looks at the last fifteen
-// minutes only. Each failed try keeps the account name with it, so an
-// administrator's Unlock now can clear exactly the tries made for that
-// account and leave the tries for other names on the same computer alone.
+// locked for an administrator to open again. It looks at the last lock window
+// only (the administrator sets it in Settings; fifteen minutes by default).
+// Each failed try keeps the account name with it, so an administrator's Unlock
+// now can clear exactly the tries made for that account and leave the tries
+// for other names on the same computer alone.
 type attemptLog struct {
 	mu     sync.Mutex
 	people map[string][]time.Time
 	tries  map[string][]attemptTry
+	window time.Duration
 }
 
 // attemptTry is one failed sign-in from a computer: when, and for which
@@ -27,11 +29,36 @@ type attemptTry struct {
 	username string
 }
 
-// attemptWindow is how far back a failed try counts.
+// attemptWindow is how far back a failed try counts when no lock window is
+// set. It matches the default in the config, and the server copies the
+// setting into the log at startup and on every settings save.
 const attemptWindow = 15 * time.Minute
 
 func newAttemptLog() *attemptLog {
-	return &attemptLog{people: map[string][]time.Time{}, tries: map[string][]attemptTry{}}
+	return &attemptLog{
+		people: map[string][]time.Time{},
+		tries:  map[string][]attemptTry{},
+		window: attemptWindow,
+	}
+}
+
+// setWindow sets how far back a failed try counts. A value of 0 or less keeps
+// the default, so an old config cannot make the window vanish.
+func (a *attemptLog) setWindow(window time.Duration) {
+	if window <= 0 {
+		window = attemptWindow
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.window = window
+}
+
+// lockWindow is the window now in force. The caller holds the lock.
+func (a *attemptLog) lockWindow() time.Duration {
+	if a.window <= 0 {
+		return attemptWindow
+	}
+	return a.window
 }
 
 // remoteHost is the address a request came from, without its port.
@@ -66,7 +93,7 @@ func (a *attemptLog) hostLockedUntil(host string, limit int) (time.Time, bool) {
 	if len(got) < limit {
 		return time.Time{}, false
 	}
-	return got[len(got)-limit].at.Add(attemptWindow), true
+	return got[len(got)-limit].at.Add(a.lockWindow()), true
 }
 
 // hostFailed records one failed try from an address, for the typed name.
@@ -162,9 +189,9 @@ func (a *attemptLog) userLocked(username string, limit int) bool {
 }
 
 // userLockedUntil also says when the lock opens by itself. The tries that
-// count are the ones in the last fifteen minutes, so the lock opens when the
+// count are the ones in the last lock window, so the lock opens when the
 // oldest of the newest `limit` tries leaves that window. With tries at once,
-// that is fifteen minutes after the first of the ones that reached the limit.
+// that is one window after the first of the ones that reached the limit.
 func (a *attemptLog) userLockedUntil(username string, limit int) (time.Time, bool) {
 	if limit <= 0 || username == "" {
 		return time.Time{}, false
@@ -175,7 +202,7 @@ func (a *attemptLog) userLockedUntil(username string, limit int) (time.Time, boo
 	if len(got) < limit {
 		return time.Time{}, false
 	}
-	return got[len(got)-limit].Add(attemptWindow), true
+	return got[len(got)-limit].Add(a.lockWindow()), true
 }
 
 // userFailed records one wrong password for an account.
@@ -215,7 +242,7 @@ func foldName(username string) string {
 // recent drops tries older than the window and returns the rest. The caller
 // holds the lock.
 func (a *attemptLog) recent(list map[string][]time.Time, key string) []time.Time {
-	cutoff := time.Now().Add(-attemptWindow)
+	cutoff := time.Now().Add(-a.lockWindow())
 	kept := list[key][:0]
 	for _, at := range list[key] {
 		if at.After(cutoff) {
@@ -232,7 +259,7 @@ func (a *attemptLog) recent(list map[string][]time.Time, key string) []time.Time
 
 // recentTries is recent for the per-computer list. The caller holds the lock.
 func (a *attemptLog) recentTries(host string) []attemptTry {
-	cutoff := time.Now().Add(-attemptWindow)
+	cutoff := time.Now().Add(-a.lockWindow())
 	list := a.tries[host]
 	kept := list[:0]
 	for _, try := range list {

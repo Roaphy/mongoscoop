@@ -368,7 +368,7 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 	boss := admin(t, handler)
 
 	body := `{"idle_minutes":9,"keep_days":12,"keep_runs":40,"preview_rows":50,` +
-		`"signin_attempts":3,"audit_days":14,"max_rows":500,` +
+		`"signin_attempts":3,"signin_lock_minutes":45,"audit_days":14,"max_rows":500,` +
 		`"company_name":"  Acme Trading  ","help_email":"it@example.com"}`
 	if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusOK {
 		t.Fatalf("saving: %d %s", recorder.Code, recorder.Body)
@@ -376,7 +376,7 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 	state := boss.get(t, "/api/state").Body.String()
 	for _, want := range []string{
 		`"idle_minutes":9`, `"keep_days":12`, `"keep_runs":40`, `"preview_rows":50`,
-		`"signin_attempts":3`, `"audit_days":14`, `"max_rows":500`,
+		`"signin_attempts":3`, `"signin_lock_minutes":45`, `"audit_days":14`, `"max_rows":500`,
 		`"company_name":"Acme Trading"`, `"help_email":"it@example.com"`,
 	} {
 		if !strings.Contains(state, want) {
@@ -392,7 +392,7 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 
 	for _, bad := range []string{
 		`{"keep_runs":-1}`, `{"keep_runs":1001}`, `{"preview_rows":5001}`,
-		`{"max_rows":-1}`, `{"signin_attempts":101}`, `{"audit_days":3651}`,
+		`{"max_rows":-1}`, `{"signin_attempts":101}`, `{"signin_lock_minutes":-1}`, `{"signin_lock_minutes":1441}`, `{"audit_days":3651}`,
 		`{"company_name":"` + strings.Repeat("x", 61) + `"}`,
 		`{"help_email":"no-at-sign"}`,
 	} {

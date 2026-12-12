@@ -63,8 +63,8 @@ func TestUnlockNowClearsTheComputerWaitToo(t *testing.T) {
 	}
 }
 
-// A lock belongs to the fifteen-minute window: a try from before it does not
-// hold the account any more.
+// A lock belongs to the lock window: a try from before it does not hold the
+// account any more.
 func TestTheLockLiftsAfterTheWindow(t *testing.T) {
 	server, _ := newTestServer(t, "")
 
@@ -77,7 +77,7 @@ func TestTheLockLiftsAfterTheWindow(t *testing.T) {
 	if !server.attempts.userLocked("sara", 1) {
 		t.Error("a try inside the window does not lock the account")
 	}
-	// The release time is fifteen minutes after that try.
+	// The release time is one window after that try.
 	until, locked := server.attempts.userLockedUntil("sara", 1)
 	if !locked || until.IsZero() || time.Until(until) <= 0 {
 		t.Errorf("release time = %v locked=%v", until, locked)
@@ -87,6 +87,43 @@ func TestTheLockLiftsAfterTheWindow(t *testing.T) {
 	}
 	if _, locked := server.attempts.userLockedUntil("sara", 0); locked {
 		t.Error("locked with the rule turned off")
+	}
+}
+
+// The lock window is a setting: a longer window keeps a try counting for
+// longer, and a shorter one lets it go sooner. The sign-in message says the
+// window, in minutes.
+func TestTheLockWindowIsASetting(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	server.cfg.SigninAttempts = 2
+
+	// Two tries five minutes ago. With the default fifteen minutes they lock;
+	// with a three-minute window they have already left it.
+	server.attempts.people["sara"] = []time.Time{time.Now().Add(-5 * time.Minute), time.Now().Add(-5 * time.Minute)}
+	if !server.attempts.userLocked("sara", 2) {
+		t.Fatal("the default window does not lock")
+	}
+	body := `{"idle_minutes":5,"keep_days":30,"keep_runs":25,"preview_rows":200,` +
+		`"signin_attempts":2,"signin_lock_minutes":3,"audit_days":30,"max_rows":1000000}`
+	if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusOK {
+		t.Fatalf("saving the lock window: %d %s", recorder.Code, recorder.Body)
+	}
+	if server.attempts.userLocked("sara", 2) {
+		t.Error("a three-minute window still counts five-minute-old tries")
+	}
+	if !strings.Contains(boss.get(t, "/api/state").Body.String(), `"signin_lock_minutes":3`) {
+		t.Error("the state does not carry the lock window")
+	}
+	msg := server.lockMessage(time.Now().Add(3 * time.Minute))
+	if !strings.Contains(msg, "Try again in 3 minutes (at ") {
+		t.Errorf("the lock message does not say the window: %s", msg)
+	}
+	if !strings.HasPrefix(msg, "Account temporarily locked due to too many sign-in attempts. ") {
+		t.Errorf("the lock message start is wrong: %s", msg)
+	}
+	if !strings.Contains(msg, "), or contact your administrator to unlock it now.") {
+		t.Errorf("the lock message end is wrong: %s", msg)
 	}
 }
 

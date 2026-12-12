@@ -30,7 +30,7 @@ const state = {
   version: "",
   settings: {
     idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
-    signinAttempts: 10, auditDays: 30, maxRows: 1000000,
+    signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
     companyName: "", helpEmail: ""
   },
   audit: [],
@@ -227,6 +227,7 @@ async function loadState(connectionId, scriptId) {
     keepRuns: Number.isFinite(data.keep_runs) ? data.keep_runs : 25,
     previewRows: Number.isFinite(data.preview_rows) ? data.preview_rows : 200,
     signinAttempts: Number.isFinite(data.signin_attempts) ? data.signin_attempts : 10,
+    signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
     companyName: data.company_name || "",
@@ -954,7 +955,7 @@ function renderUsers() {
     // - Not active: an administrator turned the account off. The button
     //   here turns it on again; Edit has the same tick box.
     // - Locked (timed): too many wrong passwords for the account. It
-    //   opens by itself when the tries leave the fifteen-minute window;
+    //   opens by itself when the tries leave the lock window;
     //   the tag shows the time.
     // - Computer wait: the same tries from one address also put
     //   that computer in its wait. Sign-in asks the computer first, so
@@ -985,7 +986,7 @@ function renderUsers() {
         ? "Too many wrong passwords. This opens by itself at " + until + "; Unlock now releases it at once" +
           (waits ? " and clears this account's tries from the computer wait too" : "") +
           ". Only an administrator can unlock."
-        : "Too many wrong passwords. This opens by itself in about fifteen minutes; Unlock now releases it at once.";
+        : "Too many wrong passwords. This opens by itself in about " + lockMinutes() + " minutes; Unlock now releases it at once.";
       badges.append(lockBadge);
     }
     statusCell.append(badges);
@@ -1338,6 +1339,14 @@ async function setUserActive(user, active, button) {
   }
 }
 
+// lockMinutes is the lock window the administrator set, so the words on the
+// page say the same number as the server. Fifteen is the default for a state
+// from an older server that does not send it yet.
+function lockMinutes() {
+  const minutes = Number(state.settings.signinLockMinutes);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : 15;
+}
+
 // Unlock now releases the timed locks at once: the account lock and this
 // account's tries in the per-computer wait. It does not change the password.
 // The server allows only an administrator; this button is shown to one desk.
@@ -1345,7 +1354,7 @@ async function unlockUser(user) {
   const status = byId("user-status");
   const question = "Unlock " + user.username + " now?" +
     " This also clears this account's tries from the computer wait." +
-    " The timed locks will open by themselves in about fifteen minutes.";
+    " The timed locks will open by themselves in about " + lockMinutes() + " minutes.";
   if (!window.confirm(question)) return;
   try {
     await api("/api/user/unlock", { username: user.username });
@@ -1393,6 +1402,7 @@ function renderSettings() {
   const settings = state.settings;
   byId("settings-idle").value = String(settings.idleMinutes);
   byId("settings-attempts").value = String(settings.signinAttempts);
+  byId("settings-lock").value = String(settings.signinLockMinutes || 15);
   byId("settings-company").value = settings.companyName;
   byId("settings-help").value = settings.helpEmail;
   byId("settings-keep").value = String(settings.keepDays);
@@ -1913,6 +1923,7 @@ byId("settings-save").addEventListener("click", async () => {
   const boxes = [
     wholeNumber("settings-idle", 0, 1440, "The idle minutes"),
     wholeNumber("settings-attempts", 0, 100, "The failed sign-ins"),
+    wholeNumber("settings-lock", 1, 1440, "The lock minutes"),
     wholeNumber("settings-keep", 0, 3650, "The history days"),
     wholeNumber("settings-runs", 0, 1000, "The runs kept"),
     wholeNumber("settings-preview", 0, 5000, "The preview rows"),
@@ -1925,11 +1936,12 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, keep, runs, preview, maxRows, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, audit] = boxes.map((box) => box.value);
   try {
     await api("/api/settings", {
       idle_minutes: idle,
       signin_attempts: attempts,
+      signin_lock_minutes: lock,
       keep_days: keep,
       keep_runs: runs,
       preview_rows: preview,

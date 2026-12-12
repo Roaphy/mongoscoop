@@ -86,13 +86,17 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 		_ = cfg.Save()
 	}
 	return &Server{
-		cfg:      cfg,
-		token:    strings.TrimSpace(token),
-		version:  version,
-		runs:     &runStore{dir: filepath.Join(dir, "runs")},
-		busy:     make(chan struct{}, 1),
-		audit:    &auditLog{path: filepath.Join(dir, "audit.json")},
-		attempts: newAttemptLog(),
+		cfg:     cfg,
+		token:   strings.TrimSpace(token),
+		version: version,
+		runs:    &runStore{dir: filepath.Join(dir, "runs")},
+		busy:    make(chan struct{}, 1),
+		audit:   &auditLog{path: filepath.Join(dir, "audit.json")},
+		attempts: func() *attemptLog {
+			log := newAttemptLog()
+			log.setWindow(time.Duration(cfg.SigninLockMinutes) * time.Minute)
+			return log
+		}(),
 		sessions: map[string]session{},
 	}, nil
 }
@@ -347,6 +351,10 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	keepRuns := s.cfg.KeepRuns
 	previewRows := s.cfg.PreviewRows
 	signinAttempts := s.cfg.SigninAttempts
+	signinLockMinutes := s.cfg.SigninLockMinutes
+	if signinLockMinutes <= 0 {
+		signinLockMinutes = config.DefaultSigninLockMinutes
+	}
 	auditDays := s.cfg.AuditDays
 	maxRows := s.cfg.MaxRows
 	companyName := s.cfg.CompanyName
@@ -368,7 +376,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 				// it clears by itself when the window passes. locked_until
 				// tells the page when, so it can show the release time and not
 				// only the word Locked. waits_from says whether this account's
-				// tries also put some computer in its fifteen-minute wait, so
+				// tries also put some computer in its wait, so
 				// the row can offer Unlock now even when the account itself is
 				// under the limit but the computer is not.
 				"locked":       s.attempts.userLocked(user.Username, signinAttempts),
@@ -430,6 +438,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"keep_runs":            keepRuns,
 		"preview_rows":         previewRows,
 		"signin_attempts":      signinAttempts,
+		"signin_lock_minutes":  signinLockMinutes,
 		"audit_days":           auditDays,
 		"max_rows":             maxRows,
 		"company_name":         companyName,
@@ -1185,15 +1194,16 @@ func (record runRecord) contentType() string {
 }
 
 type settingsBody struct {
-	IdleMinutes    int    `json:"idle_minutes"`
-	KeepDays       int    `json:"keep_days"`
-	KeepRuns       int    `json:"keep_runs"`
-	PreviewRows    int    `json:"preview_rows"`
-	SigninAttempts int    `json:"signin_attempts"`
-	AuditDays      int    `json:"audit_days"`
-	MaxRows        int    `json:"max_rows"`
-	CompanyName    string `json:"company_name"`
-	HelpEmail      string `json:"help_email"`
+	IdleMinutes       int    `json:"idle_minutes"`
+	KeepDays          int    `json:"keep_days"`
+	KeepRuns          int    `json:"keep_runs"`
+	PreviewRows       int    `json:"preview_rows"`
+	SigninAttempts    int    `json:"signin_attempts"`
+	SigninLockMinutes int    `json:"signin_lock_minutes"`
+	AuditDays         int    `json:"audit_days"`
+	MaxRows           int    `json:"max_rows"`
+	CompanyName       string `json:"company_name"`
+	HelpEmail         string `json:"help_email"`
 }
 
 // handleSettingsSave stores the two server-wide settings: how long a browser may
@@ -1228,7 +1238,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.SigninAttempts < 0 || body.SigninAttempts > 100 {
-		writeError(w, http.StatusBadRequest, "allow 0 to 100 failed sign-ins in fifteen minutes; 0 turns the limit off")
+		writeError(w, http.StatusBadRequest, "allow 0 to 100 failed sign-ins in the lock window; 0 turns the limit off")
+		return
+	}
+	if body.SigninLockMinutes < 0 || body.SigninLockMinutes > 1440 {
+		writeError(w, http.StatusBadRequest, "allow a lock of 0 to 1440 minutes; 0 means the default of 15")
 		return
 	}
 	if body.AuditDays < 0 || body.AuditDays > 3650 {
@@ -1257,6 +1271,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.KeepRuns = body.KeepRuns
 	s.cfg.PreviewRows = body.PreviewRows
 	s.cfg.SigninAttempts = body.SigninAttempts
+	signinLockMinutes := body.SigninLockMinutes
+	if signinLockMinutes <= 0 {
+		signinLockMinutes = config.DefaultSigninLockMinutes
+	}
+	s.cfg.SigninLockMinutes = signinLockMinutes
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows
 	s.cfg.CompanyName = companyName
@@ -1264,24 +1283,26 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	err := s.cfg.Save()
 	idleMinutes, keepDays := s.cfg.IdleMinutes, s.cfg.KeepDays
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
-	signinAttempts, auditDays := s.cfg.SigninAttempts, s.cfg.AuditDays
+	signinAttempts, signinLockMinutes, auditDays := s.cfg.SigninAttempts, s.cfg.SigninLockMinutes, s.cfg.AuditDays
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	s.attempts.setWindow(time.Duration(signinLockMinutes) * time.Minute)
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in and history rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"idle_minutes":    idleMinutes,
-		"keep_days":       keepDays,
-		"keep_runs":       keepRuns,
-		"preview_rows":    previewRows,
-		"signin_attempts": signinAttempts,
-		"audit_days":      auditDays,
-		"max_rows":        maxRows,
-		"company_name":    company,
+		"ok":                  true,
+		"idle_minutes":        idleMinutes,
+		"keep_days":           keepDays,
+		"keep_runs":           keepRuns,
+		"preview_rows":        previewRows,
+		"signin_attempts":     signinAttempts,
+		"signin_lock_minutes": signinLockMinutes,
+		"audit_days":          auditDays,
+		"max_rows":            maxRows,
+		"company_name":        company,
 	})
 }
 
@@ -1440,12 +1461,24 @@ func (s *Server) maxRows() int {
 	return s.cfg.MaxRows
 }
 
-// signinAttempts is how many failed sign-ins one address may make in a quarter
-// of an hour; 0 turns the rule off.
+// signinAttempts is how many failed sign-ins one address may make in the
+// lock window; 0 turns the rule off.
 func (s *Server) signinAttempts() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cfg.SigninAttempts
+}
+
+// lockMinutes is how long a lock lasts, in minutes, for the sign-in message
+// and the page. A value of 0 or less in an old config falls back to the
+// default, the same value normalize gives a loaded config.
+func (s *Server) lockMinutes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.SigninLockMinutes <= 0 {
+		return config.DefaultSigninLockMinutes
+	}
+	return s.cfg.SigninLockMinutes
 }
 
 func (s *Server) timeout() time.Duration {

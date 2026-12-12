@@ -287,9 +287,16 @@ runs, and a **Delete** there removes the run, and its file, for its owner too.
   so once a minute, and a running query holds the sign-in open until its answer
   comes. `0` turns it off.
 - **Failed sign-ins before a wait** (default 10, `signin_attempts`): after that
-  many wrong passwords in fifteen minutes, the computer must wait and the
+  many wrong passwords within the lock window, the computer must wait and the
   account is locked. An administrator presses **Unlock** in **Users**, or gives
   the account a new password; a good sign-in opens it too. `0` turns it off.
+- **Lock minutes** (default 15, `signin_lock_minutes`): how long a lock lasts,
+  and how far back a failed try counts. After the given number of wrong
+  passwords inside this window, the account and the computer that tried it
+  stay locked until the oldest try that reached the limit leaves the window,
+  then it opens by itself. The sign-in message says how many minutes remain
+  and the time it opens. An administrator can press **Unlock now** in
+  **Users** to release a lock at once.
 - **Active** (default on): the tick box in the user form. Unticked, the account
   cannot sign in, even with the right password, and a browser that is signed
   in at that moment stops at once. It does not delete anything. Ticking it

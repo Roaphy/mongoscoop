@@ -41,6 +41,8 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="nav-activity"`,
 		`id="audit-export"`,
 		`id="audit-clear"`,
+		`id="settings-lock"`,
+		"Lock minutes",
 		`href="/api/audit.csv"`,
 		"Export CSV",
 		`data-view="activity"`,
