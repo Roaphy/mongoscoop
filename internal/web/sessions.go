@@ -121,15 +121,23 @@ func (s *Server) startSession(w http.ResponseWriter, username string) error {
 	s.sessions[token] = session{username: username, expires: now.Add(life)}
 	s.sessionMu.Unlock()
 
+	s.writeSessionCookie(w, token)
+	return nil
+}
+
+// writeSessionCookie hands the browser its cookie with a fresh life. The browser
+// drops a cookie at a fixed time, so it has to be sent again while the person
+// works; without that the cookie ended the idle time after the sign-in, even
+// though the session itself was still in use, and the page left for /login.
+func (s *Server) writeSessionCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(life.Seconds()),
+		MaxAge:   int(s.idleTimeout().Seconds()),
 	})
-	return nil
 }
 
 // sessionToken is the value of the session cookie, or an empty string.

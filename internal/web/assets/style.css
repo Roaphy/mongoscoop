@@ -688,6 +688,11 @@ input.readonly {
 /* Data sources and People: an edit form that only appears when it is wanted. */
 #source-form-card, #user-form-card { border-color: #cfe0d7; }
 .view-head button { align-self: center; }
+/* The two actions of the Users page stand on one line at the top right, so both
+   are found in the same place, and they wrap under the title on a narrow
+   screen instead of leaving the page. */
+.head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.view-head .head-actions { align-self: center; }
 
 .gate-actions { margin-top: 4px; }
 .gate-actions button { margin-top: 12px; }

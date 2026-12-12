@@ -71,6 +71,13 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		// The file tag comes before its two buttons, and stays that way.
 		"fileBox.append(mark, buttons)",
 		`byId("nav-activity")`,
+		// The page watches its own session and says a person is here, so the
+		// idle rule does not sign out a browser that is in use.
+		`new EventSource("/api/session/watch")`,
+		`api("/api/session/touch", {})`,
+		`for (const kind of ["pointerdown", "keydown", "input", "wheel"])`,
+		"loadState().then(() => {",
+		"watchSession();",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
@@ -222,6 +229,113 @@ func TestAnUnknownCreationDateIsEmpty(t *testing.T) {
 	when := time.Date(2026, 12, 7, 23, 16, 30, 0, time.UTC)
 	if got := stamp(when); got != "2026-12-07T23:16:30Z" {
 		t.Errorf("a real date = %q", got)
+	}
+}
+
+// The group called public is every account, so a share to it says the same as
+// Public. Each share menu names it once, and it reads Private, the groups, then
+// Public.
+func TestTheShareMenusShowPublicOnce(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	for _, want := range []string{
+		// The filter drops the public group, and a share to it reads as Public.
+		"function shareGroups(groups) {",
+		`String(group).toLowerCase() !== "public"`,
+		"function shareValue(visibility, group) {",
+		`return String(group).toLowerCase() === "public" ? "public" : "group:" + group;`,
+		// Both menus take their lines from the filter: the Script card and
+		// the History table.
+		"for (const group of shareGroups(state.me.groups)) {",
+		"for (const group of shareGroups(groupsOf(run))) {",
+		// The History menu finds the current line with the same helper.
+		"const current = shareValue(run.visibility, run.group);",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+
+	// Both group menus read the filtered list, and no third menu does. The
+	// chips at the side of the page are not a menu, and they keep every group.
+	if got := strings.Count(script, "for (const group of shareGroups("); got != 2 {
+		t.Errorf("%d group menus use the filter, want 2", got)
+	}
+	if got := strings.Count(script, `"Group — " + group`); got != 2 {
+		t.Errorf("%d group lines are written, want 2", got)
+	}
+
+	// Private comes first, the groups next, and Public last.
+	privateAt := strings.Index(script, `option("private", "Private")`)
+	groupAt := strings.Index(script, `"Group — " + group`)
+	publicAt := strings.Index(script, `option("public", "Public")`)
+	if privateAt < 0 || groupAt < 0 || publicAt < 0 {
+		t.Fatal("a share menu is missing one of its lines")
+	}
+	if privateAt > groupAt || groupAt > publicAt {
+		t.Error("a share menu does not go Private, then the groups, then Public")
+	}
+}
+
+// The two actions of the Users page stand together at the top right, on one
+// line: New user first, then New group. The Groups card below carries no button
+// of its own, so a person looks in one place.
+func TestTheUsersPageHasBothNewButtonsTogether(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+
+	if got := strings.Count(page, `id="group-new"`); got != 1 {
+		t.Errorf("%d New group buttons, want 1", got)
+	}
+	actionsAt := strings.Index(page, `class="head-actions"`)
+	if actionsAt < 0 {
+		t.Fatal("the Users page has no row for its two buttons")
+	}
+	end := strings.Index(page[actionsAt:], "</header>")
+	if end < 0 {
+		t.Fatal("the two buttons are not in the header of the page")
+	}
+	block := page[actionsAt : actionsAt+end]
+	userAt := strings.Index(block, `id="user-new"`)
+	groupAt := strings.Index(block, `id="group-new"`)
+	if userAt < 0 || groupAt < 0 {
+		t.Fatalf("the header holds New user at %d and New group at %d", userAt, groupAt)
+	}
+	if userAt > groupAt {
+		t.Error("New group comes before New user")
+	}
+
+	style := boss.get(t, "/assets/style.css").Body.String()
+	if !strings.Contains(style, ".head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }") {
+		t.Error("the stylesheet does not keep the two buttons on one line")
+	}
+}
+
+// The Password card keeps its Save button under the fields. No rule stands
+// between them, and every other card keeps its rule.
+func TestThePasswordCardHasNoRule(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	page := boss.get(t, "/").Body.String()
+	if got := strings.Count(page, "form-actions no-rule"); got != 1 {
+		t.Errorf("%d rows ask for no rule, want 1", got)
+	}
+	rowAt := strings.Index(page, "form-actions no-rule")
+	buttonAt := strings.Index(page, `id="profile-save"`)
+	if rowAt < 0 || buttonAt < 0 || buttonAt < rowAt {
+		t.Error("the Save password button is not in the row with no rule")
+	}
+
+	style := boss.get(t, "/assets/style.css").Body.String()
+	if !strings.Contains(style, ".form-actions.no-rule { margin-top: 14px; padding-top: 0; border-top: 0; }") {
+		t.Error("the stylesheet has no line-free row for the Password card")
+	}
+	if !strings.Contains(style, ".form-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }") {
+		t.Error("the stylesheet lost the rule of the other cards")
 	}
 }
 

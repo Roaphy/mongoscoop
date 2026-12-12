@@ -797,6 +797,62 @@ func TestTheTouchFromThePageKeepsTheSession(t *testing.T) {
 	}
 }
 
+// A browser drops a cookie at a fixed time, so every signed-in request hands it
+// back with a fresh life. Without that, a person who kept clicking was sent to
+// the sign-in page the idle time after signing in, even while the session was
+// still in use.
+func TestEveryRequestHandsTheCookieBack(t *testing.T) {
+	_, handler := newTestServer(t, "")
+	boss := login(t, handler, DefaultUsername, testPassword)
+	token := boss.cookie.Value
+
+	// Two requests, because the second one is the page still working.
+	for _, path := range []string{"/api/state", "/api/runs"} {
+		recorder := boss.get(t, path)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, recorder.Code, recorder.Body)
+		}
+		cookie := answeredCookie(t, recorder)
+		if cookie.Value != token {
+			t.Errorf("%s set the cookie to %q, want the same sign-in", path, cookie.Value)
+		}
+		if want := int((5 * time.Minute).Seconds()); cookie.MaxAge != want {
+			t.Errorf("%s gave the cookie %d seconds, want the idle time of %d", path, cookie.MaxAge, want)
+		}
+		if !cookie.HttpOnly {
+			t.Errorf("%s handed out a cookie a script can read", path)
+		}
+	}
+}
+
+// The cookie follows the idle setting as it is now, not the value it had at the
+// sign-in.
+func TestTheCookieFollowsTheIdleSetting(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := login(t, handler, DefaultUsername, testPassword)
+
+	server.mu.Lock()
+	server.cfg.IdleMinutes = 9
+	server.mu.Unlock()
+
+	cookie := answeredCookie(t, boss.get(t, "/api/state"))
+	if want := int((9 * time.Minute).Seconds()); cookie.MaxAge != want {
+		t.Errorf("the cookie lasts %d seconds, want the new idle time of %d", cookie.MaxAge, want)
+	}
+}
+
+// answeredCookie is the sign-in cookie an answer hands the browser.
+func answeredCookie(t *testing.T, recorder *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			return cookie
+		}
+	}
+	t.Fatal("the answer does not hand the sign-in cookie back")
+	return nil
+}
+
 // A password must be long enough and mixed enough.
 func TestPasswordComplexity(t *testing.T) {
 	handler := newServer(t, "")

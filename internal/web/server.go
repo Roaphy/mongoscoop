@@ -195,6 +195,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 
+		// Every signed-in request hands the cookie back with a fresh life, so a
+		// person who keeps working is never sent to the sign-in page while the
+		// session is still in use.
+		s.writeSessionCookie(w, token)
+
 		user, ok := s.findUser(signedIn.username)
 		if !ok {
 			// The account was deleted while the browser was still signed in.

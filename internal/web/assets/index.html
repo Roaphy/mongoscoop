@@ -403,7 +403,10 @@
           <h2>Users</h2>
           <p class="hint">Two kinds of account: an <strong>administrator</strong> runs the server and adds data sources; a <strong>standard user</strong> only exports what was given to them.</p>
         </div>
-        <button id="user-new" class="primary" type="button">New user</button>
+        <div class="head-actions">
+          <button id="user-new" class="primary" type="button">New user</button>
+          <button id="group-new" class="primary" type="button">New group</button>
+        </div>
       </header>
 
       <section class="card">
@@ -457,9 +460,6 @@
           <span class="hint">what “share with my group” means</span>
         </header>
         <div class="table-wrap"><table id="groups"></table></div>
-        <div class="row wrap form-actions">
-          <button id="group-new" class="primary" type="button">New group</button>
-        </div>
         <p id="group-status" class="status"></p>
       </section>
 
