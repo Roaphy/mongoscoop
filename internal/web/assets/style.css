@@ -421,6 +421,27 @@ td.cell-file {
 }
 .row-actions { display: inline-flex; align-items: center; gap: 6px; }
 
+/* The Backup card: one short line, then one row. Save on the left, the pick
+   list wide in the middle, Restore on the right. The rule above the row
+   works like the rule above other button rows. On a narrow screen the row
+   wraps: Save and Restore stay on one line, the pick list takes the next. */
+.backup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.backup-sep { width: 1px; align-self: stretch; background: var(--line); }
+.backup-row select { flex: 1 1 180px; min-width: 0; width: auto; }
+.backup-row button { flex: none; }
+@media (max-width: 640px) {
+  .backup-row { flex-wrap: wrap; }
+  .backup-sep { display: none; }
+  .backup-row select { order: 3; flex-basis: 100%; width: 100%; }
+}
+
 .details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 550; }
 

@@ -1477,7 +1477,7 @@ function renderLastBackup() {
   const when = formatStamp(state.lastBackup || "");
   line.textContent = when
     ? "Last backup: " + when + "."
-    : "No backup saved yet.";
+    : "No backup yet.";
   renderBackupPicks();
 }
 
@@ -1492,7 +1492,7 @@ function renderBackupPicks() {
   if (list.length === 0) {
     const empty = document.createElement("option");
     empty.value = "";
-    empty.textContent = "No backup to restore";
+    empty.textContent = "No backups";
     pick.append(empty);
   } else {
     for (const item of list) {
@@ -1500,7 +1500,7 @@ function renderBackupPicks() {
       const option = document.createElement("option");
       option.value = item.name;
       const when = formatStamp(item.at || "");
-      option.textContent = when ? when + " — " + item.name : item.name;
+      option.textContent = when || item.name;
       pick.append(option);
     }
   }
@@ -2107,11 +2107,11 @@ byId("settings-restore").addEventListener("click", async () => {
   const pick = byId("backup-restore-pick");
   const name = pick ? pick.value : "";
   if (!name) {
-    setStatus(status, "Make a backup first, then restore it here.", "bad");
+    setStatus(status, "Save a backup first.", "bad");
     return;
   }
   const when = formatStamp((state.backups || []).find((b) => b.name === name)?.at || "");
-  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nEvery account, data source and setting returns to that moment, and everyone is signed out. The config that is live now is kept as a new backup first.";
+  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nAccounts, data sources and settings return to that moment. Everyone is signed out. The current config is saved as a new backup first.";
   if (!window.confirm(ask)) return;
   setStatus(status, "Restoring…");
   try {

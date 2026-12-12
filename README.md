@@ -81,7 +81,7 @@ dpkg -s mongoscoop | head -n 3    # Ubuntu, Debian
 ```
 
 To go back, install the older package file the same way, so keep it before you
-upgrade. **Settings → Save a config backup** is worth one click before a big
+upgrade. **Settings → Save backup** is worth one click before a big
 upgrade.
 
 ## First sign-in
@@ -315,11 +315,11 @@ runs, and a **Delete** there removes the run, and its file, for its owner too.
 - **Keep activity log days** (default 30, `audit_days`): how long the log on the
   **Activity** page is kept. `0` keeps everything.
 
-**Save a config backup** copies `config.json` to `backups/config-<date>.json`
-beside it, says the path, and the card shows the date and time of the latest
-backup under the hint (or “No backup saved yet.”).
+**Save backup** copies `config.json` to `backups/config-<date>.json` beside
+it, says the path, and the card shows the date and time of the latest backup
+in the same line (or “No backup yet.”).
 
-**Restore backup** puts one of the saved copies back: pick it in the list and
+**Restore** puts one of the saved copies back: pick it in the list and
 confirm. Every account, data source and setting returns to that moment, and
 everyone is signed out. The config that is live now is kept as a new backup
 first, so a restore can be undone by restoring that copy. Only an

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.1.1j" />
+<link rel="stylesheet" href="/assets/style.css?v=3.1.1k" />
 </head>
 <body>
 <header class="topbar">
@@ -349,16 +349,14 @@
           <h3>Backup</h3>
           <span class="hint">the config file, as it is now</span>
         </header>
-        <div class="row wrap form-actions">
-          <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
-        </div>
-        <p class="hint form-hint">The backup holds every account, data source and setting, and the passwords hashed. Keep it somewhere safe.</p>
-        <p id="backup-last" class="hint form-hint"></p>
-        <div class="row wrap form-actions">
+        <p class="hint form-hint">A backup holds every account, data source and setting. Passwords are hashed. <span id="backup-last"></span></p>
+        <div class="backup-row">
+          <button id="settings-backup" class="ghost" type="button">Save backup</button>
+          <span class="backup-sep" aria-hidden="true"></span>
           <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
-          <button id="settings-restore" class="ghost" type="button">Restore backup</button>
+          <button id="settings-restore" class="ghost" type="button">Restore</button>
         </div>
-        <p class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
+        <p class="hint form-hint">Restore brings back the chosen backup. The current config is saved as a new backup first. Everyone is signed out.</p>
         <p id="backup-status" class="status"></p>
       </section>
     </section>
@@ -547,6 +545,6 @@
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.1.1j"></script>
+<script src="/assets/app.js?v=3.1.1k"></script>
 </body>
 </html>
