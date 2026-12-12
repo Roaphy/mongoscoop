@@ -1900,6 +1900,9 @@ byId("user-save").addEventListener("click", async () => {
     setStatus(formStatus, "Tick at least one group.", "bad");
     return;
   }
+  // A new account leaves the form empty and ready for the next one; an account
+  // that was edited stays open in its own name.
+  const creating = !editing.username;
   try {
     await api("/api/user", {
       username,
@@ -1909,6 +1912,13 @@ byId("user-save").addEventListener("click", async () => {
       groups
     });
     await loadState(editing.connectionId, editing.scriptId);
+    if (creating) {
+      openUserForm(null);
+      setStatus(formStatus,
+        "Saved. " + username + " signs in with that password and chooses a new one.",
+        "good");
+      return;
+    }
     editing.username = username;
     byId("user-form-title").textContent = "Edit “" + username + "”";
     byId("user-name").readOnly = true;
