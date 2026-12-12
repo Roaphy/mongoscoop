@@ -240,6 +240,12 @@ type userBody struct {
 	Role     string   `json:"role"`
 	Groups   []string `json:"groups"`
 
+	// Active says whether the account may sign in. It is a pointer so a
+	// request that says nothing about it (an older page, a script) keeps
+	// what the account already has; a new account that says nothing starts
+	// active. The form always sends it, from its tick box.
+	Active *bool `json:"active"`
+
 	// Original is the name the form opened. It is the same as Username when that
 	// account is being changed, which is how an edit is told from a new account
 	// that asks for a name already in use.
@@ -298,9 +304,33 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "this is the last administrator; make another account an administrator first")
 		return
 	}
+	// Active, from the tick box. Nothing sent means active for a new account
+	// and unchanged for an existing one, so no save turns an account off
+	// — or back on — by accident.
+	active := true
+	if body.Active != nil {
+		active = *body.Active
+	} else if isExisting {
+		active = !existing.Disabled
+	}
+	if isExisting && !active {
+		if strings.EqualFold(existing.Username, me.Username) {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, "you cannot turn off the account you are signed in with")
+			return
+		}
+		// Turning off the last switched-on administrator would leave nobody
+		// able to turn accounts on again, so it is refused the same way as
+		// removing the last administrator.
+		if existing.Role == config.RoleAdmin && !existing.Disabled && s.activeAdminCountLocked() <= 1 {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, "this is the last administrator who can sign in; turn another account into an administrator first")
+			return
+		}
+	}
 	// An account can be in more than one group; an empty list becomes "public"
 	// in config.PutUser.
-	user := config.User{Username: username, Role: role, Groups: body.Groups}
+	user := config.User{Username: username, Role: role, Groups: body.Groups, Disabled: !active}
 	if isExisting {
 		user.ID = existing.ID
 		user.CreatedAt = existing.CreatedAt
@@ -326,9 +356,14 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A password from an administrator opens a locked account, so the person can
-	// sign in with the new one at once.
+	// sign in with the new one at once. Turning an account off is the same kind
+	// of act noted in the log: the line says which way it went.
 	if encoded != "" {
 		s.attempts.userCleared(username)
+	}
+	detail := username + " (" + role + ")"
+	if !active {
+		detail += ", not active"
 	}
 	action := "account added"
 	if isExisting {
@@ -336,7 +371,7 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.add(auditEntry{
 		At: time.Now(), Username: viewerOf(r).Username, Action: action,
-		Detail: username + " (" + role + ")",
+		Detail: detail,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": username})
 }
@@ -413,6 +448,18 @@ func (s *Server) adminCountLocked() int {
 	count := 0
 	for _, user := range s.cfg.Users {
 		if user.Role == config.RoleAdmin {
+			count++
+		}
+	}
+	return count
+}
+
+// activeAdminCountLocked counts the administrator accounts that may sign in;
+// the caller holds s.mu.
+func (s *Server) activeAdminCountLocked() int {
+	count := 0
+	for _, user := range s.cfg.Users {
+		if user.Role == config.RoleAdmin && !user.Disabled {
 			count++
 		}
 	}

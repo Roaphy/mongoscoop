@@ -951,10 +951,14 @@ function renderUsers() {
     row.append(password);
 
     // Locked is the sign-in rule: too many wrong passwords for this account.
+    // Not active is a choice of the administrator: the account is off. Only
+    // the locked badge gets an action, so an inactive account shows this
+    // badge instead of "Active".
     const statusCell = document.createElement("td");
     const stateBadge = document.createElement("span");
-    stateBadge.className = "badge" + (user.locked ? " locked" : "");
-    stateBadge.textContent = user.locked ? "Locked" : "Active";
+    const inactive = user.active === false;
+    stateBadge.className = "badge" + (inactive || user.locked ? " locked" : "");
+    stateBadge.textContent = inactive ? "Not active" : user.locked ? "Locked" : "Active";
     statusCell.append(stateBadge);
     row.append(statusCell);
 
@@ -962,7 +966,7 @@ function renderUsers() {
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
 
-    if (user.locked) {
+    if (user.locked && user.active !== false) {
       const unlock = document.createElement("button");
       unlock.type = "button";
       unlock.className = "mini ghost";
@@ -1238,6 +1242,9 @@ function openUserForm(user) {
   byId("user-name").readOnly = Boolean(user);
   byId("user-pass").value = "";
   byId("user-role").value = user && user.role === "admin" ? "admin" : "user";
+  // Active is ticked by default: a new account starts switched on, and an
+  // account from an older version has no such key, so it counts as on.
+  byId("user-active").checked = !user || user.active !== false;
   // A new account joins the public group unless another one is ticked.
   renderGroupPicks(user ? user.groups || [] : ["public"]);
   byId("user-group-new").value = "";
@@ -1933,6 +1940,7 @@ byId("user-save").addEventListener("click", async () => {
       original: editing.username,
       password,
       role: byId("user-role").value,
+      active: byId("user-active").checked,
       groups
     });
     await loadState(editing.connectionId, editing.scriptId);

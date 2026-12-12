@@ -151,8 +151,14 @@ type User struct {
 
 	// MustChange marks a password an administrator handed out: the page asks
 	// for a new one before the account can be used.
-	MustChange bool      `json:"must_change_password,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	MustChange bool `json:"must_change_password,omitempty"`
+
+	// Disabled stops this account from signing in. It is the absence that
+	// means active: an old file has no such key, and such an account loads
+	// active, so the default needs no migration and no save turns an
+	// account off by accident.
+	Disabled  bool      `json:"disabled,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Config is the whole state file.

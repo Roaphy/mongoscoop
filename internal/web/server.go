@@ -207,11 +207,20 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
 		}
+		if user.Disabled {
+			// An administrator turned this account off while the browser was
+			// signed in, so the browser stops here instead of keeping its
+			// session until it goes idle.
+			s.endSession(w, r)
+			writeError(w, http.StatusForbidden, "this account is not active")
+			return
+		}
 		me := viewer{
 			Username:   user.Username,
 			Role:       user.Role,
 			Groups:     user.Groups,
 			MustChange: user.MustChange,
+			Disabled:   user.Disabled,
 			CreatedAt:  user.CreatedAt,
 		}
 		if me.MustChange && !passwordChangeAllowed(r) {
@@ -347,6 +356,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 				"role":                 user.Role,
 				"groups":               user.Groups,
 				"must_change_password": user.MustChange,
+				"active":               !user.Disabled,
 				"has_password":         user.PasswordHash != "",
 				"created_at":           stamp(user.CreatedAt),
 				// Locked is a state of the sign-in rule, not of the account file:

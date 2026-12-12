@@ -56,6 +56,11 @@ type viewer struct {
 	Groups     []string
 	MustChange bool
 
+	// Disabled says an administrator turned this account off. The guard asks
+	// it on every request, so a browser signed in before the turn-off stops
+	// at once instead of keeping its session until it goes idle.
+	Disabled bool
+
 	// CreatedAt is when the account was made. The page shows it in Profile, so
 	// a person can see how old their own account is.
 	CreatedAt time.Time
@@ -158,14 +163,22 @@ func (s *Server) sessionAlive(token string) bool {
 	}
 	now := time.Now()
 	s.sessionMu.Lock()
-	defer s.sessionMu.Unlock()
 	live, ok := s.sessions[token]
+	s.sessionMu.Unlock()
 	if !ok {
 		return false
 	}
 	// A browser that is waiting for an answer is not idle, even when the answer
 	// takes longer than the idle time. A long run keeps the session alive.
-	return live.busy > 0 || !now.After(live.expires)
+	if live.busy == 0 && now.After(live.expires) {
+		return false
+	}
+	// An account turned off while signed in is not alive either, so the page
+	// learns at once instead of waiting for its next request.
+	if user, found := s.findUser(live.username); found && user.Disabled {
+		return false
+	}
+	return true
 }
 
 // beginUse says that a request from this session is in flight, so the idle
@@ -351,6 +364,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.attempts.userFailed(user.Username)
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
+		return
+	}
+	// An account an administrator turned off cannot sign in, even with the
+	// right password. This is asked only after the password matches, so it
+	// does not tell a stranger the account exists and is off.
+	if user.Disabled {
+		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account not active"})
+		writeError(w, http.StatusForbidden, "this account is not active; ask an administrator to turn it on")
 		return
 	}
 	s.attempts.cleared(host)

@@ -290,6 +290,10 @@ runs, and a **Delete** there removes the run, and its file, for its owner too.
   many wrong passwords in fifteen minutes, the computer must wait and the
   account is locked. An administrator presses **Unlock** in **Users**, or gives
   the account a new password; a good sign-in opens it too. `0` turns it off.
+- **Active** (default on): the tick box in the user form. Unticked, the account
+  cannot sign in, even with the right password, and a browser that is signed
+  in at that moment stops at once. It does not delete anything. Ticking it
+  again lets the person in.
 - **Company name** (`company_name`): shown beside **Mongo Scoop** in the top
   bar, in the browser tab and on the sign-in page. Empty shows nothing.
 - **Help address** (`help_email`): the contact under the **Sign in** button,
