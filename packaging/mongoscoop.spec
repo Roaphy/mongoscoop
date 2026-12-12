@@ -134,12 +134,13 @@ exit 0
   gone, because the Excel file keeps the type of every cell by itself.
 - Changed: the query the Shape card writes names its database, so it reads the
   collection the card showed and not the database of the connection string.
+- Changed: two scripts of one person cannot share a name, in the page and on
+  the server.
 - Changed: the Use in Export button moved under the code it writes, where the
   person reads it.
 - Changed: a message about a script shows under its own card, not at the top of
   the page.
-- Changed: two scripts of one person cannot share a name, in the page and on
-  the server.
+
 - Changed: the package restarts the service on an upgrade, so the browser sees
   the new pages at once.
 - Changed: New user and New group stand at the top right of their section.
