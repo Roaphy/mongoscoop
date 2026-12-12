@@ -398,8 +398,8 @@ button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
 /* The History download arrow: a big, thick drawn arrow inside the button.
    It fills most of the button height, so it reads at a glance next to the
    Delete word button. The button keeps the same 24px height as the others. */
-.file-cell .download-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; line-height: 1; pointer-events: none; }
-.file-cell .download-icon svg { width: 20px; height: 20px; display: block; }
+.file-cell .download-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; line-height: 1; pointer-events: none; }
+.file-cell .download-icon svg { width: 22px; height: 22px; display: block; }
 /* The tag: the words stay as they are, centred in the pill, the same width for
    both kinds so the column reads evenly. */
 .file-cell .badge {

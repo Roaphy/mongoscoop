@@ -881,13 +881,14 @@ function renderHistory() {
     const icon = document.createElement("span");
     icon.className = "download-icon";
     icon.setAttribute("aria-hidden", "true");
-    // A big, thick drawn arrow, not a thin text letter: a shaft, a wide head,
-    // and a base line, with the same thick stroke on every part.
+    // The standard download icon: a downward arrow in the top half, over a
+    // clear line at the bottom. The line is a tray base, so the arrow points
+    // into it.
     icon.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 3v11" />' +
-      '<path d="M4.5 9.5 12 17l7.5-7.5" />' +
-      '<path d="M4 21h16" />' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 3v10" />' +
+      '<path d="M6.5 8.5 12 14l5.5-5.5" />' +
+      '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />' +
       "</svg>";
     link.append(icon);
     link.className = "mini ghost download";
