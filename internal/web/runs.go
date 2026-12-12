@@ -30,8 +30,8 @@ type runRecord struct {
 	Visibility string `json:"visibility,omitempty"`
 	Group      string `json:"group,omitempty"`
 
-	// Excel is whether the CSV was written for Excel: a UTF-8 BOM, and leading
-	// zeros kept as text so 007 does not open as 7.
+	// Excel says the file of this run is an Excel file. A run saved before the
+	// page always wrote one holds a CSV instead.
 	Excel bool `json:"excel,omitempty"`
 }
 
@@ -79,12 +79,28 @@ func (rs *runStore) trim(limit int) (int, error) {
 		return 0, nil
 	}
 	for _, old := range runs[limit:] {
-		_ = os.Remove(rs.csvPath(old.ID))
+		rs.removeRun(old.ID)
 	}
 	return len(runs) - limit, rs.saveIndex(runs[:limit])
 }
 
-func (rs *runStore) csvPath(id string) string { return filepath.Join(rs.dir, id+".csv") }
+func (rs *runStore) csvPath(id string) string  { return filepath.Join(rs.dir, id+".csv") }
+func (rs *runStore) xlsxPath(id string) string { return filepath.Join(rs.dir, id+".xlsx") }
+
+// path is the file of a run: the Excel file, or the CSV of a run from before the
+// page wrote Excel files.
+func (rs *runStore) path(record runRecord) string {
+	if record.Excel {
+		return rs.xlsxPath(record.ID)
+	}
+	return rs.csvPath(record.ID)
+}
+
+// removeRun deletes the file of a run, in either form.
+func (rs *runStore) removeRun(id string) {
+	_ = os.Remove(rs.xlsxPath(id))
+	_ = os.Remove(rs.csvPath(id))
+}
 
 func (rs *runStore) list() ([]runRecord, error) {
 	rs.mu.Lock()
@@ -118,14 +134,14 @@ func (rs *runStore) saveIndex(runs []runRecord) error {
 	return os.WriteFile(rs.indexPath(), append(data, '\n'), 0o600)
 }
 
-func (rs *runStore) add(record runRecord, csv []byte) error {
+func (rs *runStore) add(record runRecord, file []byte) error {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
 	if err := os.MkdirAll(rs.dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(rs.csvPath(record.ID), csv, 0o600); err != nil {
+	if err := os.WriteFile(rs.path(record), file, 0o600); err != nil {
 		return err
 	}
 
@@ -137,7 +153,7 @@ func (rs *runStore) add(record runRecord, csv []byte) error {
 	limit := rs.limit()
 	if len(runs) > limit {
 		for _, old := range runs[limit:] {
-			_ = os.Remove(rs.csvPath(old.ID))
+			rs.removeRun(old.ID)
 		}
 		runs = runs[:limit]
 	}
@@ -158,9 +174,9 @@ func (rs *runStore) deleteMatching(drop func(runRecord) bool) (int, error) {
 	removed := 0
 	for _, record := range runs {
 		if drop(record) {
-			// The CSV may already be gone (a pruned run, a manual rm); the
+			// The file may already be gone (a pruned run, a manual rm); the
 			// index is what the page reads, so the record still has to go.
-			_ = os.Remove(rs.csvPath(record.ID))
+			rs.removeRun(record.ID)
 			removed++
 			continue
 		}

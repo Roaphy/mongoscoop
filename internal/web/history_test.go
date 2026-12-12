@@ -1,9 +1,12 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +14,33 @@ import (
 	"testing"
 	"time"
 )
+
+// sheetXML reads the sheet out of a downloaded Excel file, so a test can look at
+// the cells the way Excel does.
+func sheetXML(t *testing.T, file []byte) string {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatalf("the download is not an Excel file: %v", err)
+	}
+	for _, part := range archive.File {
+		if part.Name != "xl/worksheets/sheet1.xml" {
+			continue
+		}
+		reader, err := part.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	t.Fatal("the Excel file has no sheet")
+	return ""
+}
 
 // The history is what a business user scrolls back through; it must not grow
 // without bound and must not leave orphaned CSVs behind.
@@ -216,64 +246,52 @@ func TestBusyRunIsRefused(t *testing.T) {
 	}
 }
 
-func TestDownloadHasTheExcelBOM(t *testing.T) {
+// Every run is an Excel file, and the download says so in its type and its name.
+func TestDownloadIsAnExcelFile(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)
 
 	recorder := post(t, handler, "/api/run",
-		`{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"bom","excel":true}`)
+		`{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"excel"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
 	}
-	body := recorder.Body.String()
-	start := strings.Index(body, `"download":"`)
-	if start < 0 {
-		t.Fatalf("no download link: %s", body)
+	file := get(t, handler, downloadLink(t, recorder.Body.String()))
+	if kind := file.Header().Get("Content-Type"); kind != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" {
+		t.Errorf("content type = %q", kind)
 	}
-	rest := body[start+len(`"download":"`):]
-	link := rest[:strings.Index(rest, `"`)]
-
-	csv := get(t, handler, link)
-	if !strings.HasPrefix(csv.Body.String(), "\ufeff") {
-		t.Errorf("the CSV does not start with a BOM: %q", csv.Body.String()[:10])
+	if !bytes.HasPrefix(file.Body.Bytes(), []byte("PK")) {
+		t.Errorf("the download is not an Excel file: %q", file.Body.Bytes()[:10])
+	}
+	if name := file.Header().Get("Content-Disposition"); !strings.Contains(name, ".xlsx") {
+		t.Errorf("the file name is not an Excel name: %q", name)
 	}
 }
 
-// Excel-friendly keeps a code like 007 as text, and the history says the run was
-// made that way, so the download is not a surprise.
+// A code like 007 keeps its zeros in the Excel file, and the history says the run
+// holds an Excel file, so the download is not a surprise.
 func TestDownloadKeepsLeadingZeros(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)
 
 	recorder := post(t, handler, "/api/run",
-		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"zeros","excel":true}`)
+		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"zeros"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
 	}
 	body := recorder.Body.String()
 	if !strings.Contains(body, `"excel":true`) {
-		t.Errorf("the history does not say the run was Excel-friendly: %s", body)
+		t.Errorf("the history does not say the run holds an Excel file: %s", body)
 	}
-	csv := get(t, handler, downloadLink(t, body)).Body.String()
-	if !strings.Contains(csv, `"=""007"""`) {
-		t.Errorf("007 was not kept as text: %q", csv)
+	sheet := sheetXML(t, get(t, handler, downloadLink(t, body)).Body.Bytes())
+	if !strings.Contains(sheet, `<t xml:space="preserve">007</t>`) {
+		t.Errorf("007 was not kept as text: %s", sheet)
 	}
-	if !strings.Contains(csv, `"=""0042"""`) {
-		t.Errorf("0042 was not kept as text: %q", csv)
+	if !strings.Contains(sheet, `<t xml:space="preserve">0042</t>`) {
+		t.Errorf("0042 was not kept as text: %s", sheet)
 	}
-
-	// With the box cleared the file is a plain CSV, raw values and no BOM.
-	recorder = post(t, handler, "/api/run",
-		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"raw","excel":false}`)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
-	}
-	raw := get(t, handler, downloadLink(t, recorder.Body.String())).Body.String()
-	if strings.HasPrefix(raw, "\ufeff") {
-		t.Errorf("a plain CSV has a BOM: %q", raw)
-	}
-	if !strings.Contains(raw, "\n007,12.5") {
-		t.Errorf("a plain CSV must hold the raw 007: %q", raw)
+	if strings.Contains(sheet, "<f>") {
+		t.Errorf("a cell holds a formula: %s", sheet)
 	}
 }
 

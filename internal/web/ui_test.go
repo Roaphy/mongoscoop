@@ -92,8 +92,14 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 	boss := admin(t, handler)
 
 	page := boss.get(t, "/").Body.String()
+	// The Run card has one button and no boxes: every run is an Excel file, and
+	// printed text always has a header line.
+	for _, gone := range []string{`id="excel"`, `id="text-header"`, `id="settings-excel"`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the page still holds %s", gone)
+		}
+	}
 	for _, id := range []string{
-		`id="text-header"`,
 		`id="script-status"`,
 		`id="filter-sort-field"`,
 		`id="filter-sort-dir"`,
@@ -117,8 +123,8 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 
 	script := boss.get(t, "/assets/app.js").Body.String()
 	for _, want := range []string{
-		// The box ticks the header of printed text, and the server hears it.
-		`text_header: byId("text-header").checked`,
+		// The first printed line always names the columns.
+		`text_header: true`,
 		// The generated query names its database.
 		`db.getSiblingDB(`,
 		`database.getCollection(`,

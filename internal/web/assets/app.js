@@ -30,7 +30,7 @@ const state = {
   version: "",
   settings: {
     idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
-    excelDefault: true, signinAttempts: 10, auditDays: 30, maxRows: 1000000,
+    signinAttempts: 10, auditDays: 30, maxRows: 1000000,
     companyName: "", helpEmail: ""
   },
   audit: [],
@@ -131,6 +131,24 @@ function watchSession() {
   });
 }
 
+// The page sends nothing while a person types or reads, so the server cannot
+// tell that apart from an idle browser. A person who touched the page tells the
+// server so, at most once a minute, and the sign-out waits for a quiet page.
+let lastTouch = 0;
+
+function touchSession() {
+  if (sessionEnded) return;
+  const now = Date.now();
+  if (now - lastTouch < 60000) return;
+  lastTouch = now;
+  // A failed touch is not a sign-out; the watch and the next call decide.
+  api("/api/session/touch", {}).catch(() => {});
+}
+
+for (const kind of ["pointerdown", "keydown", "input", "wheel"]) {
+  window.addEventListener(kind, touchSession, { passive: true });
+}
+
 // The same card asks for the first password and for a later change; only the
 // "current password" box differs.
 function setPasswordGate(show, forced) {
@@ -193,7 +211,6 @@ async function loadState(connectionId, scriptId) {
     keepDays: Number.isFinite(data.keep_days) ? data.keep_days : 30,
     keepRuns: Number.isFinite(data.keep_runs) ? data.keep_runs : 25,
     previewRows: Number.isFinite(data.preview_rows) ? data.preview_rows : 200,
-    excelDefault: data.excel_default !== false,
     signinAttempts: Number.isFinite(data.signin_attempts) ? data.signin_attempts : 10,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
@@ -768,9 +785,9 @@ function renderHistory() {
     buttons.className = "row-actions";
     const link = document.createElement("a");
     link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    link.textContent = "CSV";
+    link.textContent = "Excel";
     link.className = "mini ghost";
-    link.title = "Download the CSV of this run";
+    link.title = "Download the Excel file of this run";
     link.setAttribute("download", "");
     buttons.append(link);
     if (canManage(run)) {
@@ -782,15 +799,14 @@ function renderHistory() {
       buttons.append(remove);
     }
 
-    // Every run says what its file is: a plain CSV, or the Excel-friendly one,
-    // which holds a BOM and keeps a code like 007 and a long number as text.
-    const excel = Boolean(run.excel);
+    // Every new run holds an Excel file, and the tag says so before the buttons.
+    // A run from before that change still holds a CSV.
     const mark = document.createElement("span");
-    mark.className = "badge" + (excel ? "" : " plain");
-    mark.textContent = excel ? "Excel-friendly" : "plain CSV";
-    mark.title = excel
-      ? "Excel-friendly: a BOM for accents, and codes and long numbers kept as text"
-      : "A plain CSV: raw values and no BOM, for another tool";
+    mark.className = "badge";
+    mark.textContent = run.excel ? "Excel" : "CSV";
+    mark.title = run.excel
+      ? "An Excel file: every value keeps its type, so a code and a long number keep every digit"
+      : "A CSV file from an older run";
 
     fileBox.append(mark, buttons);
     linkCell.append(fileBox);
@@ -1251,7 +1267,6 @@ function renderSettings() {
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
   byId("settings-audit").value = String(settings.auditDays);
-  byId("settings-excel").checked = settings.excelDefault;
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
     : "kept for ever";
@@ -1428,7 +1443,7 @@ function renderResult(result) {
       : "The script did not use emit(), so its printed lines became one column called output.";
   } else if (result.row_count > rows.length) {
     note.classList.remove("hidden");
-    note.textContent = "The table shows the first " + rows.length + " rows; the CSV has all " + result.row_count + ".";
+    note.textContent = "The table shows the first " + rows.length + " rows; the file has all " + result.row_count + ".";
   } else {
     note.classList.add("hidden");
     note.textContent = "";
@@ -1639,7 +1654,7 @@ async function pruneHistory(mode, question) {
   try {
     const answer = await api("/api/runs/delete", { mode });
     await loadState(editing.connectionId, editing.scriptId);
-    setStatus(status, answer.deleted === 1 ? "Deleted 1 run and its CSV." : "Deleted " + answer.deleted + " runs and their CSVs.", "good");
+    setStatus(status, answer.deleted === 1 ? "Deleted 1 run and its file." : "Deleted " + answer.deleted + " runs and their files.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -1647,23 +1662,23 @@ async function pruneHistory(mode, question) {
 
 async function deleteHistoryRun(run) {
   const name = run.label || run.connection || "query";
-  if (!window.confirm("Delete “" + name + "” and its CSV from the history?")) return;
+  if (!window.confirm("Delete “" + name + "” and its file from the history?")) return;
   const status = byId("history-status");
   try {
     await api("/api/runs/delete", { mode: "one", id: run.id });
     await loadState(editing.connectionId, editing.scriptId);
-    setStatus(status, "Deleted the run and its CSV.", "good");
+    setStatus(status, "Deleted the run and its file.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
 }
 
 byId("history-empty").addEventListener("click", () =>
-  pruneHistory("empty", "Delete the saved runs that exported no rows, and their CSVs?")
+  pruneHistory("empty", "Delete the saved runs that exported no rows, and their files?")
 );
 
 byId("history-clear").addEventListener("click", () =>
-  pruneHistory("all", "Delete the whole run history and every CSV? This cannot be undone.")
+  pruneHistory("all", "Delete the whole run history and every file? This cannot be undone.")
 );
 
 byId("run").addEventListener("click", async () => {
@@ -1689,10 +1704,9 @@ byId("run").addEventListener("click", async () => {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
-      excel: byId("excel").checked,
-      // The first printed line names the columns unless the person says it
-      // does not, so the CSV gets real names and not column_1, column_2.
-      text_header: byId("text-header").checked
+      // The first printed line names the columns, so the file gets real names
+      // and not column_1, column_2.
+      text_header: true
     });
     if (!result.ok) {
       setStatus(byId("run-status"), result.error || "The script failed.", "bad");
@@ -1749,7 +1763,6 @@ byId("settings-save").addEventListener("click", async () => {
       preview_rows: preview,
       max_rows: maxRows,
       audit_days: audit,
-      excel_default: byId("settings-excel").checked,
       company_name: byId("settings-company").value.trim(),
       help_email: byId("settings-help").value.trim()
     });
@@ -2416,7 +2429,7 @@ function filterScript() {
   const clauses = filterClauses();
   const lines = [
     "// " + shape.database + "." + shape.collection + " — from a sample of " + shape.sampled.toLocaleString() + " documents",
-    "// Change a value, or add a field, then run it to make the CSV.",
+    "// Change a value, or add a field, then run it to make the Excel file.",
     // mongosh starts in the database of the connection string, which may be
     // another one. Name the database here, or the query reads nothing.
     "const database = db.getSiblingDB(" + JSON.stringify(shape.database) + ");"
@@ -2455,7 +2468,7 @@ function useFilterInExport() {
   syncScriptShare();
   updateTarget();
   byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
-  setShapeStatus("The search is in the Script box. Press Run and make the CSV, and save the script to use it again.", "good");
+  setShapeStatus("The search is in the Script box. Press Run and make the Excel file, and save the script to use it again.", "good");
 }
 
 byId("shape-read").addEventListener("click", readShape);
@@ -2485,8 +2498,6 @@ byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", loadShapeDatabases);
 
 loadState().then(() => {
-  // The Excel-friendly box starts the way the administrator set it.
-  byId("excel").checked = state.settings.excelDefault;
   watchSession();
   loadShapeDatabases();
 }).catch((error) => {

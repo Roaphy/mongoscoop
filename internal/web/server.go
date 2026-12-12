@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/password", s.handlePasswordChange)
 	mux.HandleFunc("/api/logout", s.handleLogout)
+	mux.HandleFunc("/api/session/touch", s.handleSessionTouch)
 	mux.HandleFunc("/api/connection", s.handleConnectionSave)
 	mux.HandleFunc("/api/connection/delete", s.handleConnectionDelete)
 	mux.HandleFunc("/api/connection/test", s.handleConnectionTest)
@@ -184,7 +185,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 
-		_, signedIn, ok := s.sessionFor(r)
+		token, signedIn, ok := s.sessionFor(r)
 		if !ok {
 			if !strings.HasPrefix(path, "/api/") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -220,6 +221,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
+		// The request itself is use. A query can run longer than the idle time,
+		// and the browser waits for it, so the session is held open until the
+		// answer comes back and then starts the idle clock again.
+		s.beginUse(token)
+		defer s.endUse(token)
 		next.ServeHTTP(w, r.WithContext(withViewer(r.Context(), me)))
 	})
 }
@@ -320,7 +326,6 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	keepDays := s.cfg.KeepDays
 	keepRuns := s.cfg.KeepRuns
 	previewRows := s.cfg.PreviewRows
-	excelDefault := s.cfg.ExcelDefault
 	signinAttempts := s.cfg.SigninAttempts
 	auditDays := s.cfg.AuditDays
 	maxRows := s.cfg.MaxRows
@@ -396,7 +401,6 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"keep_days":            keepDays,
 		"keep_runs":            keepRuns,
 		"preview_rows":         previewRows,
-		"excel_default":        excelDefault,
 		"signin_attempts":      signinAttempts,
 		"audit_days":           auditDays,
 		"max_rows":             maxRows,
@@ -837,7 +841,6 @@ type runBody struct {
 	ConnectionID string `json:"connection_id"`
 	Code         string `json:"code"`
 	Label        string `json:"label"`
-	Excel        bool   `json:"excel"`
 	// TextHeader says whether the first printed line names the columns. When
 	// it is absent the first line is the header only if it reads like one.
 	TextHeader *bool `json:"text_header"`
@@ -922,8 +925,10 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 
 	columns := export.Columns(out.Rows, out.Columns)
 	buffer := &bytes.Buffer{}
-	if err := export.Write(buffer, columns, out.Rows, body.Excel); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot build the CSV: "+err.Error())
+	// Every run is an Excel file. A CSV holds text only, so Excel guesses at
+	// each value and loses the zeros of a code and the end of a long number.
+	if err := export.WriteXLSX(buffer, columns, out.Rows); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot build the Excel file: "+err.Error())
 		return
 	}
 
@@ -941,7 +946,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		Columns:    len(columns),
 		Owner:      me.Username,
 		Visibility: config.SharePrivate,
-		Excel:      body.Excel,
+		Excel:      true,
 	}
 	s.runs.setKeep(s.keepRuns())
 	if err := s.runs.add(record, buffer.Bytes()); err != nil {
@@ -1065,14 +1070,14 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(s.runs.csvPath(id))
+	file, err := os.Open(s.runs.path(record))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer file.Close()
 
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Type", record.contentType())
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName(record)))
 	http.ServeContent(w, r, downloadName(record), record.StartedAt, file)
 }
@@ -1086,7 +1091,23 @@ func downloadName(record runRecord) string {
 	if label == "" {
 		label = "query"
 	}
-	return label + "-" + record.StartedAt.Format("2006-01-02-1504") + ".csv"
+	return label + "-" + record.StartedAt.Format("2006-01-02-1504") + record.extension()
+}
+
+// extension and contentType describe the file of a run: the Excel file, or the
+// CSV of a run saved before the page wrote Excel files.
+func (record runRecord) extension() string {
+	if record.Excel {
+		return ".xlsx"
+	}
+	return ".csv"
+}
+
+func (record runRecord) contentType() string {
+	if record.Excel {
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	}
+	return "text/csv; charset=utf-8"
 }
 
 type settingsBody struct {
@@ -1094,7 +1115,6 @@ type settingsBody struct {
 	KeepDays       int    `json:"keep_days"`
 	KeepRuns       int    `json:"keep_runs"`
 	PreviewRows    int    `json:"preview_rows"`
-	ExcelDefault   bool   `json:"excel_default"`
 	SigninAttempts int    `json:"signin_attempts"`
 	AuditDays      int    `json:"audit_days"`
 	MaxRows        int    `json:"max_rows"`
@@ -1162,7 +1182,6 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.KeepDays = body.KeepDays
 	s.cfg.KeepRuns = body.KeepRuns
 	s.cfg.PreviewRows = body.PreviewRows
-	s.cfg.ExcelDefault = body.ExcelDefault
 	s.cfg.SigninAttempts = body.SigninAttempts
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows

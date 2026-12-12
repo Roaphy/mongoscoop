@@ -240,12 +240,12 @@ func TestSignInIsAPageNotAPopup(t *testing.T) {
 	}
 }
 
-func TestRunAndDownloadCSV(t *testing.T) {
+func TestRunAndDownloadTheExcelFile(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)
 
 	recorder := post(t, handler, "/api/run",
-		`{"connection_id":"`+id+`","code":"// FAKE_ROWS\nemit(db.c.find().toArray());","label":"paid orders","excel":false}`)
+		`{"connection_id":"`+id+`","code":"// FAKE_ROWS\nemit(db.c.find().toArray());","label":"paid orders"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
 	}
@@ -290,16 +290,22 @@ func TestRunAndDownloadCSV(t *testing.T) {
 		t.Errorf("download = %q", answer.Download)
 	}
 
-	csv := get(t, handler, answer.Download)
-	if csv.Code != http.StatusOK {
-		t.Fatalf("download: %d", csv.Code)
+	file := get(t, handler, answer.Download)
+	if file.Code != http.StatusOK {
+		t.Fatalf("download: %d", file.Code)
 	}
-	body := csv.Body.String()
-	want := "name,total,customer.name\nana,12.5,ACME\nbo,21,Beta\n"
-	if body != want {
-		t.Errorf("csv = %q, want %q", body, want)
+	sheet := sheetXML(t, file.Body.Bytes())
+	for _, want := range []string{
+		`<t xml:space="preserve">name</t>`,
+		`<t xml:space="preserve">ana</t>`,
+		`<t xml:space="preserve">ACME</t>`,
+		`<v>12.5</v>`,
+	} {
+		if !strings.Contains(sheet, want) {
+			t.Errorf("the sheet does not hold %s: %s", want, sheet)
+		}
 	}
-	if disposition := csv.Header().Get("Content-Disposition"); !strings.Contains(disposition, "paid-orders") {
+	if disposition := file.Header().Get("Content-Disposition"); !strings.Contains(disposition, "paid-orders") {
 		t.Errorf("Content-Disposition = %q", disposition)
 	}
 

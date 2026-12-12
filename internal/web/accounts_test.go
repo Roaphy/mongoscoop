@@ -367,7 +367,7 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 	boss := admin(t, handler)
 
 	body := `{"idle_minutes":9,"keep_days":12,"keep_runs":40,"preview_rows":50,` +
-		`"excel_default":false,"signin_attempts":3,"audit_days":14,"max_rows":500,` +
+		`"signin_attempts":3,"audit_days":14,"max_rows":500,` +
 		`"company_name":"  Acme Trading  ","help_email":"it@example.com"}`
 	if recorder := boss.post(t, "/api/settings", body); recorder.Code != http.StatusOK {
 		t.Fatalf("saving: %d %s", recorder.Code, recorder.Body)
@@ -375,7 +375,7 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 	state := boss.get(t, "/api/state").Body.String()
 	for _, want := range []string{
 		`"idle_minutes":9`, `"keep_days":12`, `"keep_runs":40`, `"preview_rows":50`,
-		`"excel_default":false`, `"signin_attempts":3`, `"audit_days":14`, `"max_rows":500`,
+		`"signin_attempts":3`, `"audit_days":14`, `"max_rows":500`,
 		`"company_name":"Acme Trading"`, `"help_email":"it@example.com"`,
 	} {
 		if !strings.Contains(state, want) {
@@ -702,6 +702,98 @@ func TestLiveChannelTellsAReplacedBrowser(t *testing.T) {
 		case <-deadline:
 			t.Fatal("the channel did not report the end of the session")
 		}
+	}
+}
+
+// A run can take longer than the idle time. The browser waits for the answer, so
+// the run itself holds the session open, and the answer leaves a fresh session
+// behind instead of a sign-in page.
+func TestASlowQueryKeepsTheBrowserSignedIn(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := login(t, handler, DefaultUsername, testPassword)
+	token := boss.cookie.Value
+
+	// The idle clock runs out while the query is still running.
+	server.beginUse(token)
+	server.sessionMu.Lock()
+	live := server.sessions[token]
+	live.expires = time.Now().Add(-time.Minute)
+	server.sessions[token] = live
+	server.sessionMu.Unlock()
+
+	if !server.sessionAlive(token) {
+		t.Fatal("a query still running was treated as an idle browser")
+	}
+
+	server.endUse(token)
+	if !server.sessionAlive(token) {
+		t.Fatal("the session ended when the query finished")
+	}
+	server.sessionMu.Lock()
+	fresh := server.sessions[token].expires
+	server.sessionMu.Unlock()
+	if !fresh.After(time.Now()) {
+		t.Error("the finished query did not make the session fresh again")
+	}
+
+	// The page behind the answer still works.
+	if recorder := boss.get(t, "/api/state"); recorder.Code != http.StatusOK {
+		t.Fatalf("the state after a slow query: %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// Every request the page makes counts as use, and none stays counted after it
+// comes back.
+func TestARequestLeavesTheSessionFresh(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := login(t, handler, DefaultUsername, testPassword)
+	token := boss.cookie.Value
+
+	server.sessionMu.Lock()
+	live := server.sessions[token]
+	live.expires = time.Now().Add(time.Minute)
+	server.sessions[token] = live
+	server.sessionMu.Unlock()
+
+	if recorder := boss.get(t, "/api/state"); recorder.Code != http.StatusOK {
+		t.Fatalf("the state: %d %s", recorder.Code, recorder.Body)
+	}
+	server.sessionMu.Lock()
+	live = server.sessions[token]
+	server.sessionMu.Unlock()
+	if live.busy != 0 {
+		t.Errorf("a request is still counted after it came back: %d", live.busy)
+	}
+	if !live.expires.After(time.Now().Add(time.Minute)) {
+		t.Errorf("the request did not put the idle clock back to the start: %v", live.expires)
+	}
+}
+
+// The page says a person is here with a click, a key or a wheel, and that alone
+// keeps the sign-in open while nothing else is sent.
+func TestTheTouchFromThePageKeepsTheSession(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := login(t, handler, DefaultUsername, testPassword)
+	token := boss.cookie.Value
+
+	server.sessionMu.Lock()
+	live := server.sessions[token]
+	live.expires = time.Now().Add(2 * time.Second)
+	server.sessions[token] = live
+	server.sessionMu.Unlock()
+
+	if recorder := boss.post(t, "/api/session/touch", `{}`); recorder.Code != http.StatusOK {
+		t.Fatalf("the touch: %d %s", recorder.Code, recorder.Body)
+	}
+	server.sessionMu.Lock()
+	live = server.sessions[token]
+	server.sessionMu.Unlock()
+	if !live.expires.After(time.Now().Add(time.Minute)) {
+		t.Errorf("the touch did not put the idle clock back to the start: %v", live.expires)
+	}
+
+	if recorder := signedOut(handler).post(t, "/api/session/touch", `{}`); recorder.Code != http.StatusUnauthorized {
+		t.Errorf("a touch without a signed-in browser: %d", recorder.Code)
 	}
 }
 

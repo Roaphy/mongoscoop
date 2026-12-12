@@ -42,6 +42,11 @@ func (s *Server) idleTimeout() time.Duration {
 type session struct {
 	username string
 	expires  time.Time
+
+	// busy counts the requests this browser is waiting for. A run can take
+	// longer than the idle time, and the browser is not idle while it waits for
+	// the answer, so the idle clock stops until the last request comes back.
+	busy int
 }
 
 // viewer is the account behind a request: who asks, and what may they do.
@@ -147,7 +152,49 @@ func (s *Server) sessionAlive(token string) bool {
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	live, ok := s.sessions[token]
-	return ok && !now.After(live.expires)
+	if !ok {
+		return false
+	}
+	// A browser that is waiting for an answer is not idle, even when the answer
+	// takes longer than the idle time. A long run keeps the session alive.
+	return live.busy > 0 || !now.After(live.expires)
+}
+
+// beginUse says that a request from this session is in flight, so the idle
+// clock waits for the answer.
+func (s *Server) beginUse(token string) {
+	if token == "" {
+		return
+	}
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	live, ok := s.sessions[token]
+	if !ok {
+		return
+	}
+	live.busy++
+	s.sessions[token] = live
+}
+
+// endUse says that a request came back, and starts the idle clock again from
+// now. A run that took longer than the idle time leaves a fresh session behind,
+// so the answer it brings still reaches a signed-in page.
+func (s *Server) endUse(token string) {
+	if token == "" {
+		return
+	}
+	life := s.idleTimeout()
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	live, ok := s.sessions[token]
+	if !ok {
+		return
+	}
+	if live.busy > 0 {
+		live.busy--
+	}
+	live.expires = time.Now().Add(life)
+	s.sessions[token] = live
 }
 
 // sessionWatchEvery is how often an open channel asks whether its session is
@@ -319,6 +366,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.endSession(w, r)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleSessionTouch is the page saying "a person is here": a click, a key or a
+// wheel. The guard has already made the session fresh on the way in, so this
+// only answers that it did. Without it, a person typing a long script sends
+// nothing, and the idle rule signs the browser out while it is in use.
+func (s *Server) handleSessionTouch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

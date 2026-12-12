@@ -5,15 +5,15 @@
 [![packages](https://github.com/Roaphy/mongoscoop/actions/workflows/packages.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/packages.yml)
 [![latest release](https://img.shields.io/github/v/release/Roaphy/mongoscoop?display_name=tag&sort=semver)](https://github.com/Roaphy/mongoscoop/releases/latest)
 
-Export MongoDB query results to CSV from a browser page instead of a shell: pick
-a saved connection, run a `mongosh` script, download the rows as a CSV. One
-static Go binary — no Node, no driver, no Python.
+Export MongoDB query results to an Excel file from a browser page instead of a
+shell: pick a saved connection, run a `mongosh` script, download the rows as an
+`.xlsx` file. One static Go binary — no Node, no driver, no Python.
 
-![The page after a run: a saved connection, the mongosh script, and 50 exported rows with the Download CSV button](docs/mongoscoop-run.png)
+![The page after a run: a saved connection, the mongosh script, and 50 exported rows with the Download Excel file button](docs/mongoscoop-run.png)
 
 Installed once on the database host with one command; after that everything —
-connections, scripts, CSVs — happens in the browser, and the command line is
-optional.
+connections, scripts, exported files — happens in the browser, and the command
+line is optional.
 
 Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone
 or replica set, including Atlas (`mongodb+srv://`). Every release is built and
@@ -24,7 +24,7 @@ smoke-installed on RHEL 8, RHEL 9 and Ubuntu 22.04 in CI.
 `mongoexport` needs a `--fields` list for every export and the filter retyped
 for every run, and it is a shell command whoever holds the connection string has
 to remember. Here the query is a saved `mongosh` script that someone else can
-re-run from a page, and the CSV is one click — the same read-only login does the
+re-run from a page, and the file is one click — the same read-only login does the
 work either way, which is what keeps this safe to hand out.
 
 ## Install
@@ -47,7 +47,7 @@ from MongoDB's repository, or set `mongosh_bin` in `config.json` to its path.
 | Path | What |
 | --- | --- |
 | `/usr/bin/mongoscoop` | the binary |
-| `/var/lib/mongoscoop` | config, run history, CSVs (owned by `mongoscoop`) |
+| `/var/lib/mongoscoop` | config, run history, Excel files (owned by `mongoscoop`) |
 
 ## Upgrade
 
@@ -156,7 +156,8 @@ history; adding, editing and deleting them stays with the administrator.
 One account is signed in on one browser at a time: a new sign-in ends the older
 session, and that browser goes back to the sign-in page at once. The same page
 watches its own session, so an idle sign-out also shows at once, not at the next
-click.
+click. A click, a key or a wheel in the page counts as use, and so does a query
+that is still running: a long run does not sign the browser out in the middle.
 
 **Users** also shows the **Created** date and time of every account, and a
 **Status**:
@@ -239,7 +240,7 @@ every data source anyway.
 ## Run a query
 
 Paste normal `mongosh` code in **Export** → **Script**. One function is added: `emit(rows)`
-is what becomes the CSV. A query on its own exports nothing, and `print()` goes to
+is what becomes the Excel file. A query on its own exports nothing, and `print()` goes to
 **Script output**.
 
 ```javascript
@@ -253,37 +254,36 @@ emit(rows);
 
 A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over
 one row at a time. Without `emit()`, a printed JSON array becomes the rows.
-Printed lines of comma-separated values get a cell per value. **Printed text has
-a header line** is ticked by default, so the first line gives the column names
-of the preview and of the CSV. Clear it when the first line holds data, and the
-columns are called `column_1`, `column_2` and so on. A line with no separator
+Printed lines of comma-separated values get a cell per value, and the first line
+gives the column names of the preview and of the file. A line with no separator
 becomes a column called `output`.
 
-**Run and make the CSV** shows the first 200 rows; **Download CSV** has all of
-them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,
-dates are ISO 8601 UTC, and arrays stay JSON in one cell. **Excel-friendly** is on
-by default: it adds a UTF-8 BOM so accented text opens right, and it writes a code
-like `007` as the text `="007"` so Excel shows 007 instead of 7. A whole number of
-more than 15 digits, like `13200001620261100021`, is written the same way, because
-Excel would show it as `1.32E+19` and lose the end of it. Turn it off when
-the file feeds another tool — a plain CSV keeps the raw `007`. The History page
-says on every run which file it holds: **plain CSV** or **Excel-friendly**.
+**Run and make the Excel file** shows the first 200 rows; **Download Excel file**
+has all of them. Nested documents become dotted columns (`customer.name`),
+`ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell. The
+file is an Excel file (`.xlsx`), so every cell keeps its type: a code like `007`
+stays 007, and a whole number of more than 15 digits, like
+`13200001620261100021`, keeps every digit instead of `1.32E+19`. A search in
+Excel finds the value itself, and a plain amount stays a number that a sum can
+use. The History page marks every run **Excel**.
 
 A run belongs to the server, not to the open page. Closing the page, or an idle
-sign-out, does not stop it: the query finishes, the CSV is saved, and the run is
+sign-out, does not stop it: the query finishes, the file is saved, and the run is
 in **History** at the next sign-in. Only the time limit stops it.
 
 **History** keeps the last 25 runs, each with its own **Delete**; **Delete empty
 runs** and **Clear history** both ask first. An administrator sees every account's
-runs, and a **Delete** there removes the run, and its CSV, for its owner too.
+runs, and a **Delete** there removes the run, and its file, for its owner too.
 
 ## Settings
 
 **Settings** holds the rules for the whole server, saved in `config.json`:
 
 - **Sign out after idle minutes** (default 5, `idle_minutes`): a browser that
-  sends nothing for that long goes back to the sign-in page at once. `0` turns
-  it off.
+  sends nothing for that long goes back to the sign-in page at once. Work in the
+  page counts as use even while nothing is sent: a click, a key or a wheel says
+  so once a minute, and a running query holds the sign-in open until its answer
+  comes. `0` turns it off.
 - **Failed sign-ins before a wait** (default 10, `signin_attempts`): after that
   many wrong passwords in fifteen minutes, the computer must wait and the
   account is locked. An administrator presses **Unlock** in **Users**, or gives
@@ -293,16 +293,14 @@ runs, and a **Delete** there removes the run, and its CSV, for its owner too.
 - **Help address** (`help_email`): the contact under the **Sign in** button,
   for a first sign-in or an account with no access.
 - **Keep history days** (default 30, `keep_days`) and **Keep runs** (default 25,
-  `keep_runs`): older runs, and the runs over the count, go with their CSV
+  `keep_runs`): older runs, and the runs over the count, go with their Excel
   files. `0` keeps everything.
 - **Preview rows** (default 200, `preview_rows`): the rows shown under a run;
-  the CSV keeps every row.
+  the file keeps every row.
 - **Most rows in one run** (default 1,000,000, `max_rows`): a bigger result is
   refused, so one query cannot fill the disk. `0` means no limit.
 - **Keep activity log days** (default 30, `audit_days`): how long the log on the
   **Activity** page is kept. `0` keeps everything.
-- **Excel-friendly by default** (`excel_default`): the state of the box on the
-  Export page when it is opened.
 
 **Save a config backup** copies `config.json` to `backups/config-<date>.json`
 beside it and says the path.

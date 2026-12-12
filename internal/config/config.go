@@ -183,9 +183,6 @@ type Config struct {
 	// keeps every row either way.
 	PreviewRows int `json:"preview_rows"`
 
-	// ExcelDefault ticks the Excel-friendly box when a page is opened.
-	ExcelDefault bool `json:"excel_default"`
-
 	// SigninAttempts is how many failed sign-ins one address may make in fifteen
 	// minutes before it has to wait. 0 turns the limit off.
 	SigninAttempts int `json:"signin_attempts"`
@@ -223,7 +220,6 @@ func Default() *Config {
 		KeepDays:       DefaultKeepDays,
 		KeepRuns:       DefaultKeepRuns,
 		PreviewRows:    DefaultPreviewRows,
-		ExcelDefault:   true,
 		SigninAttempts: DefaultSigninAttempts,
 		AuditDays:      DefaultAuditDays,
 		MaxRows:        DefaultMaxRows,

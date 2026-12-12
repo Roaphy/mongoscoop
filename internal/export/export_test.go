@@ -1,8 +1,10 @@
 package export
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 )
@@ -190,5 +192,113 @@ func TestRecordsLimit(t *testing.T) {
 	}
 	if got[1][0] != "2" {
 		t.Errorf("second record = %v", got[1])
+	}
+}
+
+// sheetXML reads the sheet out of an Excel file, so a test can look at the cells
+// the way Excel does.
+func sheetXML(t *testing.T, file []byte) string {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatalf("the file is not an Excel file: %v", err)
+	}
+	for _, part := range archive.File {
+		if part.Name != "xl/worksheets/sheet1.xml" {
+			continue
+		}
+		reader, err := part.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	t.Fatal("the Excel file has no sheet")
+	return ""
+}
+
+// A code like 007 and a long number reach Excel as text, so every digit is shown
+// and a search finds the value itself. An amount stays a number Excel can sum.
+func TestXLSXKeepsTheTypeOfEveryCell(t *testing.T) {
+	rows := []map[string]any{
+		row(t, `{"txn":"13200001620261100021","invoice":"007","amount":12.5,"ref":"123456789012345","note":"7 boxes"}`),
+	}
+	columns := Columns(rows, []string{"txn", "invoice", "amount", "ref", "note"})
+
+	var file bytes.Buffer
+	if err := WriteXLSX(&file, columns, rows); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(file.Bytes(), []byte("PK")) {
+		t.Fatal("an Excel file starts with PK")
+	}
+	sheet := sheetXML(t, file.Bytes())
+
+	for _, want := range []string{
+		`<t xml:space="preserve">13200001620261100021</t>`,
+		`<t xml:space="preserve">007</t>`,
+		`<t xml:space="preserve">7 boxes</t>`,
+	} {
+		if !strings.Contains(sheet, want) {
+			t.Errorf("the sheet does not hold %s: %s", want, sheet)
+		}
+	}
+	// An amount, and a number of 15 digits, stay numbers that Excel can sum.
+	for _, want := range []string{`<v>12.5</v>`, `<v>123456789012345</v>`} {
+		if !strings.Contains(sheet, want) {
+			t.Errorf("the sheet does not hold the number %s: %s", want, sheet)
+		}
+	}
+	if strings.Contains(sheet, "<f>") {
+		t.Errorf("a cell holds a formula: %s", sheet)
+	}
+}
+
+// The column names are on the first line, and text that XML would read as markup
+// is escaped.
+func TestXLSXHeaderAndEscapedText(t *testing.T) {
+	rows := []map[string]any{row(t, `{"name":"ACME & <Sons>","note":"said \"hi\""}`)}
+	columns := Columns(rows, []string{"name", "note"})
+
+	var file bytes.Buffer
+	if err := WriteXLSX(&file, columns, rows); err != nil {
+		t.Fatal(err)
+	}
+	sheet := sheetXML(t, file.Bytes())
+	if !strings.Contains(sheet, `<row r="1"><c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">name</t>`) {
+		t.Errorf("the first line is not the column names: %s", sheet)
+	}
+	if !strings.Contains(sheet, "ACME &amp; &lt;Sons&gt;") {
+		t.Errorf("the text is not escaped: %s", sheet)
+	}
+	if !strings.Contains(sheet, `said "hi"`) {
+		t.Errorf("a quote was changed: %s", sheet)
+	}
+}
+
+// A run with no rows still opens, with its column names on the first line.
+func TestXLSXWithNoRows(t *testing.T) {
+	var file bytes.Buffer
+	if err := WriteXLSX(&file, []string{"name", "total"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sheet := sheetXML(t, file.Bytes())
+	if !strings.Contains(sheet, `<t xml:space="preserve">total</t>`) {
+		t.Errorf("the column names are missing: %s", sheet)
+	}
+}
+
+func TestColumnNames(t *testing.T) {
+	for index, want := range map[int]string{
+		0: "A", 1: "B", 25: "Z", 26: "AA", 27: "AB", 51: "AZ", 52: "BA", 701: "ZZ", 702: "AAA",
+	} {
+		if got := columnName(index); got != want {
+			t.Errorf("columnName(%d) = %q, want %q", index, got, want)
+		}
 	}
 }

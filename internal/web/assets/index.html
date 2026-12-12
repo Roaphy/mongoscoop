@@ -46,7 +46,7 @@
       <header class="view-head">
         <div>
           <h2>Export</h2>
-          <p class="hint">Pick a data source, pick a script, and take the CSV.</p>
+          <p class="hint">Pick a data source, pick a script, and take the Excel file.</p>
         </div>
       </header>
 
@@ -148,7 +148,7 @@
         <div class="row wrap">
           <button id="script-save" class="primary" type="button">Save script</button>
           <button id="script-delete" class="danger ghost" type="button">Delete</button>
-          <span class="hint">emit(rows) is what becomes the CSV</span>
+          <span class="hint">emit(rows) is what becomes the Excel file</span>
         </div>
         <p id="script-status" class="status" role="status"></p>
       </section>
@@ -160,17 +160,15 @@
         </header>
 
         <div class="row wrap">
-          <button id="run" class="primary big" type="button">Run and make the CSV</button>
-          <label class="checkbox" title="A UTF-8 BOM, and leading zeros kept as text"><input id="excel" type="checkbox" checked /> Excel-friendly</label>
-          <label class="checkbox" title="A script that prints text: its first line names the columns of the CSV. Clear the box when the first line holds data."><input id="text-header" type="checkbox" checked /> Printed text has a header line</label>
+          <button id="run" class="primary big" type="button">Run and make the Excel file</button>
         </div>
-        <p class="hint">Excel-friendly adds the Excel BOM so accented text opens right. It also writes a code like <strong>007</strong> and a long number like <strong>13200001620261100021</strong> as text, so Excel shows every digit and not 7 or 1.32E+19. Clear it for a plain CSV for another tool.</p>
-        <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value. With the box ticked the first line gives the column names; clear it when the first line holds data, and the columns are called column_1, column_2 and so on.</p>
+        <p class="hint">The run is saved as an Excel file, and every value keeps its type: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit. A search in Excel finds the value itself.</p>
+        <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value, and its first line gives the column names.</p>
         <p id="run-status" class="status"></p>
 
         <div id="result" class="hidden">
           <div class="row wrap">
-            <a id="download" class="button" href="#" download>Download CSV</a>
+            <a id="download" class="button" href="#" download>Download Excel file</a>
             <span id="run-summary" class="muted"></span>
           </div>
           <p id="preview-note" class="hint hidden"></p>
@@ -326,8 +324,7 @@
           <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /></label>
           <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
         </div>
-        <label class="checkbox"><input id="settings-excel" type="checkbox" /> Excel-friendly by default</label>
-        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its CSV files. The preview shows this many rows under a run; the CSV keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
+        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
         <div class="row wrap form-actions">
           <button id="settings-save" class="primary" type="button">Save settings</button>
         </div>
@@ -384,7 +381,6 @@
           <button id="profile-save" class="primary" type="button">Save password</button>
         </div>
         <p id="profile-status" class="status"></p>
-        <p class="hint">A password handed out by an administrator is replaced without the current one.</p>
       </section>
 
       <section class="card">
