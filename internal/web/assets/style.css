@@ -693,6 +693,9 @@ input.readonly {
    screen instead of leaving the page. */
 .head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .view-head .head-actions { align-self: center; }
+/* A card title with its hint beside it, and the button of the card at the far
+   right, so the button that adds a row stands above the table it fills. */
+.card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 
 .gate-actions { margin-top: 4px; }
 .gate-actions button { margin-top: 12px; }

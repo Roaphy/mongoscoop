@@ -279,10 +279,10 @@ func TestTheShareMenusShowPublicOnce(t *testing.T) {
 	}
 }
 
-// The two actions of the Users page stand together at the top right, on one
-// line: New user first, then New group. The Groups card below carries no button
-// of its own, so a person looks in one place.
-func TestTheUsersPageHasBothNewButtonsTogether(t *testing.T) {
+// Each New button stands with the table it fills: New user at the top right of
+// the Users page, and New group in the head of the Groups card, above its own
+// table.
+func TestEachNewButtonSitsWithItsTable(t *testing.T) {
 	handler := newServer(t, "")
 	boss := admin(t, handler)
 	page := boss.get(t, "/").Body.String()
@@ -290,27 +290,36 @@ func TestTheUsersPageHasBothNewButtonsTogether(t *testing.T) {
 	if got := strings.Count(page, `id="group-new"`); got != 1 {
 		t.Errorf("%d New group buttons, want 1", got)
 	}
-	actionsAt := strings.Index(page, `class="head-actions"`)
-	if actionsAt < 0 {
-		t.Fatal("the Users page has no row for its two buttons")
+	usersAt := strings.Index(page, `id="view-users"`)
+	userButtonAt := strings.Index(page, `id="user-new"`)
+	usersTableAt := strings.Index(page, `<table id="users">`)
+	if usersAt < 0 || userButtonAt < 0 || usersTableAt < 0 {
+		t.Fatal("the Users page is missing a part")
 	}
-	end := strings.Index(page[actionsAt:], "</header>")
-	if end < 0 {
-		t.Fatal("the two buttons are not in the header of the page")
+	if userButtonAt < usersAt || userButtonAt > usersTableAt {
+		t.Error("New user is not at the top right of the Users page, above its table")
 	}
-	block := page[actionsAt : actionsAt+end]
-	userAt := strings.Index(block, `id="user-new"`)
-	groupAt := strings.Index(block, `id="group-new"`)
-	if userAt < 0 || groupAt < 0 {
-		t.Fatalf("the header holds New user at %d and New group at %d", userAt, groupAt)
+
+	// New group comes after the title of the card and before the table.
+	titleAt := strings.Index(page, `<h3>Groups</h3>`)
+	groupButtonAt := strings.Index(page, `id="group-new"`)
+	groupsTableAt := strings.Index(page, `<table id="groups">`)
+	if titleAt < 0 || groupButtonAt < 0 || groupsTableAt < 0 {
+		t.Fatal("the Groups card is missing a part")
 	}
-	if userAt > groupAt {
-		t.Error("New group comes before New user")
+	if !(titleAt < groupButtonAt && groupButtonAt < groupsTableAt) {
+		t.Error("New group is not in the head of the Groups card, above its table")
+	}
+	// It stands in the head of the card and not in the head of the page: the
+	// card header opens before the button and does not close before it.
+	headAt := strings.LastIndex(page[:groupButtonAt], `<header class="card-head">`)
+	if headAt < usersAt || strings.Contains(page[headAt:groupButtonAt], "</header>") {
+		t.Error("New group is not in the head of the Groups card")
 	}
 
 	style := boss.get(t, "/assets/style.css").Body.String()
-	if !strings.Contains(style, ".head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }") {
-		t.Error("the stylesheet does not keep the two buttons on one line")
+	if !strings.Contains(style, ".card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }") {
+		t.Error("the stylesheet does not keep the card title and its hint on one line")
 	}
 }
 
