@@ -315,6 +315,42 @@ func TestRunAndDownloadTheExcelFile(t *testing.T) {
 	}
 }
 
+// A person who picks CSV gets a CSV file, and the history says CSV.
+func TestThePageCanWriteACSVFile(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	recorder := post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_ZEROS","label":"codes","format":"csv"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("run: %d %s", recorder.Code, recorder.Body)
+	}
+
+	var answer struct {
+		Download string `json:"download"`
+		Run      struct {
+			Excel bool `json:"excel"`
+		} `json:"run"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatalf("%v: %s", err, recorder.Body)
+	}
+	if answer.Run.Excel {
+		t.Errorf("the run is marked as an Excel file")
+	}
+
+	file := get(t, handler, answer.Download)
+	if file.Code != http.StatusOK {
+		t.Fatalf("download: %d", file.Code)
+	}
+	if ct := file.Header().Get("Content-Type"); !strings.Contains(ct, "text/csv") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	if disposition := file.Header().Get("Content-Disposition"); !strings.Contains(disposition, ".csv") {
+		t.Errorf("Content-Disposition = %q", disposition)
+	}
+}
+
 func TestRunFailureIsReported(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)

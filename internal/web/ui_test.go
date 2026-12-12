@@ -99,6 +99,16 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 			t.Errorf("the page still holds %s", gone)
 		}
 	}
+	// The Run card holds one choice: the file type, Excel or CSV.
+	for _, id := range []string{
+		`id="run-format"`,
+		`<option value="xlsx" selected>`,
+		`<option value="csv">`,
+	} {
+		if !strings.Contains(page, id) {
+			t.Errorf("the Run card is missing %s", id)
+		}
+	}
 	for _, id := range []string{
 		`id="script-status"`,
 		`id="filter-sort-field"`,

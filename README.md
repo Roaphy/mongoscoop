@@ -258,14 +258,17 @@ Printed lines of comma-separated values get a cell per value, and the first line
 gives the column names of the preview and of the file. A line with no separator
 becomes a column called `output`.
 
-**Run and make the Excel file** shows the first 200 rows; **Download Excel file**
-has all of them. Nested documents become dotted columns (`customer.name`),
-`ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell. The
-file is an Excel file (`.xlsx`), so every cell keeps its type: a code like `007`
-stays 007, and a whole number of more than 15 digits, like
-`13200001620261100021`, keeps every digit instead of `1.32E+19`. A search in
-Excel finds the value itself, and a plain amount stays a number that a sum can
-use. The History page marks every run **Excel**.
+The box above **Run and make the file** picks the file type: **Excel file
+(.xlsx)**, which is the default, or **CSV file (.csv)**. The run shows the first
+200 rows; **Download Excel file**, or **Download CSV file**, has all of them.
+Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,
+dates are ISO 8601 UTC, and arrays stay JSON in one cell. An Excel file keeps the
+type of every cell: a code like `007` stays 007, and a whole number of more than
+15 digits, like `13200001620261100021`, keeps every digit instead of `1.32E+19`.
+A search in Excel finds the value itself, and a plain amount stays a number that
+a sum can use. A CSV file holds plain text only, for another tool; Excel reads a
+code or a long number in it as a number when it opens it, so pick Excel to keep
+them. The History page marks every run **Excel** or **CSV**.
 
 A run belongs to the server, not to the open page. Closing the page, or an idle
 sign-out, does not stop it: the query finishes, the file is saved, and the run is

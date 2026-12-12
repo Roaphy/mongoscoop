@@ -785,9 +785,9 @@ function renderHistory() {
     buttons.className = "row-actions";
     const link = document.createElement("a");
     link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    link.textContent = "Excel";
+    link.textContent = run.excel ? "Excel" : "CSV";
     link.className = "mini ghost";
-    link.title = "Download the Excel file of this run";
+    link.title = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
     link.setAttribute("download", "");
     buttons.append(link);
     if (canManage(run)) {
@@ -1433,6 +1433,7 @@ function renderResult(result) {
   byId("result").classList.remove("hidden");
   byId("download").href = result.download;
   byId("download").setAttribute("download", "");
+  byId("download").textContent = result.run && result.run.excel ? "Download Excel file" : "Download CSV file";
   byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
@@ -1704,6 +1705,8 @@ byId("run").addEventListener("click", async () => {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
+      // Excel or CSV: the box on the page says which file to make.
+      format: byId("run-format").value,
       // The first printed line names the columns, so the file gets real names
       // and not column_1, column_2.
       text_header: true

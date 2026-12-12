@@ -844,6 +844,14 @@ type runBody struct {
 	// TextHeader says whether the first printed line names the columns. When
 	// it is absent the first line is the header only if it reads like one.
 	TextHeader *bool `json:"text_header"`
+	// Format is the file the page asked for: "xlsx" for an Excel file, "csv"
+	// for plain text. Anything else, and an empty value, makes an Excel file.
+	Format string `json:"format"`
+}
+
+// csvFile reports whether the run writes a plain CSV instead of an Excel file.
+func (b runBody) csvFile() bool {
+	return strings.EqualFold(strings.TrimSpace(b.Format), "csv")
 }
 
 // textOption turns the box on the page into the way printed text is read.
@@ -925,9 +933,16 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 
 	columns := export.Columns(out.Rows, out.Columns)
 	buffer := &bytes.Buffer{}
-	// Every run is an Excel file. A CSV holds text only, so Excel guesses at
-	// each value and loses the zeros of a code and the end of a long number.
-	if err := export.WriteXLSX(buffer, columns, out.Rows); err != nil {
+	// Excel is the default file. A CSV holds text only, so Excel guesses at
+	// each value and loses the zeros of a code and the end of a long number;
+	// the page writes one only when the person asks for it.
+	csvFile := body.csvFile()
+	if csvFile {
+		if err := export.Write(buffer, columns, out.Rows, false); err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot build the CSV file: "+err.Error())
+			return
+		}
+	} else if err := export.WriteXLSX(buffer, columns, out.Rows); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot build the Excel file: "+err.Error())
 		return
 	}
@@ -946,11 +961,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		Columns:    len(columns),
 		Owner:      me.Username,
 		Visibility: config.SharePrivate,
-		Excel:      true,
+		Excel:      !csvFile,
 	}
 	s.runs.setKeep(s.keepRuns())
 	if err := s.runs.add(record, buffer.Bytes()); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot save the CSV: "+err.Error())
+		writeError(w, http.StatusInternalServerError, "cannot save the file: "+err.Error())
 		return
 	}
 

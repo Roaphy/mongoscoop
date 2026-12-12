@@ -46,7 +46,7 @@
       <header class="view-head">
         <div>
           <h2>Export</h2>
-          <p class="hint">Pick a data source, pick a script, and take the Excel file.</p>
+          <p class="hint">Pick a data source, pick a script, and take the file.</p>
         </div>
       </header>
 
@@ -160,15 +160,19 @@
         </header>
 
         <div class="row wrap">
-          <button id="run" class="primary big" type="button">Run and make the Excel file</button>
+          <select id="run-format" aria-label="File type">
+            <option value="xlsx" selected>Excel file (.xlsx)</option>
+            <option value="csv">CSV file (.csv)</option>
+          </select>
+          <button id="run" class="primary big" type="button">Run and make the file</button>
         </div>
-        <p class="hint">The run is saved as an Excel file, and every value keeps its type: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit. A search in Excel finds the value itself.</p>
+        <p class="hint">An Excel file keeps the type of every value: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit, and a search in Excel finds the value itself. A CSV file holds plain text only, for another tool.</p>
         <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value, and its first line gives the column names.</p>
         <p id="run-status" class="status"></p>
 
         <div id="result" class="hidden">
           <div class="row wrap">
-            <a id="download" class="button" href="#" download>Download Excel file</a>
+            <a id="download" class="button" href="#" download>Download the file</a>
             <span id="run-summary" class="muted"></span>
           </div>
           <p id="preview-note" class="hint hidden"></p>
