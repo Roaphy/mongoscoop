@@ -126,6 +126,33 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 			t.Errorf("the stylesheet does not hold %s", want)
 		}
 	}
+	// The Users Status column keeps one width and one line height, and the
+	// row buttons keep one height, so a locked row cannot stretch the table
+	// or push the buttons out of line.
+	for _, want := range []string{
+		"#users { table-layout: fixed; }",
+		"#users th:nth-child(6), #users td.cell-status { width: 190px; }",
+		"#users th:nth-child(7), #users td.cell-actions { width: 330px; }",
+		"td.cell-status { white-space: nowrap; overflow: hidden; vertical-align: middle; }",
+		"flex-wrap: nowrap",
+		"td.cell-actions { white-space: nowrap; vertical-align: middle; }",
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("the stylesheet does not hold the fixed Users row rule: %s", want)
+		}
+	}
+	// The lock tag itself stays short: no date and time inside it, and no
+	// long Wait words. The time lives only in the hover text.
+	for _, gone := range []string{"Locked (timed) · opens ", "Wait from this computer"} {
+		if strings.Contains(script, gone) {
+			t.Errorf("the lock tag still carries the long text: %s", gone)
+		}
+	}
+	for _, want := range []string{`"Locked (timed)"`, `"Computer wait"`, `"cell-status"`, `"cell-actions"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
 }
 
 // The Run card says how printed text becomes columns, the Script card answers

@@ -49,6 +49,14 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
   * Fixed: a data source name could be very long and break the table. A
     name is now limited to 25 characters. A real password typed in a name
     is masked as *** before it is saved or shown.
+  * Fixed: a locked account tag in Users held the full words Locked
+    (timed) and the clock time on one long line, so the row grew taller
+    than the others and pushed the buttons out of line. The tag now
+    reads only Locked (timed) or Computer wait. The time it opens stays
+    in the hover text. The Status column keeps one fixed width, the tags
+    stay on one line, and every row button keeps the same height, so
+    locked, waiting, active, and not active rows all line up the same
+    way.
   * Fixed: Activate and Deactivate looked dead in a browser with an old
     cached page script. The old script sent no original name, so the
     server refused the save as a taken name and the status stayed the

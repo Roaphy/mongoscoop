@@ -956,7 +956,7 @@ function renderUsers() {
     // - Locked (timed): too many wrong passwords for the account. It
     //   opens by itself when the tries leave the fifteen-minute window;
     //   the tag shows the time.
-    // - Wait from this computer: the same tries from one address also put
+    // - Computer wait: the same tries from one address also put
     //   that computer in its wait. Sign-in asks the computer first, so
     //   Unlock now must clear both locks or the person still cannot sign
     //   in. The tag says so, for an administrator only.
@@ -964,12 +964,15 @@ function renderUsers() {
     // click in the row, not a hunt through the form.
     const inactive = user.active === false;
     const statusCell = document.createElement("td");
+    statusCell.className = "cell-status";
     const badges = document.createElement("span");
     badges.className = "status-badges";
     const stateBadge = document.createElement("span");
     stateBadge.className = "badge " + (inactive ? "inactive" : "active");
     // The tag must agree with the row button. Only a missing active key is
     // treated as active, which is also what the server sends for old rows.
+    // Tags stay short and one line high (see style.css): the full time is in
+    // the hover text, so a locked row cannot stretch the table.
     stateBadge.textContent = inactive ? "Not active" : "Active";
     badges.append(stateBadge);
     if (user.locked || user.waits_from) {
@@ -977,11 +980,7 @@ function renderUsers() {
       lockBadge.className = "badge locked";
       const until = formatStamp(user.locked_until);
       const waits = Boolean(user.waits_from);
-      if (user.locked) {
-        lockBadge.textContent = until ? "Locked (timed) · opens " + until : "Locked (timed)";
-      } else {
-        lockBadge.textContent = "Wait from this computer";
-      }
+      lockBadge.textContent = user.locked ? "Locked (timed)" : "Computer wait";
       lockBadge.title = until
         ? "Too many wrong passwords. This opens by itself at " + until + "; Unlock now releases it at once" +
           (waits ? " and clears this account's tries from the computer wait too" : "") +
@@ -993,6 +992,7 @@ function renderUsers() {
     row.append(statusCell);
 
     const action = document.createElement("td");
+    action.className = "cell-actions";
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
 
