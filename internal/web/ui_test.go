@@ -120,7 +120,11 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		"async function loadAudit(",
 		// The file tag comes before its two buttons, and stays that way.
 		"fileBox.append(mark, buttons)",
-		`byId("nav-activity")`,
+		// The History download is an icon only, with its name kept for hover
+		// and screen readers. The old words on the link stay gone: the tag
+		// beside it already says Excel or CSV.
+		"icon.className = \"download-icon\"",
+		"link.className = \"mini ghost download\"", `byId("nav-activity")`,
 		// The page watches its own session and says a person is here, so the
 		// idle rule does not sign out a browser that is in use.
 		`new EventSource("/api/session/watch")`,

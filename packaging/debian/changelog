@@ -1,5 +1,9 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
+  * Changed: the History download button now shows a down-arrow icon
+    only, for both Excel and CSV files. The tag beside it still says
+    Excel or CSV, and the hover text and screen reader name still say
+    what will be downloaded.
   * New: the Users page has an Export CSV button beside New user. It
     downloads every account in the same order as the table, with type,
     groups, created date, password state (set or must be changed, never

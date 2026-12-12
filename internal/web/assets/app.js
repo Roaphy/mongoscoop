@@ -870,11 +870,20 @@ function renderHistory() {
     // Keep this order: the tag stays the first thing in the cell.
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
+    // The download is an icon only: the tag beside it already says Excel or
+    // CSV, and the hover text says what the click downloads. The icon is
+    // hidden from screen readers and the link keeps its name for them.
     const link = document.createElement("a");
     link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    link.textContent = run.excel ? "Excel" : "CSV";
-    link.className = "mini ghost";
-    link.title = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
+    const downloadName = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
+    link.setAttribute("aria-label", downloadName);
+    const icon = document.createElement("span");
+    icon.className = "download-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "\u2193";
+    link.append(icon);
+    link.className = "mini ghost download";
+    link.title = downloadName;
     link.setAttribute("download", "");
     buttons.append(link);
     if (canManage(run)) {

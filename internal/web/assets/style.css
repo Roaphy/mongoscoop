@@ -381,16 +381,21 @@ button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
   font-size: 12px;
   line-height: 1;
 }
-/* The CSV link is a button like Delete, so the two line up as a pair. */
-.file-cell a.mini {
+/* The History download is a small icon button beside Delete. The tag before
+   it says Excel or CSV, so the link needs no words. It keeps the same height
+   as Delete, and the arrow sits in the middle. */
+.file-cell a.mini.download {
   text-decoration: none;
   color: var(--ink);
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 3px 9px;
+  min-width: 30px;
+  justify-content: center;
 }
-.file-cell a.mini:hover { background: #f3f6f9; }
+.file-cell a.mini.download:hover { background: #f3f6f9; }
+.file-cell .download-icon { font-size: 15px; line-height: 1; pointer-events: none; }
 /* The tag: the words stay as they are, centred in the pill, the same width for
    both kinds so the column reads evenly. */
 .file-cell .badge {
