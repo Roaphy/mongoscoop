@@ -453,14 +453,19 @@
         <p class="hint">A username is 2 to 32 letters, digits, dots, dashes or underscores, and it is used once. A new password needs 8 characters or more, with a letter and a digit or a symbol. The password you give here is temporary: the user replaces it at the next sign-in, or in Profile.</p>
       </section>
 
-      <section class="card">
-        <header class="card-head">
-          <div class="card-title">
-            <h3>Groups</h3>
-            <span class="hint">what “share with my group” means</span>
-          </div>
+      <!-- The head of the Groups card stands outside it, the same way the head
+           of the Users page stands above its card. -->
+      <header class="view-head group-head">
+        <div>
+          <h2>Groups</h2>
+          <p class="hint">what “share with my group” means</p>
+        </div>
+        <div class="head-actions">
           <button id="group-new" class="primary" type="button">New group</button>
-        </header>
+        </div>
+      </header>
+
+      <section class="card">
         <div class="table-wrap"><table id="groups"></table></div>
         <p id="group-status" class="status"></p>
       </section>

@@ -290,9 +290,9 @@ func TestTheShareMenusShowPublicOnce(t *testing.T) {
 	}
 }
 
-// Each New button stands with the table it fills: New user at the top right of
-// the Users page, and New group in the head of the Groups card, above its own
-// table.
+// Both New buttons stand outside the card of their table, in a head above it,
+// and both wear the same green button: New user at the top right of the Users
+// page, and New group at the top right of the Groups section.
 func TestEachNewButtonSitsWithItsTable(t *testing.T) {
 	handler := newServer(t, "")
 	boss := admin(t, handler)
@@ -311,40 +311,51 @@ func TestEachNewButtonSitsWithItsTable(t *testing.T) {
 		t.Error("New user is not at the top right of the Users page, above its table")
 	}
 
-	// New group comes after the title of the card and before the table.
-	titleAt := strings.Index(page, `<h3>Groups</h3>`)
+	// New group stands in a head above the group table, outside the card that
+	// holds the table, the same way New user stands above its card.
 	groupButtonAt := strings.Index(page, `id="group-new"`)
 	groupsTableAt := strings.Index(page, `<table id="groups">`)
-	if titleAt < 0 || groupButtonAt < 0 || groupsTableAt < 0 {
-		t.Fatal("the Groups card is missing a part")
+	if groupButtonAt < 0 || groupsTableAt < 0 || groupsTableAt < groupButtonAt {
+		t.Fatal("the Groups section is missing a part, or the button comes after its table")
 	}
-	if !(titleAt < groupButtonAt && groupButtonAt < groupsTableAt) {
-		t.Error("New group is not in the head of the Groups card, above its table")
+	headAt := strings.LastIndex(page[:groupButtonAt], `<header class="view-head`)
+	if headAt < usersAt {
+		t.Fatal("New group is not in a head of its own")
 	}
-	// It stands in the head of the card and not in the head of the page: the
-	// card header opens before the button and does not close before it.
-	headAt := strings.LastIndex(page[:groupButtonAt], `<header class="card-head">`)
-	if headAt < usersAt || strings.Contains(page[headAt:groupButtonAt], "</header>") {
-		t.Error("New group is not in the head of the Groups card")
+	head := page[headAt:groupButtonAt]
+	if strings.Contains(head, "</header>") {
+		t.Error("New group is not inside the head of the Groups section")
 	}
-
-	// It wears the same green button as New user, and it is centred on the line
-	// of the card title instead of sitting on the baseline of the small hint.
-	windowEnd := groupButtonAt + 200
-	if windowEnd > len(page) {
-		windowEnd = len(page)
+	for _, want := range []string{`<h2>Groups</h2>`, "what “share with my group” means"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("the head of the Groups section does not hold %s", want)
+		}
 	}
-	if !strings.Contains(page[headAt:windowEnd], `class="primary"`) {
+	// The button wears the same green look as New user.
+	buttonEnd := groupButtonAt + 80
+	if buttonEnd > len(page) {
+		buttonEnd = len(page)
+	}
+	if !strings.Contains(page[groupButtonAt:buttonEnd], `class="primary"`) {
 		t.Error("New group does not use the same green button as New user")
 	}
+	// The card that holds the table opens after the head, so the table sits in
+	// its own box below the title and the button.
+	cardAt := strings.LastIndex(page[:groupsTableAt], `<section class="card">`)
+	if cardAt < groupButtonAt {
+		t.Error("the group table is not in its own card below the head")
+	}
+
 	style := boss.get(t, "/assets/style.css").Body.String()
-	for _, want := range []string{
-		".card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }",
-		".card-head > .primary { align-self: center; }",
-		".head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }",
-	} {
-		if !strings.Contains(style, want) {
-			t.Errorf("the stylesheet does not hold %s", want)
+	if !strings.Contains(style, ".head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }") {
+		t.Error("the stylesheet does not keep the two buttons on one line")
+	}
+	if !strings.Contains(style, ".group-head { margin-top: 2px; }") {
+		t.Error("the stylesheet has no line for the head of the Groups section")
+	}
+	for _, gone := range []string{".card-title", ".card-head > .primary"} {
+		if strings.Contains(style, gone) {
+			t.Errorf("the stylesheet still holds %s", gone)
 		}
 	}
 }
