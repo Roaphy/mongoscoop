@@ -123,9 +123,10 @@ exit 0
   backup file under the safe-keep hint, or "No backup saved yet." when there is
   none. The date comes from the backup files themselves, so it stays true
   after a restart.
-- Changed: the History download button now shows a down-arrow icon only, for
-  both Excel and CSV files. The tag beside it still says Excel or CSV, and the
-  hover text and screen reader name still say what will be downloaded.
+- Changed: the History download button now shows only the standard download
+  icon, a downward arrow over a line at the bottom, for both Excel and CSV
+  files. The tag beside it still says Excel or CSV, and the hover text and
+  screen reader name still say what will be downloaded.
 - Changed: the sign-in message for a locked account is now one clear line. It
   says the account is temporarily locked, how many minutes to try again in,
   the time it opens, and to contact an administrator to unlock it now. It no
