@@ -17,6 +17,8 @@ Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone
 or replica set, including Atlas (`mongodb+srv://`). Every release is built and
 smoke-installed on RHEL 8, RHEL 9 and Ubuntu 22.04 in CI.
 
+https://github.com/user-attachments/assets/2d2ea0a4-4fb0-4f45-8bbf-cbfb8d85cbe8
+
 ## Why not `mongoexport`?
 
 `mongoexport` needs a `--fields` list for every export and the filter retyped
