@@ -485,6 +485,9 @@ textarea.code {
 /* The buttons of a form stand apart from its fields, so Save is never mistaken
    for another field. */
 .form-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* The Password card keeps its Save button right under the fields, with no rule
+   and no gap above it. */
+.form-actions.no-rule { margin-top: 14px; padding-top: 0; border-top: 0; }
 .form-hint { margin: 10px 0 0; }
 
 /* History clean-up: the two buttons stay on one line and the status takes the

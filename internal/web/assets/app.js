@@ -625,6 +625,20 @@ function currentScript() {
   return state.scripts.find((s) => s.id === editing.scriptId);
 }
 
+// The built-in public group is every account, so a share to it says the same as
+// Public. It gets no line of its own in a share menu.
+function shareGroups(groups) {
+  return (groups || []).filter((group) => String(group).toLowerCase() !== "public");
+}
+
+// A share to the public group is a plain Public share.
+function shareValue(visibility, group) {
+  if (visibility === "group" && group) {
+    return String(group).toLowerCase() === "public" ? "public" : "group:" + group;
+  }
+  return visibility || "private";
+}
+
 // A script is private until its owner opens it to their group or to everyone.
 function syncScriptShare() {
   const script = currentScript();
@@ -633,17 +647,13 @@ function syncScriptShare() {
   // Private, one choice per group the account is in, then public. An account
   // can be in several groups, so the menu names the one the share goes to.
   select.append(option("private", "Private"));
-  for (const group of state.me.groups) {
+  for (const group of shareGroups(state.me.groups)) {
     select.append(option("group:" + group, "Group — " + group));
   }
   select.append(option("public", "Public"));
 
   const editable = Boolean(script && script.editable);
-  const current = !script
-    ? "private"
-    : script.visibility === "group" && script.group
-      ? "group:" + script.group
-      : script.visibility || "private";
+  const current = !script ? "private" : shareValue(script.visibility, script.group);
   if (![...select.options].some((opt) => opt.value === current)) {
     select.append(option(current, "Shared with " + (script.group || "a group you are not in")));
   }
@@ -830,13 +840,11 @@ function shareCell(run) {
   const select = document.createElement("select");
   select.className = "share-select";
   select.append(option("private", "Private"));
-  for (const group of groupsOf(run)) {
+  for (const group of shareGroups(groupsOf(run))) {
     select.append(option("group:" + group, "Group — " + group));
   }
   select.append(option("public", "Public"));
-  const current = run.visibility === "group" && run.group
-    ? "group:" + run.group
-    : run.visibility || "private";
+  const current = shareValue(run.visibility, run.group);
   if (![...select.options].some((opt) => opt.value === current)) {
     select.append(option(current, "Shared with " + (run.group || "a group you are not in")));
   }
@@ -861,9 +869,7 @@ async function setShare(run, value, select) {
     setStatus(status, message, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
-    select.value = run.visibility === "group" && run.group
-      ? "group:" + run.group
-      : run.visibility || "private";
+    select.value = shareValue(run.visibility, run.group);
     select.disabled = false;
   }
 }
