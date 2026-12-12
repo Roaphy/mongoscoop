@@ -1878,9 +1878,17 @@ byId("group-save").addEventListener("click", async () => {
     setStatus(status, "Tick at least one account for the group.", "bad");
     return;
   }
+  // A new group leaves the form empty and ready for the next one; a group
+  // that was edited stays open in its own name.
+  const creating = !editing.group;
   try {
     await api("/api/group", { name, original: editing.group, users });
     await loadState(editing.connectionId, editing.scriptId);
+    if (creating) {
+      openGroupForm(null);
+      setStatus(status, "Saved the group " + name + ".", "good");
+      return;
+    }
     editing.group = name;
     byId("group-form-title").textContent = "Edit “" + name + "”";
     setStatus(status, "Saved the group " + name + ".", "good");

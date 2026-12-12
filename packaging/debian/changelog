@@ -24,6 +24,9 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
   * Changed: the new-user form no longer makes a new group. The Add group
     box in that form is gone; a group is made only in the Groups tab, and
     the hint under the group ticks says so.
+  * Fixed: saving a new group switched the form to Edit that group, so the
+    next group needed another click. The form now clears and is ready for
+    the next group; a group that was edited stays open in its own name.
   * Fixed: saving a data source left the edit form open. The form now closes
     and the list shows that the source was saved.
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000
