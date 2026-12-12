@@ -9,7 +9,7 @@ Export MongoDB query results to an Excel file from a browser page instead of a
 shell: pick a saved connection, run a `mongosh` script, download the rows as an
 `.xlsx` file. One static Go binary — no Node, no driver, no Python.
 
-![The page after a run: a saved connection, the mongosh script, and 50 exported rows with the Download Excel file button](docs/mongoscoop-run.png)
+![A tour of the page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then the history, the users and the settings](docs/mongoscoop-tour.gif)
 
 Installed once on the database host with one command; after that everything —
 connections, scripts, exported files — happens in the browser, and the command
