@@ -1010,11 +1010,17 @@ function renderUsers() {
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = inactive ? "mini primary" : "mini danger ghost";
-      toggle.textContent = inactive ? "Activate" : "Deactivate";
-      toggle.title = inactive
+      // The button says what the click will do, and the click sends that
+      // same change. nextActive is the value after the click: on for an
+      // account that is off, off for an account that is on. The words,
+      // the colour and the value all read this one variable, so they
+      // cannot turn against each other.
+      const nextActive = inactive;
+      toggle.textContent = nextActive ? "Activate" : "Deactivate";
+      toggle.title = nextActive
         ? "Let " + user.username + " sign in again"
         : "Stop " + user.username + " from signing in, even with the right password";
-      toggle.addEventListener("click", () => setUserActive(user, !inactive, toggle));
+      toggle.addEventListener("click", () => setUserActive(user, nextActive, toggle));
       buttons.append(toggle);
     }
 

@@ -78,6 +78,15 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		"async function setUserActive(",
 		"refreshed.active !== active",
 		"Saved, but the list did not refresh. Reload the page.",
+		// The row button words and the value it sends are one variable: an
+		// account that is off (inactive) gets Activate and sends
+		// nextActive=true; an account that is on gets Deactivate and sends
+		// nextActive=false. The old form sent the opposite value while the
+		// words read the other way, so Deactivate turned the account on and
+		// said Activated. That flipped form must stay gone.
+		"const nextActive = inactive;",
+		"toggle.textContent = nextActive ? \"Activate\" : \"Deactivate\";",
+		"setUserActive(user, nextActive, toggle)",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script is missing the row turn on or off check: %s", want)
@@ -166,6 +175,9 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		if strings.Contains(script, gone) {
 			t.Errorf("the lock tag still carries the long text: %s", gone)
 		}
+	}
+	if strings.Contains(script, "setUserActive(user, !inactive") {
+		t.Error("the row button still sends the flipped value")
 	}
 	for _, want := range []string{`"Locked (timed)"`, `"Computer wait"`, `"cell-status"`, `"cell-actions"`, `"cell-ellipsis"`, `name.title = user.username`, `group.title = group.textContent`} {
 		if !strings.Contains(script, want) {
