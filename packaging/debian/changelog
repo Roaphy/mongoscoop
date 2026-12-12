@@ -1,7 +1,16 @@
 mongoscoop (@VERSION@-1) jammy; urgency=medium
 
-  * New: the Shape card reads a collection and shows its fields, and Copy puts
-    a field or a whole script on the clipboard. (3f85f9f)
+  * New: the Shape card on the Export page. A collection has no table
+    definition to read, so the card builds one from a sample of the documents:
+    a diagram of the objects and the lists of objects inside them, a table
+    definition with every field, its type, whether it is always or only
+    sometimes filled, and example values. (1dbf07a)
+  * New: a list of the fields under the definition, and one click on a row puts
+    that field into the search. (1dbf07a)
+  * New: Search by value. Pick a field, an operator that fits its type, and a
+    value; add rows and combine them with AND or OR. (1dbf07a)
+  * New: Use in Export puts the query the card writes into the Script box, and
+    Copy puts a field or a whole script on the clipboard. (1dbf07a, 3f85f9f)
   * New: printed comma-separated text becomes a cell per value, one name
     belongs to one script, and the install restarts the service. (4749c1c)
   * New: the header box, the database named in the query it writes, and Order
@@ -20,6 +29,8 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     browser stays signed in for the whole idle time. (2d2bb97)
   * Fixed: the activity check follows the idle setting, and a scroll, a mouse
     move or a touch counts as activity. (3a11f61)
+  * Docs: the README opens with a moving tour of the page, and the same tour is
+    a 32-second video beside it. (e0a6e53, d9ff2be)
 
  -- Ahmed Habeeb <ahmedhabeeb556@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0000
 

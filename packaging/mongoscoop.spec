@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.2.0
+Version:        3.1.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,9 +95,26 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
-* Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.0-1
-- New: the Shape card reads a collection and shows its fields, and Copy puts
-  a field or a whole script on the clipboard. (3f85f9f)
+* Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
+- New: the Shape card on the Export page. A collection has no table definition
+  to read, so the card builds one from a sample of the documents: a diagram of
+  the objects and the lists of objects inside them, a table definition with
+  every field, its type, whether it is always or only sometimes filled, and
+  example values. It says how many documents it read of how many there are.
+  (1dbf07a)
+- New: a list of the fields under the definition. One click on a row puts that
+  field into the search. (1dbf07a)
+- New: Search by value. Pick a field, an operator that fits its type (is,
+  contains, greater than, after a date, and so on), and type a value. Add rows
+  for more fields and combine them with AND or OR. A field of one of a few
+  values becomes a menu, and a date field gets a date box. (1dbf07a)
+- New: Use in Export puts the query the card writes into the Script box, so the
+  person sees the mongosh code and can save it, share it and run it like any
+  other script. The card never runs by itself, and it uses no model: every
+  line comes from the documents it read. (1dbf07a)
+- New: database and collection pickers in the card, read through the data
+  source with the login it already holds. (1dbf07a)
+- New: Copy puts a field or a whole script on the clipboard. (3f85f9f)
 - Changed: a query that returns no rows no longer breaks the page, a code
   like 007 or 007.5 stays text while 0.5 stays a number, and a run finishes
   after the page is closed and reaches History. (3f85f9f)
@@ -122,28 +139,10 @@ exit 0
   short idle time does not sign a reader out. (3a11f61)
 - Changed: the Groups title and its New group button stand outside the box,
   as they do for Users. (530a2e9)
-* Fri Dec 11 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
-- New: the Shape card on the Export page. A collection has no table definition
-  to read, so the card builds one from a sample of the documents: a diagram of
-  the objects and the lists of objects inside them, a table definition with
-  every field, its type, whether it is always or only sometimes filled, and
-  example values. It says how many documents it read of how many there are.
-- New: a list of the fields under the definition. One click on a row puts that
-  field into the search.
-- New: Search by value. Pick a field, pick an operator that fits its type (is,
-  contains, greater than, after a date, and so on), and type a value. Add rows
-  for more fields and combine them with AND or OR. A field of one of a few
-  values becomes a menu, and a date field gets a date box.
-- New: Use in Export puts the query the card writes into the Script box, so the
-  person sees the mongosh code and can save it, share it and run it like any
-  other script. The card never runs by itself, and it uses no model: every
-  line comes from the documents it read.
-- New: database and collection pickers in the card, read through the data
-  source with the login it already holds.
-- Changed: the page writes a shortened sample size of 1,000 documents, the
-  whole collection when it is smaller, and a random sample when it is larger.
+- Docs: the README opens with a moving tour of the page, and the same tour is a
+  32-second video beside it. (e0a6e53, d9ff2be)
 - Docs: the README covers the Shape card, how to read the definition, what the
-  sample does not show, and how to upgrade an installed package.
+  sample does not show, and how to upgrade an installed package. (907ebe9)
 * Wed Dec 09 2026 Ahmed Habeeb <ahmed@localhost> - 3.0.0-1
 - Changed: a data source is shared with groups, not with people. A person can
   be in several groups and a data source can be in several groups, so an
