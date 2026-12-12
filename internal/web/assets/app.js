@@ -341,7 +341,11 @@ function renderConnectionSummary() {
 
   // Nothing to say for a source the administrators keep; naming the group it
   // was given to is the only thing worth a note.
-  byId("conn-note").textContent = (connection.groups || []).join(", ");
+  // A read-only source says so first, then the groups it was given to.
+  const note = [];
+  if (connection.read_only) note.push("read only");
+  note.push(...(connection.groups || []));
+  byId("conn-note").textContent = note.join(", ");
 }
 
 function renderSources() {
@@ -383,6 +387,12 @@ function renderSources() {
 
     const name = document.createElement("td");
     name.textContent = connection.name;
+    if (connection.read_only) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "Read only";
+      name.append(" ", badge);
+    }
     row.append(name);
 
     const server = document.createElement("td");
@@ -557,6 +567,7 @@ function openSourceForm(id) {
     ? "saved — leave empty to keep it"
     : "password";
   byId("conn-options").value = values ? values.options || "" : "";
+  byId("conn-readonly").checked = Boolean(connection && connection.read_only);
 
   // The saved connection string comes back with its password masked, so both
   // views show what is stored instead of an empty box.
@@ -608,7 +619,8 @@ function sourcePayload() {
     options: byId("conn-options").value.trim(),
     uri: unchanged || mode === "fields" ? "" : uriField,
     mode,
-    groups: pickedConnectionGroups()
+    groups: pickedConnectionGroups(),
+    read_only: byId("conn-readonly").checked
   };
 }
 
@@ -724,7 +736,7 @@ function updateTarget() {
   target.append(dot);
 
   const label = document.createElement("span");
-  label.textContent = connection.name;
+  label.textContent = connection.name + (connection.read_only ? " (read only)" : "");
   target.append(label);
 
   node.append(target);
@@ -1389,10 +1401,18 @@ function renderProfile() {
   }
   for (const connection of state.connections) {
     const row = document.createElement("tr");
+    let first = null;
     for (const value of [connection.name, connection.where || "—", connection.database || "—", connection.username || "—"]) {
       const cell = document.createElement("td");
       cell.textContent = value;
+      if (!first) first = cell;
       row.append(cell);
+    }
+    if (connection.read_only && first) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "Read only";
+      first.append(" ", badge);
     }
     body.append(row);
   }

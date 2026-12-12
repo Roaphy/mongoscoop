@@ -301,6 +301,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"auth_database": conn.AuthDatabase,
 			"username":      conn.LoginName(),
 			"options":       conn.Options,
+			"read_only":     conn.ReadOnly,
 			"groups":        conn.Groups,
 			"where":         conn.Where(),
 			"has_password":  conn.Password != "",
@@ -514,6 +515,9 @@ type connectionBody struct {
 	URI          string `json:"uri"`
 	Mode         string `json:"mode"`
 
+	// ReadOnly stops every write from this connection, even for a powerful login.
+	ReadOnly bool `json:"read_only"`
+
 	// Groups are the groups the connection is for; none keeps it to the
 	// administrators.
 	Groups []string `json:"groups"`
@@ -549,6 +553,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		Username:     body.Username,
 		Password:     body.Password,
 		Options:      body.Options,
+		ReadOnly:     body.ReadOnly,
 		Groups:       body.Groups,
 	}
 	var saved config.Connection
@@ -607,7 +612,11 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: conn.Name})
+	detail := conn.Name
+	if conn.ReadOnly {
+		detail += " (read only)"
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: detail})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
@@ -654,6 +663,7 @@ func (s *Server) connectionForTest(me viewer, body connectionBody) (config.Conne
 		Username:     strings.TrimSpace(body.Username),
 		Password:     body.Password,
 		Options:      strings.TrimSpace(body.Options),
+		ReadOnly:     body.ReadOnly,
 	}
 	if uriMode {
 		conn.URIString = strings.TrimSpace(body.URI)
@@ -916,7 +926,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	started := time.Now()
-	out, runErr := mongosh.Runner{Bin: bin}.RunText(ctx, uri, code, body.textOption())
+	out, runErr := mongosh.Runner{Bin: bin, ReadOnly: conn.ReadOnly}.RunText(ctx, uri, code, body.textOption())
 	if runErr != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":          false,

@@ -78,6 +78,10 @@ func Main() int {
 		fmt.Println(columns + `["invoice","amount"]`)
 		fmt.Println(rows + `[{"invoice":"007","amount":12.5},{"invoice":"0042","amount":7}]`)
 		return 0
+	case strings.Contains(script, "__MONGOSCOOP_READ_ONLY__"):
+		fmt.Println(columns + `["guard"]`)
+		fmt.Println(rows + `[{"guard":"on"}]`)
+		return 0
 	case strings.Contains(script, "FAKE_ROWS"):
 		fmt.Println("read 2 documents")
 		fmt.Println(columns + `["name","total","customer.name"]`)

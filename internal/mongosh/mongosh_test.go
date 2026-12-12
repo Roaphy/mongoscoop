@@ -266,3 +266,23 @@ func TestFirstErrorLineRedactsCredentials(t *testing.T) {
 		t.Errorf("firstErrorLine = %q, want the address", got)
 	}
 }
+
+func TestReadOnlyGuardReachesScript(t *testing.T) {
+	r := runner(t)
+	r.ReadOnly = true
+	out, err := r.Run(context.Background(), "mongodb://localhost/", "// FAKE_ROWS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rows) != 1 || out.Rows[0]["guard"] != "on" {
+		t.Fatalf("rows = %v, want the guard to reach the script", out.Rows)
+	}
+
+	out, err = runner(t).Run(context.Background(), "mongodb://localhost/", "// FAKE_ROWS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rows) != 2 {
+		t.Fatalf("rows = %d, want no guard without read only", len(out.Rows))
+	}
+}

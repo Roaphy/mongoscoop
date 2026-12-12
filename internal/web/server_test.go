@@ -839,3 +839,31 @@ func TestMissingConnection(t *testing.T) {
 		t.Fatal("a run id outside the store was served")
 	}
 }
+
+func TestReadOnlyConnectionIsSavedAndGuarded(t *testing.T) {
+	handler := newServer(t, "")
+	recorder := post(t, handler, "/api/connection",
+		`{"name":"Locked","host":"localhost","port":"27018","database":"sales","auth_database":"admin","username":"boss","password":"testpass","read_only":true}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save read-only connection: %d %s", recorder.Code, recorder.Body)
+	}
+	var answer struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.ID == "" {
+		t.Fatal("no id came back")
+	}
+
+	state := get(t, handler, "/api/state")
+	if !strings.Contains(state.Body.String(), `"read_only":true`) {
+		t.Fatalf("state does not carry read_only: %s", state.Body)
+	}
+
+	run := post(t, handler, "/api/run", `{"connection_id":"`+answer.ID+`","code":"// anything"}`)
+	if !strings.Contains(run.Body.String(), `"columns":["guard"]`) {
+		t.Fatalf("read-only run did not get the guard: %s", run.Body)
+	}
+}

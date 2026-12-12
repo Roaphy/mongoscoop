@@ -240,7 +240,7 @@ func commandRun(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	result, err := mongosh.Runner{Bin: cfg.MongoshBin}.Run(ctx, uri, source)
+	result, err := mongosh.Runner{Bin: cfg.MongoshBin, ReadOnly: conn.ReadOnly}.Run(ctx, uri, source)
 	for _, line := range result.Log {
 		fmt.Fprintln(os.Stderr, line)
 	}

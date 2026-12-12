@@ -37,6 +37,10 @@ var ErrNotFound = errors.New("mongosh is not installed or not on PATH")
 // Runner knows which binary to start.
 type Runner struct {
 	Bin string
+
+	// ReadOnly puts the write guard in front of a script, so the script can
+	// only read even when the login may write.
+	ReadOnly bool
 }
 
 // Output is one script's result.
@@ -92,7 +96,11 @@ func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) 
 	defer os.RemoveAll(dir)
 
 	path := filepath.Join(dir, "query.js")
-	script := prelude + "\n" + code + "\n" + footer
+	script := prelude + "\n"
+	if r.ReadOnly {
+		script += guardPrelude + "\n"
+	}
+	script += code + "\n" + footer
 	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		return nil, err
 	}
@@ -484,6 +492,150 @@ function __mcsv_plain(v) {
 }
 function __mcsv_stringify(rows) {
   return JSON.stringify(rows, function (key, value) { return __mcsv_plain(value); });
+}
+// ----- your script -----`
+
+// guardPrelude stops writes before a read-only script runs. It wraps db, the
+// collections it hands back and the Mongo object, so a write call throws here
+// instead of reaching MongoDB. It does not stop a login that bypasses this
+// tool; it stops mongoscoop itself from writing through a read-only source.
+const guardPrelude = `// ----- read only, added by mongoscoop -----
+// __MONGOSCOOP_READ_ONLY__
+const __mro_stop = function (name) {
+  throw new Error("This data source is read only: " + name + " is a write. Ask an administrator to turn off Read only for this data source.");
+};
+const __mro_col_blocked = new Set([
+  "insertOne", "insertMany", "updateOne", "updateMany", "replaceOne",
+  "findOneAndUpdate", "findOneAndReplace", "findOneAndDelete",
+  "deleteOne", "deleteMany", "insert", "update", "remove", "save",
+  "bulkWrite", "createIndex", "createIndexes", "drop", "dropIndex",
+  "dropIndexes", "renameCollection", "mapReduce",
+  "initializeOrderedBulkWrite", "initializeUnorderedBulkWrite"
+]);
+const __mro_db_blocked = new Set([
+  "createCollection", "dropDatabase", "renameCollection", "source",
+  "loadServerScripts", "startTransaction", "commitTransaction",
+  "abortTransaction", "shutdownServer", "executeDbAdminCommand"
+]);
+const __mro_commands = new Set([
+  "insert", "update", "delete", "create", "drop", "dropdatabase",
+  "renamecollection", "createindex", "createindexes", "dropindex",
+  "dropindexes", "compact", "converttocapped", "ensureindex", "applyops",
+  "mapreduce", "collmod", "shardcollection", "begintransaction",
+  "committransaction", "aborttransaction", "preparetransaction",
+  "createuser", "dropuser", "updateuser", "createrole", "droprole",
+  "updaterole", "grantrolestouser", "revokerolestouser",
+  "grantrolestorole", "revokerolestorole",
+  "reshardcollection", "movechunk", "split",
+  "cleanuporphaned", "fsync", "shutdown", "killop", "setparameter"
+]);
+function __mro_scan_stages(stages) {
+  if (!Array.isArray(stages)) return;
+  for (let i = 0; i < stages.length; i++) {
+    const stage = stages[i];
+    if (stage && typeof stage === "object") {
+      const keys = Object.keys(stage);
+      for (let j = 0; j < keys.length; j++) {
+        if (keys[j] === "$out" || keys[j] === "$merge") __mro_stop(keys[j]);
+      }
+    }
+  }
+}
+function __mro_scan_command(cmd) {
+  if (typeof cmd === "string") {
+    if (__mro_commands.has(cmd.toLowerCase())) __mro_stop(cmd);
+    return;
+  }
+  if (cmd && typeof cmd === "object") {
+    const keys = Object.keys(cmd);
+    for (let i = 0; i < keys.length; i++) {
+      if (__mro_commands.has(keys[i].toLowerCase())) __mro_stop(keys[i]);
+    }
+    __mro_scan_stages(cmd.pipeline);
+  }
+}
+function __mro_wrap_collection(coll) {
+  return new Proxy(coll, {
+    get: function (target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof value !== "function") return value;
+      const name = String(prop);
+      if (__mro_col_blocked.has(name)) {
+        return function () { __mro_stop(name); };
+      }
+      if (name === "aggregate") {
+        return function () {
+          __mro_scan_stages(arguments[0]);
+          return Reflect.apply(value, target, arguments);
+        };
+      }
+      return function () { return Reflect.apply(value, target, arguments); };
+    }
+  });
+}
+function __mro_wrap_session(session) {
+  return new Proxy(session, {
+    get: function (target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof value !== "function") return value;
+      const name = String(prop);
+      if (name === "withTransaction" || name === "commitTransaction" || name === "abortTransaction") {
+        return function () { __mro_stop(name); };
+      }
+      return function () { return Reflect.apply(value, target, arguments); };
+    }
+  });
+}
+function __mro_wrap_mongo(mongo) {
+  return new Proxy(mongo, {
+    get: function (target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof value !== "function") return value;
+      const name = String(prop);
+      return function () {
+        const reply = Reflect.apply(value, target, arguments);
+        if (name === "getDB") return __mro_wrap_db(reply);
+        if (name === "startSession") return __mro_wrap_session(reply);
+        return reply;
+      };
+    }
+  });
+}
+function __mro_wrap_db(database) {
+  return new Proxy(database, {
+    get: function (target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof prop !== "string") return value;
+      if (typeof value === "function") {
+        const name = prop;
+        if (__mro_db_blocked.has(name)) {
+          return function () { __mro_stop(name); };
+        }
+        return function () {
+          if (name === "runCommand" || name === "adminCommand" || name === "runCommandRaw") {
+            __mro_scan_command(arguments[0]);
+          }
+          const reply = Reflect.apply(value, target, arguments);
+          if (name === "getCollection") return __mro_wrap_collection(reply);
+          if (name === "getSiblingDB") return __mro_wrap_db(reply);
+          if (name === "getMongo") return __mro_wrap_mongo(reply);
+          return reply;
+        };
+      }
+      if (value && typeof value === "object" && typeof value.insertOne === "function") {
+        return __mro_wrap_collection(value);
+      }
+      return value;
+    }
+  });
+}
+globalThis.Mongo = function () {
+  __mro_stop("new Mongo(...)");
+};
+try {
+  globalThis.db = __mro_wrap_db(globalThis.db);
+} catch (e) {
+  // No database in this shell. There is nothing to guard.
 }
 // ----- your script -----`
 

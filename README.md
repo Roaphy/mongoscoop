@@ -228,6 +228,10 @@ may use it. A new data source starts with **public** ticked, the same way a new
 account joins public; untick every box to keep it to the administrators, who see
 every data source anyway.
 
+Tick **Read only** to stop every write from a data source. Mongo Scoop stops
+the write commands in `mongosh`, before your script runs, so a powerful login
+still cannot change the data through this tool. Reads work as before.
+
 ## Run a query
 
 Paste normal `mongosh` code in **Export** → **Script**. One function is added: `emit(rows)`

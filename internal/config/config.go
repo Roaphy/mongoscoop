@@ -91,6 +91,10 @@ type Connection struct {
 	Password     string `json:"password"`
 	Options      string `json:"options"`
 
+	// ReadOnly stops every write from this connection, even when the login
+	// itself may write. The runner puts a guard in front of each script.
+	ReadOnly bool `json:"read_only,omitempty"`
+
 	// Groups are the groups this connection is for: every account in one of them
 	// may use it. No group keeps it to the administrators.
 	Groups []string `json:"groups,omitempty"`
