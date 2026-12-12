@@ -85,6 +85,59 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 	}
 }
 
+// The Run card says how printed text becomes columns, the Script card answers
+// next to its own button, and the search card offers an order that is optional.
+func TestExportCardHoldsTheNewOptions(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+
+	page := boss.get(t, "/").Body.String()
+	for _, id := range []string{
+		`id="text-header"`,
+		`id="script-status"`,
+		`id="filter-sort-field"`,
+		`id="filter-sort-dir"`,
+		`<option value="">no order</option>`,
+	} {
+		if !strings.Contains(page, id) {
+			t.Errorf("the page is missing %s", id)
+		}
+	}
+	// A message about the script belongs under the button that made it, not at
+	// the end of the page in the Run card.
+	saveAt := strings.Index(page, `id="script-save"`)
+	statusAt := strings.Index(page, `id="script-status"`)
+	runStatusAt := strings.Index(page, `id="run-status"`)
+	if saveAt < 0 || statusAt < 0 || runStatusAt < 0 {
+		t.Fatal("a status line is missing")
+	}
+	if statusAt < saveAt || statusAt > runStatusAt {
+		t.Error("the script status line is not in the Script card under its button")
+	}
+
+	script := boss.get(t, "/assets/app.js").Body.String()
+	for _, want := range []string{
+		// The box ticks the header of printed text, and the server hears it.
+		`text_header: byId("text-header").checked`,
+		// The generated query names its database.
+		`db.getSiblingDB(`,
+		`database.getCollection(`,
+		// The optional order goes before the limit.
+		"function renderSortChoices(",
+		`shapeState.sort.path`,
+		`.sort({ `,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	orderAt := strings.Index(script, `.sort({ `)
+	limitAt := strings.Index(script, `lines.push("  .limit(1000)")`)
+	if orderAt < 0 || limitAt < 0 || orderAt > limitAt {
+		t.Error("the order has to come before the limit in the generated query")
+	}
+}
+
 // The activity log has its own page for the administrator, and it is no longer
 // a card of Settings. A standard user never reaches it.
 func TestTheActivityLogHasItsOwnPage(t *testing.T) {

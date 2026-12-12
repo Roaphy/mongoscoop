@@ -220,16 +220,24 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	return writer.Error()
 }
 
-// excelText stops Excel from reading a code as a number. A cell holding 007 is
-// opened as 7 by Excel, so in the Excel-friendly file it is written as ="007",
-// which Excel shows as the text 007. A code with decimals, like 007.5, is kept
-// the same way. A plain number such as 0.5, or any other value, is left alone,
-// and a plain CSV keeps the raw value for the next tool.
+// excelText stops Excel from changing a value it reads as a number. A cell
+// holding 007 is opened as 7, and a cell holding 13200001620261100021 is opened
+// as 1.32E+19 with the last digits lost. In the Excel-friendly file both are
+// written as ="007" and ="13200001620261100021", which Excel shows as the text
+// with every digit. A plain number such as 0.5, or any other value, is left
+// alone, and a plain CSV keeps the raw value for the next tool.
 func excelText(cell string) string {
-	if !leadingZero(cell) {
+	if !leadingZero(cell) && !longDigits(cell) {
 		return cell
 	}
 	return `="` + strings.ReplaceAll(cell, `"`, `""`) + `"`
+}
+
+// longDigits reports a whole number of more than 15 digits, like a long
+// transaction number. Excel keeps only 15 digits and shows the rest as an
+// exponent, so such a value is written as text.
+func longDigits(cell string) bool {
+	return len(cell) > 15 && allDigits(cell)
 }
 
 // leadingZero reports a value Excel would read as a number and so lose a zero

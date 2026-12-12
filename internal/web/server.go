@@ -838,6 +838,20 @@ type runBody struct {
 	Code         string `json:"code"`
 	Label        string `json:"label"`
 	Excel        bool   `json:"excel"`
+	// TextHeader says whether the first printed line names the columns. When
+	// it is absent the first line is the header only if it reads like one.
+	TextHeader *bool `json:"text_header"`
+}
+
+// textOption turns the box on the page into the way printed text is read.
+func (b runBody) textOption() mongosh.TextOption {
+	if b.TextHeader == nil {
+		return mongosh.TextAuto
+	}
+	if *b.TextHeader {
+		return mongosh.TextHeader
+	}
+	return mongosh.TextNoHeader
 }
 
 func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
@@ -886,7 +900,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	started := time.Now()
-	out, runErr := mongosh.Runner{Bin: bin}.Run(ctx, uri, code)
+	out, runErr := mongosh.Runner{Bin: bin}.RunText(ctx, uri, code, body.textOption())
 	if runErr != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":          false,

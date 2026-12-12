@@ -60,9 +60,31 @@ func (r Runner) bin() string {
 	return r.Bin
 }
 
+// TextOption says how the printed lines of a script that does not use emit()
+// become columns.
+type TextOption int
+
+const (
+	// TextAuto reads the first line as the header only when every field in it
+	// reads like a column name.
+	TextAuto TextOption = iota
+	// TextHeader always reads the first line as the header, so the CSV gets
+	// those names. This is what the page asks for by default.
+	TextHeader
+	// TextNoHeader keeps every printed line as a row, with column_1, column_2
+	// and so on as names.
+	TextNoHeader
+)
+
 // Run executes code against uri. The caller's context carries the time limit:
 // when it expires mongosh is killed.
 func (r Runner) Run(ctx context.Context, uri, code string) (*Output, error) {
+	return r.RunText(ctx, uri, code, TextAuto)
+}
+
+// RunText runs code like Run, and says how to read the printed lines of a
+// script that does not use emit().
+func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) (*Output, error) {
 	dir, err := os.MkdirTemp("", "mongoscoop-*")
 	if err != nil {
 		return nil, err
@@ -74,12 +96,12 @@ func (r Runner) Run(ctx context.Context, uri, code string) (*Output, error) {
 	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		return nil, err
 	}
-	return r.exec(ctx, uri, "--quiet", "--file", path)
+	return r.exec(ctx, uri, text, "--quiet", "--file", path)
 }
 
 // Ping is the "Test" button: connect and ask the server for its version.
 func (r Runner) Ping(ctx context.Context, uri string) (string, error) {
-	out, err := r.exec(ctx, uri, "--quiet", "--eval",
+	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval",
 		`JSON.stringify({ version: db.version(), ping: db.runCommand({ping: 1}).ok })`)
 	if err != nil {
 		return "", err
@@ -89,7 +111,7 @@ func (r Runner) Ping(ctx context.Context, uri string) (string, error) {
 
 // Databases lists the databases the login can see, for the picker in the form.
 func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
-	out, err := r.exec(ctx, uri, "--quiet", "--eval",
+	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval",
 		`JSON.stringify(db.adminCommand({listDatabases: 1, nameOnly: true}).databases.map(function (d) { return d.name; }))`)
 	if err != nil {
 		return nil, err
@@ -101,7 +123,7 @@ func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
 	return names, nil
 }
 
-func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, error) {
+func (r Runner) exec(ctx context.Context, uri string, text TextOption, args ...string) (*Output, error) {
 	cmd := exec.CommandContext(ctx, r.bin(), append([]string{uri}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -145,7 +167,7 @@ func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, 
 		// The script printed plain text instead of emit(). Give every printed
 		// value its own cell, because a line of values in one cell cannot be
 		// used in a spreadsheet. A line with no separator stays one column.
-		if textColumns, textRows, ok := splitPrinted(res.Log); ok {
+		if textColumns, textRows, ok := splitPrinted(res.Log, text); ok {
 			res.Columns, res.Rows = textColumns, textRows
 		} else {
 			res.Rows = make([]map[string]any, 0, len(res.Log))
@@ -161,10 +183,10 @@ func (r Runner) exec(ctx context.Context, uri string, args ...string) (*Output, 
 }
 
 // splitPrinted turns the lines a script printed into columns and rows. A script
-// that prints its own comma-separated lines gets a cell per value. The lines
-// must all hold the same number of fields, and the first line becomes the
-// header when every field reads like a column name.
-func splitPrinted(lines []string) ([]string, []map[string]any, bool) {
+// that prints its own comma-separated lines gets a cell per value, and the lines
+// must all hold the same number of fields. The text option says whether the
+// first line names the columns.
+func splitPrinted(lines []string, text TextOption) ([]string, []map[string]any, bool) {
 	records := make([][]string, 0, len(lines))
 	for _, line := range lines {
 		fields, ok := splitCSVLine(line)
@@ -180,15 +202,27 @@ func splitPrinted(lines []string) ([]string, []map[string]any, bool) {
 		}
 	}
 
-	header := len(records) > 1 && looksLikeHeader(records[0])
+	header := false
+	switch text {
+	case TextHeader:
+		header = true
+	case TextNoHeader:
+		header = false
+	default:
+		header = len(records) > 1 && looksLikeHeader(records[0])
+	}
 	names := make([]string, width)
+	for i := range names {
+		names[i] = fmt.Sprintf("column_%d", i+1)
+	}
 	if header {
-		copy(names, records[0])
-		records = records[1:]
-	} else {
-		for i := range names {
-			names[i] = fmt.Sprintf("column_%d", i+1)
+		for i, name := range records[0] {
+			// An empty name would make a column the page cannot show.
+			if name != "" {
+				names[i] = name
+			}
 		}
+		records = records[1:]
 	}
 
 	rows := make([]map[string]any, 0, len(records))

@@ -333,6 +333,34 @@ func TestTextFallbackIsFlagged(t *testing.T) {
 	}
 }
 
+func TestTextHeaderBoxNamesTheColumns(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+
+	// The box is ticked, so the first printed line names the columns.
+	recorder := post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_CSV","text_header":true}`)
+	body := recorder.Body.String()
+	if !strings.Contains(body, `"columns":["Date_created_at","transaction_id","amount"]`) {
+		t.Errorf("body = %s", body)
+	}
+	if !strings.Contains(body, `"row_count":2`) {
+		t.Errorf("body = %s", body)
+	}
+
+	// The box is cleared, so that same line is a row, and the columns get
+	// plain names.
+	recorder = post(t, handler, "/api/run",
+		`{"connection_id":"`+id+`","code":"// FAKE_CSV","text_header":false}`)
+	body = recorder.Body.String()
+	if !strings.Contains(body, `"columns":["column_1","column_2","column_3"]`) {
+		t.Errorf("body = %s", body)
+	}
+	if !strings.Contains(body, `"row_count":3`) {
+		t.Errorf("body = %s", body)
+	}
+}
+
 func TestConnectionTestListsDatabases(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)

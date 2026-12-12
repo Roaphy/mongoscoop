@@ -124,10 +124,16 @@ value. Add rows for more fields, and choose **all of them (AND)** or **any of
 them (OR)**. A field of one of a few values offers them in a menu, and a date
 field gets a date box.
 
+**Order by** is optional: pick a field and **A to Z, small to big** or **Z to A,
+big to small**, and the query sorts on that field before it takes its 1,000 rows.
+Leave it at **no order** when the order does not matter.
+
 **Use in Export** puts the `mongosh` query it wrote into the Script box, where
 the person can read it, change it, save it and share it like any other script.
-The card does not run anything by itself, and it uses no model: every line
-comes from the documents it read.
+The query names its database with `db.getSiblingDB(...)`, because `mongosh`
+otherwise starts in the database of the connection string. The card does not run
+anything by itself, and it uses no model: every line comes from the documents it
+read.
 
 ## Users, and who sees what
 
@@ -247,15 +253,19 @@ emit(rows);
 
 A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over
 one row at a time. Without `emit()`, a printed JSON array becomes the rows.
-Printed lines of comma-separated values get a cell per value, and their first
-line becomes the header when it holds only names. A line with no separator
+Printed lines of comma-separated values get a cell per value. **Printed text has
+a header line** is ticked by default, so the first line gives the column names
+of the preview and of the CSV. Clear it when the first line holds data, and the
+columns are called `column_1`, `column_2` and so on. A line with no separator
 becomes a column called `output`.
 
 **Run and make the CSV** shows the first 200 rows; **Download CSV** has all of
 them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex,
 dates are ISO 8601 UTC, and arrays stay JSON in one cell. **Excel-friendly** is on
 by default: it adds a UTF-8 BOM so accented text opens right, and it writes a code
-like `007` as the text `="007"` so Excel shows 007 instead of 7. Turn it off when
+like `007` as the text `="007"` so Excel shows 007 instead of 7. A whole number of
+more than 15 digits, like `13200001620261100021`, is written the same way, because
+Excel would show it as `1.32E+19` and lose the end of it. Turn it off when
 the file feeds another tool — a plain CSV keeps the raw `007`. The History page
 says on every run which file it holds: **plain CSV** or **Excel-friendly**.
 

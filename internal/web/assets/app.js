@@ -783,13 +783,13 @@ function renderHistory() {
     }
 
     // Every run says what its file is: a plain CSV, or the Excel-friendly one,
-    // which holds a BOM and keeps a code like 007 as text.
+    // which holds a BOM and keeps a code like 007 and a long number as text.
     const excel = Boolean(run.excel);
     const mark = document.createElement("span");
     mark.className = "badge" + (excel ? "" : " plain");
     mark.textContent = excel ? "Excel-friendly" : "plain CSV";
     mark.title = excel
-      ? "Excel-friendly: a BOM for accents, and leading zeros kept as text"
+      ? "Excel-friendly: a BOM for accents, and codes and long numbers kept as text"
       : "A plain CSV: raw values and no BOM, for another tool";
 
     fileBox.append(mark, buttons);
@@ -1569,9 +1569,9 @@ byId("script-share").addEventListener("change", async (event) => {
       : share.visibility === "group"
         ? "Now for group " + share.group + "."
         : "Now public — anyone signed in can use it.";
-    setStatus(byId("run-status"), label, "good");
+    setStatus(byId("script-status"), label, "good");
   } catch (error) {
-    setStatus(byId("run-status"), error.message, "bad");
+    setStatus(byId("script-status"), error.message, "bad");
     syncScriptShare();
   }
 });
@@ -1591,14 +1591,14 @@ byId("script-name").addEventListener("input", updateTarget);
 byId("script-save").addEventListener("click", async () => {
   const name = byId("script-name").value.trim();
   if (!name) {
-    setStatus(byId("run-status"), "Give the script a name before saving.", "warn");
+    setStatus(byId("script-status"), "Give the script a name before saving.", "warn");
     byId("script-name").focus();
     return;
   }
   const lower = name.toLowerCase();
   const clash = state.scripts.find((s) => s.id !== editing.scriptId && String(s.name || "").trim().toLowerCase() === lower);
   if (clash) {
-    setStatus(byId("run-status"), "A script called “" + clash.name + "” already exists. Use another name, or open it from the list.", "bad");
+    setStatus(byId("script-status"), "A script called “" + clash.name + "” already exists. Use another name, or open it from the list.", "bad");
     byId("script-name").focus();
     byId("script-name").select();
     return;
@@ -1611,15 +1611,15 @@ byId("script-save").addEventListener("click", async () => {
   try {
     const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value });
     await loadState(editing.connectionId, answer.id);
-    setStatus(byId("run-status"), "Script saved.", "good");
+    setStatus(byId("script-status"), "Script saved.", "good");
   } catch (error) {
-    setStatus(byId("run-status"), error.message, "bad");
+    setStatus(byId("script-status"), error.message, "bad");
   }
 });
 
 byId("script-delete").addEventListener("click", async () => {
   if (!editing.scriptId) {
-    setStatus(byId("run-status"), "Nothing to delete.", "bad");
+    setStatus(byId("script-status"), "Nothing to delete.", "bad");
     return;
   }
   if (!window.confirm("Delete this saved script?")) return;
@@ -1627,9 +1627,9 @@ byId("script-delete").addEventListener("click", async () => {
     await api("/api/script/delete", { id: editing.scriptId });
     editing.scriptId = "";
     await loadState(editing.connectionId, "");
-    setStatus(byId("run-status"), "Script deleted.", "good");
+    setStatus(byId("script-status"), "Script deleted.", "good");
   } catch (error) {
-    setStatus(byId("run-status"), error.message, "bad");
+    setStatus(byId("script-status"), error.message, "bad");
   }
 });
 
@@ -1689,7 +1689,10 @@ byId("run").addEventListener("click", async () => {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
-      excel: byId("excel").checked
+      excel: byId("excel").checked,
+      // The first printed line names the columns unless the person says it
+      // does not, so the CSV gets real names and not column_1, column_2.
+      text_header: byId("text-header").checked
     });
     if (!result.ok) {
       setStatus(byId("run-status"), result.error || "The script failed.", "bad");
@@ -1976,7 +1979,9 @@ byId("password-form").addEventListener("submit", async (event) => {
 // The Shape card reads a sample of one collection and shows what is in it: the
 // diagram, the definition and a filter built by clicking. No model, no guess:
 // every line comes from the documents that were read.
-const shapeState = { data: null, rows: [] };
+// sort holds the optional order by: a field path, and 1 for A to Z or -1 for
+// Z to A. An empty path means no order.
+const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 } };
 
 // The operators of a row depend on the type of its field.
 const SHAPE_OPERATORS = {
@@ -2075,6 +2080,7 @@ async function readShape() {
     }
     shapeState.data = answer.shape;
     shapeState.rows = [];
+    shapeState.sort = { path: "", dir: 1 };
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
@@ -2117,7 +2123,22 @@ function renderShape() {
   }
 
   renderShapeFields();
+  renderSortChoices();
   renderFilterRows();
+}
+
+// renderSortChoices gives the order by menu the fields of this collection, so
+// the person picks a name the query can use. It is optional and starts empty.
+function renderSortChoices() {
+  const select = byId("filter-sort-field");
+  const fields = shapeFields();
+  select.replaceChildren(option("", "no order"));
+  for (const field of fields) select.append(option(field.path, field.path + "  ·  " + field.type));
+  // A field read before can be gone from a new sample.
+  const known = fields.some((field) => field.path === shapeState.sort.path);
+  if (!known) shapeState.sort.path = "";
+  select.value = shapeState.sort.path;
+  byId("filter-sort-dir").value = String(shapeState.sort.dir);
 }
 
 // The diagram opens again after each read, and the arrow hides it when the
@@ -2395,7 +2416,10 @@ function filterScript() {
   const clauses = filterClauses();
   const lines = [
     "// " + shape.database + "." + shape.collection + " — from a sample of " + shape.sampled.toLocaleString() + " documents",
-    "// Change a value, or add a field, then run it to make the CSV."
+    "// Change a value, or add a field, then run it to make the CSV.",
+    // mongosh starts in the database of the connection string, which may be
+    // another one. Name the database here, or the query reads nothing.
+    "const database = db.getSiblingDB(" + JSON.stringify(shape.database) + ");"
   ];
   // A filter of its own has a name, so the query can be read and changed
   // without counting brackets inside the find() call.
@@ -2404,8 +2428,13 @@ function filterScript() {
     lines.push("const query = " + filterQueryText(clauses) + ";");
     target = "query";
   }
-  lines.push("const rows = db.getCollection(" + JSON.stringify(shape.collection) + ")");
+  lines.push("const rows = database.getCollection(" + JSON.stringify(shape.collection) + ")");
   lines.push("  .find(" + target + ", { _id: 0 })");
+  // The order comes before the limit, so the limit keeps the first rows of the
+  // order and not a random 1,000.
+  if (shapeState.sort.path) {
+    lines.push("  .sort({ " + JSON.stringify(shapeState.sort.path) + ": " + shapeState.sort.dir + " })");
+  }
   lines.push("  .limit(1000)");
   lines.push("  .toArray();");
   lines.push("");
@@ -2444,6 +2473,14 @@ byId("filter-copy").addEventListener("click", () => {
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
 byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-sort-field").addEventListener("change", (event) => {
+  shapeState.sort.path = event.target.value;
+  updateFilterCode();
+});
+byId("filter-sort-dir").addEventListener("change", (event) => {
+  shapeState.sort.dir = event.target.value === "-1" ? -1 : 1;
+  updateFilterCode();
+});
 byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", loadShapeDatabases);
 

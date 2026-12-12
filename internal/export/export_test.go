@@ -129,6 +129,28 @@ func TestExcelKeepsLeadingZeros(t *testing.T) {
 	}
 }
 
+// A long transaction number must keep every digit: Excel reads a plain
+// 13200001620261100021 as the number 1.32E+19 and drops the end of it.
+func TestExcelKeepsLongNumbersAsText(t *testing.T) {
+	rows := []map[string]any{
+		row(t, `{"txn":"13200001620261100021","amount":"190.00","ref":"123456789012345"}`),
+	}
+	columns := Columns(rows, []string{"txn", "amount", "ref"})
+
+	var excel bytes.Buffer
+	if err := Write(&excel, columns, rows, true); err != nil {
+		t.Fatal(err)
+	}
+	got := excel.String()
+	if !strings.Contains(got, `"=""13200001620261100021"""`) {
+		t.Errorf("the long number must be text: %q", got)
+	}
+	// An amount, and a number of 15 digits, stay numbers that Excel can sum.
+	if !strings.Contains(got, `,190.00,123456789012345`) {
+		t.Errorf("plain numbers were turned into text: %q", got)
+	}
+}
+
 func TestExcelTextLeavesOtherValuesAlone(t *testing.T) {
 	for _, value := range []string{"0", "0.5", "0.50", "0:30", "a007", "007a", "", "0 07", "007..5", "007."} {
 		if got := excelText(value); got != value {

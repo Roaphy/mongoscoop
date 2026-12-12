@@ -84,8 +84,61 @@ func TestPrintedCSVLinesBecomeCells(t *testing.T) {
 	}
 }
 
+func TestPrintedHeaderBoxIsTrusted(t *testing.T) {
+	lines := []string{"ID,#AMOUNT", "1,190.00"}
+
+	// The box is ticked: the first line gives the column names, even when a
+	// name holds a character that the guess on its own would refuse.
+	columns, rows, ok := splitPrinted(lines, TextHeader)
+	if !ok {
+		t.Fatal("two lines of numbers have to split")
+	}
+	if got := strings.Join(columns, ","); got != "ID,#AMOUNT" {
+		t.Errorf("columns = %s", got)
+	}
+	if len(rows) != 1 || rows[0]["#AMOUNT"] != "190.00" {
+		t.Errorf("rows = %v", rows)
+	}
+
+	// The box is cleared: that same line is a row of data.
+	columns, rows, ok = splitPrinted(lines, TextNoHeader)
+	if !ok {
+		t.Fatal("two lines of text have to split")
+	}
+	if got := strings.Join(columns, ","); got != "column_1,column_2" {
+		t.Errorf("columns = %s", got)
+	}
+	if len(rows) != 2 || rows[0]["column_1"] != "ID" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A script that prints only the header leaves the columns and no rows, which is
+// better than a CSV with the header line as data.
+func TestPrintedHeaderOnlyLineGivesColumns(t *testing.T) {
+	columns, rows, ok := splitPrinted([]string{"id,amount"}, TextHeader)
+	if !ok {
+		t.Fatal("a header line has to split")
+	}
+	if got := strings.Join(columns, ","); got != "id,amount" {
+		t.Errorf("columns = %s", got)
+	}
+	if len(rows) != 0 {
+		t.Errorf("rows = %v", rows)
+	}
+
+	// An empty name in the header still gives a column the page can show.
+	columns, _, ok = splitPrinted([]string{"id,", "1,2"}, TextHeader)
+	if !ok {
+		t.Fatal("two lines have to split")
+	}
+	if got := strings.Join(columns, ","); got != "id,column_2" {
+		t.Errorf("columns = %s", got)
+	}
+}
+
 func TestPrintedNumbersGetColumnNames(t *testing.T) {
-	columns, rows, ok := splitPrinted([]string{"1,2,3", "4,5,6"})
+	columns, rows, ok := splitPrinted([]string{"1,2,3", "4,5,6"}, TextAuto)
 	if !ok {
 		t.Fatal("two lines of numbers have to split")
 	}

@@ -100,6 +100,16 @@
                 <option value="$or">any of them (OR)</option>
               </select>
             </div>
+            <div class="row wrap filter-sort">
+              <span class="hint">Order by (not needed)</span>
+              <select id="filter-sort-field" aria-label="Order by field">
+                <option value="">no order</option>
+              </select>
+              <select id="filter-sort-dir" aria-label="Order direction">
+                <option value="1">A to Z, small to big</option>
+                <option value="-1">Z to A, big to small</option>
+              </select>
+            </div>
             <div class="code-wrap">
               <pre id="filter-code" class="code"></pre>
               <button id="filter-copy" class="copy-code" type="button" title="Copy the search code">Copy</button>
@@ -140,6 +150,7 @@
           <button id="script-delete" class="danger ghost" type="button">Delete</button>
           <span class="hint">emit(rows) is what becomes the CSV</span>
         </div>
+        <p id="script-status" class="status" role="status"></p>
       </section>
 
       <section class="card">
@@ -151,8 +162,10 @@
         <div class="row wrap">
           <button id="run" class="primary big" type="button">Run and make the CSV</button>
           <label class="checkbox" title="A UTF-8 BOM, and leading zeros kept as text"><input id="excel" type="checkbox" checked /> Excel-friendly</label>
+          <label class="checkbox" title="A script that prints text: its first line names the columns of the CSV. Clear the box when the first line holds data."><input id="text-header" type="checkbox" checked /> Printed text has a header line</label>
         </div>
-        <p class="hint">Excel-friendly adds the Excel BOM so accented text opens right, and writes a code like <strong>007</strong> as text so Excel shows 007, not 7. Clear it for a plain CSV for another tool.</p>
+        <p class="hint">Excel-friendly adds the Excel BOM so accented text opens right. It also writes a code like <strong>007</strong> and a long number like <strong>13200001620261100021</strong> as text, so Excel shows every digit and not 7 or 1.32E+19. Clear it for a plain CSV for another tool.</p>
+        <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value. With the box ticked the first line gives the column names; clear it when the first line holds data, and the columns are called column_1, column_2 and so on.</p>
         <p id="run-status" class="status"></p>
 
         <div id="result" class="hidden">

@@ -107,7 +107,7 @@ func (r Runner) Shape(ctx context.Context, uri, database, collection string, siz
 	}
 
 	code := fmt.Sprintf(shapeCode, strconv.Quote(database), strconv.Quote(collection), size, shallow)
-	out, err := r.exec(ctx, uri, "--quiet", "--eval", code)
+	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval", code)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (r Runner) Shape(ctx context.Context, uri, database, collection string, siz
 func (r Runner) Names(ctx context.Context, uri, database string) (databases, collections []string, err error) {
 	database = strings.TrimSpace(database)
 	quoted := strconv.Quote(database)
-	out, err := r.exec(ctx, uri, "--quiet", "--eval", fmt.Sprintf(namesCode, quoted, quoted))
+	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval", fmt.Sprintf(namesCode, quoted, quoted))
 	if err != nil {
 		return nil, nil, err
 	}
