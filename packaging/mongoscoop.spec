@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.0
+Version:        3.2.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,33 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.0-1
+- New: the Shape card reads a collection and shows its fields, and Copy puts
+  a field or a whole script on the clipboard. (3f85f9f)
+- Changed: a query that returns no rows no longer breaks the page, a code
+  like 007 or 007.5 stays text while 0.5 stays a number, and a run finishes
+  after the page is closed and reaches History. (3f85f9f)
+- New: printed comma-separated text becomes a cell per value, one name
+  belongs to one script, and the install restarts the service. (4749c1c)
+- New: the header box, the database named in the query it writes, and Order
+  by in the search. (8bc402c)
+- New: every run is an Excel file by default and each cell keeps its type,
+  so a code like 007 stays 007 and a long number keeps every digit. A long
+  query keeps the session open until its answer comes. (d264999)
+- Changed: the page picks the file type, Excel by default or a plain CSV,
+  and History marks every run Excel or CSV. (83e421f)
+- Fixed: the share menu lists public once and shows a share to public as
+  Public, and the Password card has no rule above Save password. (65185b0)
+- Fixed: the sign-in cookie is sent again on every signed-in request, so the
+  browser stays signed in for the whole idle time. Both New buttons stand on
+  one line. (2d2bb97)
+- Changed: New group stands in the head of the Groups card, above its table.
+  (000dcae)
+- Fixed: the page's own activity check follows the idle setting instead of a
+  fixed wait, and a scroll, a mouse move or a touch counts as activity, so a
+  short idle time does not sign a reader out. (3a11f61)
+- Changed: the Groups title and its New group button stand outside the box,
+  as they do for Users. (530a2e9)
 * Fri Dec 11 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.0-1
 - New: the Shape card on the Export page. A collection has no table definition
   to read, so the card builds one from a sample of the documents: a diagram of

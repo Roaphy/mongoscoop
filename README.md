@@ -56,10 +56,10 @@ sources and the history stay where they are, in `/var/lib/mongoscoop`.
 
 ```bash
 # RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
-sudo dnf -y upgrade ./mongoscoop-3.1.0-1.el9.x86_64.rpm
+sudo dnf -y upgrade ./mongoscoop-3.2.0-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo apt-get install -y ./mongoscoop_3.1.0_amd64.deb
+sudo apt-get install -y ./mongoscoop_3.2.0_amd64.deb
 
 sudo systemctl restart mongoscoop
 mongoscoop --version
@@ -80,11 +80,22 @@ To go back, install the older package file the same way, so keep it before you
 upgrade. **Settings → Save a config backup** is worth one click before a big
 upgrade.
 
-### Upgrading from 3.0.0
+### Upgrading from 3.1.0
 
-Nothing to change. 3.1.0 adds the **Shape** card to the Export page. The
-accounts, the groups, the data sources, the scripts and the history are read as
-they are.
+Nothing to change. 3.2.0 adds the file type picker on the Export page, and the
+run is an Excel file unless **CSV file (.csv)** is picked. The Excel file keeps
+the type of every cell, so a code like `007` stays `007` and a long number keeps
+every digit.
+
+The Shape card now copies a field or the whole script, names the database in the
+query it writes, and offers **Order by**. A run belongs to the server: closing
+the page, or an idle sign-out, no longer stops it. A printed line of
+comma-separated values becomes one cell per value.
+
+The page stays signed in for the whole idle time, and a click, a key, a wheel, a
+mouse move or a touch counts as use, so a short idle time no longer signs a
+reader out. The accounts, the groups, the data sources, the scripts and the
+history are read as they are.
 
 ## First sign-in
 
@@ -101,6 +112,8 @@ sudo systemctl restart mongoscoop
 A collection has no table definition. Every document can hold its own fields,
 so a person who knows tables has nothing to read. The **Shape** card on the
 Export page builds a definition from a sample of one collection:
+
+![The Shape card after Read shape: the diagram of orders, customer and lines, the definition in mongosh style, the field list with example values, a search by value, and the query it writes for Use in Export](docs/mongoscoop-shape.png)
 
 - the **diagram**: the collection, and each object or list of objects inside
   its documents, shown as a box under the box that holds it. A long diagram
