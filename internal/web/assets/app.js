@@ -265,6 +265,7 @@ async function loadState(connectionId, scriptId) {
   state.groups = data.groups || [];
   state.version = data.version || "";
   state.lastBackup = data.last_backup || "";
+  state.backups = Array.isArray(data.backups) ? data.backups : [];
   state.mustChange = Boolean(data.must_change_password);
   state.settings = {
     idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
@@ -1470,6 +1471,35 @@ function renderLastBackup() {
   line.textContent = when
     ? "Last backup: " + when + "."
     : "No backup saved yet.";
+  renderBackupPicks();
+}
+
+// The Restore pick list holds the saved backups, newest first. With none
+// saved the list is empty and Restore has nothing to do.
+function renderBackupPicks() {
+  const pick = byId("backup-restore-pick");
+  if (!pick) return;
+  const keep = pick.value;
+  pick.replaceChildren();
+  const list = state.backups || [];
+  if (list.length === 0) {
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = "No backup to restore";
+    pick.append(empty);
+  } else {
+    for (const item of list) {
+      if (!item || !item.name) continue;
+      const option = document.createElement("option");
+      option.value = item.name;
+      const when = formatStamp(item.at || "");
+      option.textContent = when ? when + " — " + item.name : item.name;
+      pick.append(option);
+    }
+  }
+  if (keep && [...pick.options].some((o) => o.value === keep)) pick.value = keep;
+  const button = byId("settings-restore");
+  if (button) button.disabled = !pick.value;
 }
 
 function renderSettings() {
@@ -2054,8 +2084,34 @@ byId("settings-backup").addEventListener("click", async () => {
   try {
     const answer = await api("/api/backup", {});
     if (answer.at) state.lastBackup = answer.at;
+    if (answer.path) {
+      const name = answer.path.split(/[\\/]/).pop();
+      state.backups = [{ name, at: answer.at || state.lastBackup || "" }, ...(state.backups || []).filter((b) => b.name !== name)];
+    }
     renderLastBackup();
     setStatus(status, "Saved a copy: " + answer.path, "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("settings-restore").addEventListener("click", async () => {
+  const status = byId("backup-status");
+  const pick = byId("backup-restore-pick");
+  const name = pick ? pick.value : "";
+  if (!name) {
+    setStatus(status, "Make a backup first, then restore it here.", "bad");
+    return;
+  }
+  const when = formatStamp((state.backups || []).find((b) => b.name === name)?.at || "");
+  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nEvery account, data source and setting returns to that moment, and everyone is signed out. The config that is live now is kept as a new backup first.";
+  if (!window.confirm(ask)) return;
+  setStatus(status, "Restoring…");
+  try {
+    await api("/api/backup/restore", { name });
+    // The restore ends every session, this one too. The sign-in page takes
+    // the next step, with the password from the restored backup.
+    window.location.href = "/login";
   } catch (error) {
     setStatus(status, error.message, "bad");
   }

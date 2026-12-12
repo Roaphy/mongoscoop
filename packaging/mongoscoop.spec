@@ -96,6 +96,11 @@ exit 0
 
 %changelog
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
+- New: Settings can now restore a saved config backup. The Backup card lists
+  every saved backup, newest first, with its date and time. Restoring replaces
+  every account, data source and setting with those in the chosen backup, the
+  config that is live now is kept as a new backup first, and everyone is
+  signed out. Only an administrator can restore.
 - New: the Users page has an Export CSV button beside New user. It downloads
   every account in the same order as the table, with type, groups, created
   date, password state (set or must be changed, never the password), active

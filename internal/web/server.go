@@ -9,6 +9,7 @@ import (
 	"embed"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -148,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/audit/clear", s.handleAuditClear)
 	mux.HandleFunc("/api/users.csv", s.handleUsersCSV)
 	mux.HandleFunc("/api/backup", s.handleBackup)
+	mux.HandleFunc("/api/backup/restore", s.handleBackupRestore)
 
 	return s.guard(mux)
 }
@@ -408,11 +411,19 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
-	// The Backup card shows when the last config copy was made. Only the
-	// administrator sees the Settings page, so only she is told.
+	// The Backup card shows when the last config copy was made and which
+	// copies can be restored. Only the administrator sees the Settings page,
+	// so only she is told.
 	lastBackup := ""
+	backups := []map[string]any{}
 	if me.isAdmin() {
 		lastBackup = stamp(latestBackupTime())
+		for _, item := range listBackups() {
+			backups = append(backups, map[string]any{
+				"name": item.name,
+				"at":   stamp(item.at),
+			})
+		}
 	}
 
 	// The retention settings are applied before the history is read, so a run that
@@ -452,6 +463,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"company_name":         companyName,
 		"help_email":           helpEmail,
 		"last_backup":          lastBackup,
+		"backups":              backups,
 		"connections":          connections,
 		"scripts":              scripts,
 		"runs":                 visibleRuns,
@@ -1510,6 +1522,201 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: target})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target, "at": stamp(time.Now())})
+}
+
+// backupFile is one saved copy of the config: its name in the backups folder
+// and when it was made.
+type backupFile struct {
+	name string
+	at   time.Time
+}
+
+// listBackups lists the saved config copies, newest first. Only files with
+// the backup name count, and a name that is not a real backup name is never
+// listed, so the page can only offer what a restore will take. A folder that
+// cannot be read lists nothing.
+func listBackups() []backupFile {
+	dir, err := config.Dir()
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "backups"))
+	if err != nil {
+		return nil
+	}
+	out := []backupFile{}
+	for _, entry := range entries {
+		if entry.IsDir() || !validBackupName(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, backupFile{name: entry.Name(), at: info.ModTime()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
+	return out
+}
+
+// validBackupName says whether name is exactly a backup file name. It takes
+// no path, so a name from the page cannot step outside the backups folder.
+func validBackupName(name string) bool {
+	if filepath.Base(name) != name || !strings.HasPrefix(name, "config-") || !strings.HasSuffix(name, ".json") {
+		return false
+	}
+	_, err := time.Parse(backupNameTime, strings.TrimSuffix(strings.TrimPrefix(name, "config-"), ".json"))
+	return err == nil
+}
+
+// backupNameTime is the stamp inside a backup file name.
+const backupNameTime = "20060102-150405"
+
+type backupRestoreBody struct {
+	Name string `json:"name"`
+}
+
+// handleBackupRestore puts a saved copy back as the config. It is the harsh
+// twin of the backup: accounts, data sources and settings all return to that
+// moment, so the current config is copied first and is itself restorable.
+// The copy is read and checked as JSON before anything changes, and the
+// swap is the config's own save, an atomic rename. A backup that does not
+// parse changes nothing. Only an administrator may restore, the same rule
+// as making a backup.
+func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can restore a backup")
+		return
+	}
+	var body backupRestoreBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if !validBackupName(name) {
+		writeError(w, http.StatusBadRequest, "pick a backup from the list")
+		return
+	}
+
+	dir, err := config.Dir()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	path := filepath.Join(dir, "backups", name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, "that backup is not there any more")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "cannot read the backup: "+err.Error())
+		return
+	}
+	// The copy must be a config before it may replace the live one. Parsing
+	// proves the shape; Load below proves the rest, before the swap.
+	var probe json.RawMessage
+	if err := json.Unmarshal(data, &probe); err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		writeError(w, http.StatusBadRequest, "that backup is not a config file; nothing was restored")
+		return
+	}
+	backupPath := filepath.Join(dir, "config.json")
+	restored, err := config.Load(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "that backup is not a config file; nothing was restored")
+		return
+	}
+	// A restored config must still hold an administrator. EnsureAdmin makes
+	// the built-in one only when there is none at all; the check below then
+	// still applies to what it made. hasAdmin looks at the loaded users.
+	if _, changed := restored.EnsureAdmin(); changed {
+		// EnsureAdmin wrote an account into the loaded copy only; the live
+		// file gets it when the copy is saved as the live config below.
+	}
+	hasAdmin := false
+	for _, user := range restored.Users {
+		if user.Role == config.RoleAdmin {
+			hasAdmin = true
+			break
+		}
+	}
+	if !hasAdmin {
+		writeError(w, http.StatusBadRequest, "that backup has no administrator account; nothing was restored")
+		return
+	}
+
+	// Keep the config that is live now, with the same naming, so a restore
+	// can be undone by restoring again. The name must be fresh: taking a new
+	// backup and restoring it within the same second would otherwise write
+	// over that backup instead of keeping a second copy.
+	backupDir := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err.Error())
+		return
+	}
+	current, err := os.ReadFile(backupPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot read the config: "+err.Error())
+		return
+	}
+	safetyName := "config-" + time.Now().Format(backupNameTime) + ".json"
+	for {
+		_, err := os.Stat(filepath.Join(backupDir, safetyName))
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot keep the current config before the restore: "+err.Error())
+			return
+		}
+		time.Sleep(1100 * time.Millisecond)
+		safetyName = "config-" + time.Now().Format(backupNameTime) + ".json"
+	}
+	if err := os.WriteFile(filepath.Join(backupDir, safetyName), current, 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot keep the current config before the restore: "+err.Error())
+		return
+	}
+
+	// The swap. The loaded copy remembers the backup file, so point its Save
+	// at the live config first. The server then works from the copy, and its
+	// own save there is the same atomic rename every other save uses. The
+	// window is held so no other save can read the old config midway.
+	restored.SetPath(backupPath)
+	s.mu.Lock()
+	s.cfg = restored
+	if err := s.cfg.Save(); err != nil {
+		s.mu.Unlock()
+		writeError(w, http.StatusInternalServerError, "cannot write the restored config: "+err.Error())
+		return
+	}
+	s.mu.Unlock()
+
+	// The restored config brings its own sign-in rules and accounts. Locks
+	// said nothing about who may sign in, so they stand; the window follows
+	// the restored setting. Every signed-in browser holds a session for an
+	// account list that may no longer exist, so all sessions end. The admin
+	// who restored signs in again with the restored password.
+	lockMinutes := restored.SigninLockMinutes
+	if lockMinutes <= 0 {
+		lockMinutes = config.DefaultSigninLockMinutes
+	}
+	s.attempts.setWindow(time.Duration(lockMinutes) * time.Minute)
+	s.endAllSessions()
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup restored", Detail: name})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name, "kept": safetyName})
+}
+
+// endAllSessions ends every signed-in browser. Used when the account list
+// itself changes under them, as a restore does.
+func (s *Server) endAllSessions() {
+	s.sessionMu.Lock()
+	s.sessions = map[string]session{}
+	s.sessionMu.Unlock()
 }
 
 // latestBackupTime is when the newest config copy was made, from the backup

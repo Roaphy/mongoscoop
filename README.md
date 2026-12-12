@@ -319,6 +319,12 @@ runs, and a **Delete** there removes the run, and its file, for its owner too.
 beside it, says the path, and the card shows the date and time of the latest
 backup under the hint (or “No backup saved yet.”).
 
+**Restore backup** puts one of the saved copies back: pick it in the list and
+confirm. Every account, data source and setting returns to that moment, and
+everyone is signed out. The config that is live now is kept as a new backup
+first, so a restore can be undone by restoring that copy. Only an
+administrator can restore, and a file that is not a config changes nothing.
+
 ## Activity
 
 The **Activity** page is the administrator's log of what happened on the

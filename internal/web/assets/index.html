@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.1.1h" />
+<link rel="stylesheet" href="/assets/style.css?v=3.1.1i" />
 </head>
 <body>
 <header class="topbar">
@@ -354,6 +354,11 @@
         </div>
         <p class="hint form-hint">The backup holds every account, data source and setting, and the passwords hashed. Keep it somewhere safe.</p>
         <p id="backup-last" class="hint form-hint"></p>
+        <div class="row wrap form-actions">
+          <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
+          <button id="settings-restore" class="ghost" type="button">Restore backup</button>
+        </div>
+        <p class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
         <p id="backup-status" class="status"></p>
       </section>
     </section>
@@ -542,6 +547,6 @@
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.1.1h"></script>
+<script src="/assets/app.js?v=3.1.1i"></script>
 </body>
 </html>

@@ -311,6 +311,11 @@ func Load(path string) (*Config, error) {
 // Path is the file Save writes.
 func (c *Config) Path() string { return c.path }
 
+// SetPath points Save at path. A restore loads a backup file and then saves
+// it as the live config, so the loaded copy must forget the backup path and
+// take the live one; no other caller needs this.
+func (c *Config) SetPath(path string) { c.path = filepath.Clean(path) }
+
 func (c *Config) normalize() {
 	if c.Version == 0 {
 		c.Version = 1

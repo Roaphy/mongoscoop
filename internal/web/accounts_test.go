@@ -739,6 +739,116 @@ func TestBackupCopiesTheConfig(t *testing.T) {
 	}
 }
 
+// A restore puts a saved copy back: the config returns to that moment,
+// everyone is signed out, and the config that was live is kept as a new
+// backup first. A bad name or a file that is not a config changes nothing,
+// and a standard user cannot restore at all.
+func TestRestoreBackup(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	sara := savedUser(t, handler, "sara", "sales")
+
+	// The state lists the backups for the administrator, newest first.
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"backups":[]`) {
+		t.Fatalf("the state with no backup does not list an empty list: %s", state)
+	}
+
+	// Make the backup that will be restored. It holds sara and no later.
+	recorder := boss.post(t, "/api/backup", `{}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the backup: %d %s", recorder.Code, recorder.Body)
+	}
+	var made struct {
+		Path string `json:"path"`
+		At   string `json:"at"`
+	}
+	if err := jsonUnmarshal(recorder.Body.Bytes(), &made); err != nil {
+		t.Fatal(err)
+	}
+	backupName := filepath.Base(made.Path)
+	state := boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"name":"`+backupName+`"`) {
+		t.Fatalf("the state does not list the backup: %s", state)
+	}
+
+	// Change the live config after the backup: a new account appears.
+	if recorder := boss.post(t, "/api/user", `{"username":"later","password":"later-temp-pass","role":"user","groups":["public"]}`); recorder.Code != http.StatusOK {
+		t.Fatalf("make the later account: %d %s", recorder.Code, recorder.Body)
+	}
+
+	// A standard user cannot restore, and bad names change nothing.
+	if recorder := sara.post(t, "/api/backup/restore", `{"name":`+`"`+backupName+`"}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("a standard user restoring: %d %s", recorder.Code, recorder.Body)
+	}
+	for _, bad := range []string{
+		``, `../config.json`, `config-20260101-000000.json`, `config-not-a-date.json`, `config.json`,
+	} {
+		body := fmt.Sprintf(`{"name":%q}`, bad)
+		if recorder := boss.post(t, "/api/backup/restore", body); recorder.Code != http.StatusBadRequest && recorder.Code != http.StatusNotFound {
+			t.Errorf("restore of %q: %d %s, want a refusal", bad, recorder.Code, recorder.Body)
+		}
+	}
+	// A file with a backup name that is not a config is refused whole.
+	dir := os.Getenv("MONGOSCOOP_HOME")
+	badPath := filepath.Join(dir, "backups", "config-20260101-000000.json")
+	if err := os.WriteFile(badPath, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if recorder := boss.post(t, "/api/backup/restore", `{"name":"config-20260101-000000.json"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("restoring a file that is not a config: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"username":"later"`) {
+		t.Fatalf("the refused restores changed the live config: %s", state)
+	}
+
+	// The good restore. The current config is kept first, every session
+	// ends, and the page state after no longer holds the later account.
+	// The bad-name file above counts as a backup file too, so the count
+	// starts from what is there now.
+	before := len(listBackups())
+	recorder = boss.post(t, "/api/backup/restore", `{"name":"`+backupName+`"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the restore: %d %s", recorder.Code, recorder.Body)
+	}
+	var restored struct {
+		OK   bool   `json:"ok"`
+		Name string `json:"name"`
+		Kept string `json:"kept"`
+	}
+	if err := jsonUnmarshal(recorder.Body.Bytes(), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.OK || restored.Name != backupName || restored.Kept == "" {
+		t.Fatalf("the restore answer: %s", recorder.Body)
+	}
+	if keptData, err := os.ReadFile(filepath.Join(dir, "backups", restored.Kept)); err != nil || !strings.Contains(string(keptData), "later") {
+		t.Errorf("the config before the restore was not kept: %v", err)
+	}
+	if got := len(listBackups()); got != before+1 {
+		t.Errorf("backups after the restore = %d, want %d", got, before+1)
+	}
+	if recorder := boss.get(t, "/api/state"); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("the old session after the restore: %d %s, want signed out", recorder.Code, recorder.Body)
+	}
+	// The restored config holds sara, not later, and the file on disk agrees.
+	boss2 := login(t, handler, DefaultUsername, testPassword)
+	state = boss2.get(t, "/api/state").Body.String()
+	if strings.Contains(state, `"username":"later"`) {
+		t.Errorf("the restored config still holds the later account: %s", state)
+	}
+	if !strings.Contains(state, `"username":"sara"`) {
+		t.Errorf("the restored config lost sara: %s", state)
+	}
+	live, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(live), `"username": "later"`) || strings.Contains(string(live), "later-temp-pass") {
+		t.Error("the live config file still holds the later account")
+	}
+	_ = server
+}
+
 // The open channel tells a replaced browser at once, and the channel itself does
 // not keep a session alive.
 func TestLiveChannelTellsAReplacedBrowser(t *testing.T) {
