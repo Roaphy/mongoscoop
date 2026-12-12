@@ -41,6 +41,11 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     that kept the old page script. The row action now checks the
     refreshed list before it shows the green line, and the page script is
     no longer cached. A failed refresh now says to reload the page.
+  * Fixed: the Active tick box in the New user and Edit user forms was
+    badly laid out. It sat inside the two-column field grid, so the box
+    and its word were split apart. It now has its own row under the text
+    fields, in the same tick-box style as the other boxes, with a short
+    hint under it.
   * Changed: a locked account now shows that the lock is timed, with the
     time it opens by itself. The tag reads Locked (timed) and the clock
     time. The sign-in page says the same. An administrator can press

@@ -441,6 +441,14 @@ textarea.code {
 .checkbox { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--muted); }
 .checkbox input { width: 16px; height: 16px; accent-color: var(--accent); }
 
+/* Active in the user form: its own row under the text fields, so the box and
+   the word stay on one line at the same size as the other tick boxes. It is
+   not inside .fields, where every label is a grid cell and a tick box would
+   sit above its word. */
+.active-field { margin-top: 12px; }
+.active-check { color: var(--ink); font-weight: 550; }
+.active-check input { width: 17px; height: 17px; flex: none; }
+
 .status { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); min-height: 19px; }
 .status.good { color: var(--accent); }
 .status.bad { color: var(--danger); }

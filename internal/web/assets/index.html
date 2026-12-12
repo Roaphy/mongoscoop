@@ -433,7 +433,11 @@
               <option value="admin">Administrator</option>
             </select>
           </label>
-          <label class="check"><input type="checkbox" id="user-active" checked /> Active</label>
+        </div>
+
+        <div class="field active-field">
+          <label class="checkbox active-check"><input type="checkbox" id="user-active" checked /> <span>Active</span></label>
+          <span class="hint">Ticked means the account can sign in. Unticked stops sign-in, even with the right password. A new account starts ticked.</span>
         </div>
         <p class="hint form-hint">A <strong>standard user</strong> exports what is given to them. An <strong>administrator</strong> also adds data sources and accounts. Unticked <strong>Active</strong> stops the account from signing in, even with the right password.</p>
 
