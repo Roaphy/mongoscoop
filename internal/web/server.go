@@ -365,9 +365,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 				// Locked is a state of the sign-in rule, not of the account file:
 				// it clears by itself when the window passes. locked_until
 				// tells the page when, so it can show the release time and not
-				// only the word Locked.
+				// only the word Locked. waits_from says whether this account's
+				// tries also put some computer in its fifteen-minute wait, so
+				// the row can offer Unlock now even when the account itself is
+				// under the limit but the computer is not.
 				"locked":       s.attempts.userLocked(user.Username, signinAttempts),
 				"locked_until": stamp(lockedUntilTime(s.attempts, user.Username, signinAttempts)),
+				"waits_from":   s.attempts.userWaitsFrom(user.Username, signinAttempts),
 			})
 			for _, name := range user.Groups {
 				name = strings.TrimSpace(name)

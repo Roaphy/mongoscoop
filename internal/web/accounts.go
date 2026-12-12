@@ -356,10 +356,12 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A password from an administrator opens a locked account, so the person can
-	// sign in with the new one at once. Turning an account off is the same kind
+	// sign in with the new one at once. This clears the account tries and
+	// the tries for that name on each computer, so the computer wait does not
+	// block the new password either. Turning an account off is the same kind
 	// of act noted in the log: the line says which way it went.
 	if encoded != "" {
-		s.attempts.userCleared(username)
+		s.attempts.userTriesCleared(username)
 	}
 	detail := username + " (" + role + ")"
 	if !active {
@@ -377,7 +379,11 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleUserUnlock opens an account that was locked by failed sign-ins. It
-// clears the wrong tries only; the password stays as it is.
+// clears the wrong tries only; the password stays as it is. It also clears
+// the tries made for that account on each computer, because the per-computer
+// wait runs first at sign-in and would otherwise still refuse the person
+// after the account lock was opened. Tries for other names on the same
+// computer stay in place.
 func (s *Server) handleUserUnlock(w http.ResponseWriter, r *http.Request) {
 	me := viewerOf(r)
 	if !me.isAdmin() {
@@ -396,7 +402,7 @@ func (s *Server) handleUserUnlock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such account")
 		return
 	}
-	s.attempts.userCleared(user.Username)
+	s.attempts.userTriesCleared(user.Username)
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account unlocked", Detail: user.Username})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": user.Username})
 }

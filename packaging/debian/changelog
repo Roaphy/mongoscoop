@@ -57,6 +57,11 @@ mongoscoop (@VERSION@-1) jammy; urgency=medium
     Unlock now to release the lock at once; the server allows only an
     administrator to do that. This is the same lock as before, shown
     clearly. It opens by itself after fifteen minutes.
+  * Fixed: Unlock now opened only the account lock, so the person still
+    got too many sign-in tries from this computer and had to wait fifteen
+    minutes. Sign-in asks the computer first. Unlock now now also clears
+    that account's tries from the computer wait. Tries for other
+    accounts on the same computer stay in place.
   * Changed: the Users table now has a button in each row to turn an
     account on or off. Activate is green, Deactivate is a quiet red
     ghost, and the status shows Active, Not active, and Locked as

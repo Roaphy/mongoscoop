@@ -950,12 +950,16 @@ function renderUsers() {
     password.textContent = user.must_change_password ? "must be changed" : "set";
     row.append(password);
 
-    // Two different stops, with two different buttons:
+    // Two different stops, with two different locks under them:
     // - Not active: an administrator turned the account off. The button
     //   here turns it on again; Edit has the same tick box.
-    // - Locked (timed): too many wrong passwords. It opens by itself when
-    //   the tries leave the fifteen-minute window; the tag shows the time.
-    //   Unlock now opens it at once, for an administrator only.
+    // - Locked (timed): too many wrong passwords for the account. It
+    //   opens by itself when the tries leave the fifteen-minute window;
+    //   the tag shows the time.
+    // - Wait from this computer: the same tries from one address also put
+    //   that computer in its wait. Sign-in asks the computer first, so
+    //   Unlock now must clear both locks or the person still cannot sign
+    //   in. The tag says so, for an administrator only.
     // An active account gets a Deactivate button, so turning it off is one
     // click in the row, not a hunt through the form.
     const inactive = user.active === false;
@@ -968,13 +972,20 @@ function renderUsers() {
     // treated as active, which is also what the server sends for old rows.
     stateBadge.textContent = inactive ? "Not active" : "Active";
     badges.append(stateBadge);
-    if (user.locked) {
+    if (user.locked || user.waits_from) {
       const lockBadge = document.createElement("span");
       lockBadge.className = "badge locked";
       const until = formatStamp(user.locked_until);
-      lockBadge.textContent = until ? "Locked (timed) · opens " + until : "Locked (timed)";
+      const waits = Boolean(user.waits_from);
+      if (user.locked) {
+        lockBadge.textContent = until ? "Locked (timed) · opens " + until : "Locked (timed)";
+      } else {
+        lockBadge.textContent = "Wait from this computer";
+      }
       lockBadge.title = until
-        ? "Too many wrong passwords. This opens by itself at " + until + "; Unlock now releases it at once. Only an administrator can unlock."
+        ? "Too many wrong passwords. This opens by itself at " + until + "; Unlock now releases it at once" +
+          (waits ? " and clears this account's tries from the computer wait too" : "") +
+          ". Only an administrator can unlock."
         : "Too many wrong passwords. This opens by itself in about fifteen minutes; Unlock now releases it at once.";
       badges.append(lockBadge);
     }
@@ -1002,15 +1013,15 @@ function renderUsers() {
       buttons.append(toggle);
     }
 
-    if (user.locked) {
+    if (user.locked || user.waits_from) {
       const unlock = document.createElement("button");
       unlock.type = "button";
       unlock.className = "mini primary";
       const until = formatStamp(user.locked_until);
       unlock.textContent = "Unlock now";
       unlock.title = until
-        ? "Release this timed lock now, before " + until + ". The lock also opens by itself then. Only an administrator can do this."
-        : "Release this timed lock now. It also opens by itself in about fifteen minutes.";
+        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in. The lock also opens by itself then. Only an administrator can do this."
+        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.";
       unlock.addEventListener("click", () => unlockUser(user));
       buttons.append(unlock);
     }
@@ -1327,12 +1338,14 @@ async function setUserActive(user, active, button) {
   }
 }
 
-// Unlock now releases a timed lock at once. It does not change the password.
+// Unlock now releases the timed locks at once: the account lock and this
+// account's tries in the per-computer wait. It does not change the password.
 // The server allows only an administrator; this button is shown to one desk.
 async function unlockUser(user) {
   const status = byId("user-status");
   const question = "Unlock " + user.username + " now?" +
-    " The timed lock will open by itself in about fifteen minutes.";
+    " This also clears this account's tries from the computer wait." +
+    " The timed locks will open by themselves in about fifteen minutes.";
   if (!window.confirm(question)) return;
   try {
     await api("/api/user/unlock", { username: user.username });

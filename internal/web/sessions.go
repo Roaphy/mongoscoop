@@ -337,17 +337,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// One computer cannot try passwords without end.
+	// One computer cannot try passwords without end. This lock runs first, so
+	// its message names the wait and the release time; an administrator's
+	// Unlock now also clears the tries made for that account from computers.
 	host := remoteHost(r)
 	typed := strings.TrimSpace(body.Username)
-	if !s.attempts.allowed(host, s.signinAttempts()) {
+	if until, blocked := s.attempts.hostLockedUntil(host, s.signinAttempts()); blocked {
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host})
-		writeError(w, http.StatusTooManyRequests, "too many sign-in tries from this computer; wait fifteen minutes")
+		writeError(w, http.StatusTooManyRequests, "too many sign-in tries from this computer; it opens by itself at "+stamp(until)+" (about fifteen minutes), or an administrator can press Unlock now for this account in Users")
 		return
 	}
 	user, ok := s.findUser(typed)
 	if !ok {
-		s.attempts.failed(host)
+		s.attempts.hostFailed(host, typed)
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
 		return
@@ -362,7 +364,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.checkPassword(user, body.Password) {
-		s.attempts.failed(host)
+		s.attempts.hostFailed(host, user.Username)
 		s.attempts.userFailed(user.Username)
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")

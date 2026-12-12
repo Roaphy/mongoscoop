@@ -2,9 +2,66 @@ package web
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
+
+// Unlock now must clear both locks at once. Sign-in asks the computer first,
+// so opening only the account lock leaves the person still refused with
+// "too many sign-in tries from this computer". The tries are kept under the
+// typed name, so clearing one account leaves the other names on the same
+// computer still waiting.
+func TestUnlockNowClearsTheComputerWaitToo(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	savedUser(t, handler, "sara", "sales")
+	savedUser(t, handler, "omar", "ops")
+	server.cfg.SigninAttempts = 3
+
+	// Three wrong passwords for sara from one computer: both locks trip.
+	for i := 0; i < 3; i++ {
+		server.attempts.hostFailed("198.51.100.7", "sara")
+		server.attempts.userFailed("sara")
+	}
+	// One try for another name from the same computer stays in place.
+	server.attempts.hostFailed("198.51.100.7", "omar")
+
+	if _, blocked := server.attempts.hostLockedUntil("198.51.100.7", 3); !blocked {
+		t.Fatal("the computer wait did not trip")
+	}
+	if !server.attempts.userLocked("sara", 3) {
+		t.Fatal("the account lock did not trip")
+	}
+	if !server.attempts.userWaitsFrom("sara", 3) || server.attempts.userWaitsFrom("omar", 3) {
+		t.Error("the wait tags do not match the tries")
+	}
+
+	state := boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"waits_from":true`) {
+		t.Errorf("the list does not say sara's tries put a computer in its wait: %s", state)
+	}
+
+	if recorder := boss.post(t, "/api/user/unlock", `{"username":"sara"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("unlock now: %d %s", recorder.Code, recorder.Body)
+	}
+
+	if server.attempts.userLocked("sara", 3) {
+		t.Error("the account lock stayed after unlock now")
+	}
+	if _, blocked := server.attempts.hostLockedUntil("198.51.100.7", 3); blocked {
+		t.Error("the computer wait stayed after unlock now")
+	}
+	if got := server.attempts.allowed("198.51.100.7", 3); !got {
+		t.Error("the computer still refuses tries after unlock now")
+	}
+	// Omar's single try is still counted; his wait is his own to serve.
+	server.attempts.hostFailed("198.51.100.7", "omar")
+	server.attempts.hostFailed("198.51.100.7", "omar")
+	if _, blocked := server.attempts.hostLockedUntil("198.51.100.7", 3); !blocked {
+		t.Error("unlocked sara also cleared omar's tries from the same computer")
+	}
+}
 
 // A lock belongs to the fifteen-minute window: a try from before it does not
 // hold the account any more.

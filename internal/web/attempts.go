@@ -11,18 +11,27 @@ import (
 // attemptLog counts failed sign-ins per address, so one browser cannot try
 // passwords without end, and per account, so an account that is guessed at is
 // locked for an administrator to open again. It looks at the last fifteen
-// minutes only.
+// minutes only. Each failed try keeps the account name with it, so an
+// administrator's Unlock now can clear exactly the tries made for that
+// account and leave the tries for other names on the same computer alone.
 type attemptLog struct {
 	mu     sync.Mutex
-	tries  map[string][]time.Time
 	people map[string][]time.Time
+	tries  map[string][]attemptTry
+}
+
+// attemptTry is one failed sign-in from a computer: when, and for which
+// typed name. The name is kept with the try, never the password.
+type attemptTry struct {
+	at       time.Time
+	username string
 }
 
 // attemptWindow is how far back a failed try counts.
 const attemptWindow = 15 * time.Minute
 
 func newAttemptLog() *attemptLog {
-	return &attemptLog{tries: map[string][]time.Time{}, people: map[string][]time.Time{}}
+	return &attemptLog{people: map[string][]time.Time{}, tries: map[string][]attemptTry{}}
 }
 
 // remoteHost is the address a request came from, without its port.
@@ -42,18 +51,37 @@ func (a *attemptLog) allowed(host string, limit int) bool {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return len(a.recent(a.tries, host)) < limit
+	return len(a.recentTries(host)) < limit
 }
 
-// failed records one failed try from an address.
-func (a *attemptLog) failed(host string) {
+// hostLockedUntil says when this computer's wait opens by itself, the same
+// count rule as the account lock but on the tries that came from one address.
+func (a *attemptLog) hostLockedUntil(host string, limit int) (time.Time, bool) {
+	if limit <= 0 || host == "" {
+		return time.Time{}, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	got := a.recentTries(host)
+	if len(got) < limit {
+		return time.Time{}, false
+	}
+	return got[len(got)-limit].at.Add(attemptWindow), true
+}
+
+// hostFailed records one failed try from an address, for the typed name.
+func (a *attemptLog) hostFailed(host string, username string) {
 	if host == "" {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.tries[host] = append(a.recent(a.tries, host), time.Now())
+	a.tries[host] = append(a.recentTries(host), attemptTry{at: time.Now(), username: foldName(username)})
 }
+
+// failed records one failed try from an address. Kept for the older call
+// sites and tests that care only about the address.
+func (a *attemptLog) failed(host string) { a.hostFailed(host, "") }
 
 // cleared forgets an address after a good sign-in, so a mistyped password does
 // not stay against the person who got it right.
@@ -64,6 +92,65 @@ func (a *attemptLog) cleared(host string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.tries, host)
+}
+
+// userWaitsFrom says whether clearing this account's tries would open a
+// computer that is in its wait. The computer must be at the limit, hold
+// tries for this name, and fall under the limit without them. One stray try
+// for a name on a computer that other names filled does not count, because
+// Unlock now for that name would not let the person sign in.
+func (a *attemptLog) userWaitsFrom(username string, limit int) bool {
+	if limit <= 0 || username == "" {
+		return false
+	}
+	key := foldName(username)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for host := range a.tries {
+		got := a.recentTries(host)
+		if len(got) < limit {
+			continue
+		}
+		mine, other := 0, 0
+		for _, try := range got {
+			if try.username == key {
+				mine++
+			} else {
+				other++
+			}
+		}
+		if mine > 0 && other < limit {
+			return true
+		}
+	}
+	return false
+}
+
+// userTriesCleared forgets the tries for one account: the account lock and,
+// on every computer that tried it, the tries kept under that name. Tries for
+// other names on the same computer stay, so one account's unlock cannot
+// open the computer's wait for everyone.
+func (a *attemptLog) userTriesCleared(username string) {
+	key := foldName(username)
+	if key == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.people, key)
+	for host, list := range a.tries {
+		kept := list[:0]
+		for _, try := range list {
+			if try.username != key {
+				kept = append(kept, try)
+			}
+		}
+		if len(kept) == 0 {
+			delete(a.tries, host)
+		} else {
+			a.tries[host] = kept
+		}
+	}
 }
 
 // userLocked says whether an account has taken too many wrong passwords in the
@@ -139,6 +226,24 @@ func (a *attemptLog) recent(list map[string][]time.Time, key string) []time.Time
 		delete(list, key)
 	} else {
 		list[key] = kept
+	}
+	return kept
+}
+
+// recentTries is recent for the per-computer list. The caller holds the lock.
+func (a *attemptLog) recentTries(host string) []attemptTry {
+	cutoff := time.Now().Add(-attemptWindow)
+	list := a.tries[host]
+	kept := list[:0]
+	for _, try := range list {
+		if try.at.After(cutoff) {
+			kept = append(kept, try)
+		}
+	}
+	if len(kept) == 0 {
+		delete(a.tries, host)
+	} else {
+		a.tries[host] = kept
 	}
 	return kept
 }
