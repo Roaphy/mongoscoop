@@ -1536,8 +1536,10 @@ byId("conn-save").addEventListener("click", async () => {
   try {
     const answer = await api("/api/connection", payload);
     await loadState(answer.id, editing.scriptId);
-    openSourceForm(answer.id);
-    setStatus(byId("source-status"), "Saved.", "good");
+    // A save ends the edit: close the form and say so where the list is, so
+    // the next step is the table, not the same boxes again.
+    closeSourceForm();
+    setStatus(byId("sources-status"), "Saved “" + payload.name + "”.", "good");
   } catch (error) {
     setStatus(byId("source-status"), error.message, "bad");
   }
