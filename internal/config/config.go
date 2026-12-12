@@ -79,6 +79,13 @@ const (
 	SharePublic  = "public"
 )
 
+// MaxConnectionName is the longest data source name the page holds. It is
+// long enough for a masked connection string such as
+// mongodb://user:***@host:27017/db?authSource=admin (about 60 letters),
+// and short enough that the name stays readable in the table and in the
+// menus.
+const MaxConnectionName = 80
+
 // Connection is one MongoDB server plus the login to use on it.
 type Connection struct {
 	ID           string `json:"id"`
@@ -492,7 +499,8 @@ func (c *Connection) normalize() {
 	c.Group = ""
 	c.Owner = ""
 	c.URIString = strings.TrimSpace(c.URIString)
-	c.Name = strings.TrimSpace(c.Name)
+	c.Name = maskConnectionName(strings.TrimSpace(c.Name))
+	c.Name = limitRunes(c.Name, MaxConnectionName)
 	if c.Name == "" {
 		if c.URIString != "" {
 			c.Name = uriHostLabel(c.URIString)
@@ -500,6 +508,7 @@ func (c *Connection) normalize() {
 			c.Name = c.Host
 		}
 	}
+	c.Name = limitRunes(c.Name, MaxConnectionName)
 }
 
 // URI is the connection string mongosh is started with: the same shape as
@@ -656,6 +665,42 @@ func checkURIString(raw string) (string, error) {
 		return "", errors.New("the connection string has no host")
 	}
 	return raw, nil
+}
+
+// limitRunes cuts s to n runes (letters as a person counts them), never in
+// the middle of a letter.
+func limitRunes(s string, n int) string {
+	if n < 0 {
+		n = 0
+	}
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return string(runes[:n])
+}
+
+// maskConnectionName hides a real password when a name is written as a
+// connection string. The page shows names to every signed-in user, so a name
+// such as mongodb://user:secret@host/db must become
+// mongodb://user:***@host/db. A masked name typed by the administrator
+// (mongodb://user:***@host/db) is already safe and passes as it is.
+func maskConnectionName(name string) string {
+	parsed, err := url.Parse(name)
+	if err != nil || parsed.User == nil {
+		return name
+	}
+	if _, hasPassword := parsed.User.Password(); !hasPassword {
+		return name
+	}
+	masked := parsed.User.Username() + ":***"
+	if scheme := strings.Index(name, "://"); scheme >= 0 {
+		prefix, remainder := name[:scheme+3], name[scheme+3:]
+		if at := strings.LastIndex(remainder, "@"); at >= 0 {
+			return strings.TrimSpace(prefix + masked + remainder[at:])
+		}
+	}
+	return name
 }
 
 // uriHostLabel is the readable part of a connection string, used as a name:

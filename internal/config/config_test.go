@@ -76,6 +76,34 @@ func TestURIKeepsDatabaseAndOptions(t *testing.T) {
 	}
 }
 
+func TestConnectionNameLimitAndMask(t *testing.T) {
+	// A masked connection string is a valid name, to the full 60 letters.
+	name := "mongodb://testuser:***@127.0.0.1:27017/sales?authSource=admin"
+	if len([]rune(name)) > MaxConnectionName {
+		t.Fatalf("the example name is %d letters, over the limit %d", len([]rune(name)), MaxConnectionName)
+	}
+	conn := Connection{Name: name}
+	conn.normalize()
+	if conn.Name != name {
+		t.Errorf("masked string name = %q, want %q", conn.Name, name)
+	}
+
+	// A name with a real password is masked, never held as typed.
+	conn = Connection{Name: "mongodb://testuser:testpass@127.0.0.1:27017/sales?authSource=admin"}
+	conn.normalize()
+	if strings.Contains(conn.Name, "testpass") || !strings.Contains(conn.Name, ":***@") {
+		t.Errorf("real password kept in the name: %q", conn.Name)
+	}
+
+	// A longer name is cut to the limit.
+	long := strings.Repeat("a", MaxConnectionName+25)
+	conn = Connection{Name: long}
+	conn.normalize()
+	if got := len([]rune(conn.Name)); got != MaxConnectionName {
+		t.Errorf("long name kept %d letters, want %d", got, MaxConnectionName)
+	}
+}
+
 func TestURIRejectsBadPort(t *testing.T) {
 	conn := Connection{Host: "localhost", Port: "not-a-port"}
 	if _, err := conn.URI(); err == nil {
