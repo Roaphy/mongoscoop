@@ -84,22 +84,25 @@ To go back, install the older package file the same way, so keep it before you
 upgrade. **Settings → Save a config backup** is worth one click before a big
 upgrade.
 
-### Upgrading from 3.0.0
+### What changes when you upgrade
 
-Nothing to change. 3.1.0 adds the Shape card on the Export page and the file
-type picker: the run is an Excel file unless **CSV file (.csv)** is picked. The Excel file keeps
-the type of every cell, so a code like `007` stays `007` and a long number keeps
-every digit.
+Nothing to change in the config, the accounts or the data. These are the
+changes a person notices after the upgrade:
 
-The Shape card now copies a field or the whole script, names the database in the
-query it writes, and offers **Order by**. A run belongs to the server: closing
-the page, or an idle sign-out, no longer stops it. A printed line of
-comma-separated values becomes one cell per value.
-
-The page stays signed in for the whole idle time, and a click, a key, a wheel, a
-mouse move or a touch counts as use, so a short idle time no longer signs a
-reader out. The accounts, the groups, the data sources, the scripts and the
-history are read as they are.
+- **3.1.0, from 3.0.0:** the **Shape** card on the Export page reads one
+  collection and shows its fields, and **Search by value** builds a query from
+  a click. The run is an Excel file unless **CSV file (.csv)** is picked, and
+  the Excel file keeps the type of every cell, so a code like `007` stays `007`
+  and a long number keeps every digit. A run belongs to the server: closing the
+  page, or an idle sign-out, no longer stops it. The page stays signed in for
+  the whole idle time, and a click, a key, a wheel, a mouse move or a touch
+  counts as use.
+- **3.0.0, from 2.0.0:** a data source that 2.0.0 gave to one person now
+  belongs to that person's first group, so the other people in that group can
+  use it too. After the upgrade, open each data source and untick the groups
+  that should not have it. A source whose person was deleted stays with the
+  administrators. An account made before 3.0.0 shows a dash for **Created**,
+  because the date was not kept, and the Activity page starts empty.
 
 ## First sign-in
 
@@ -202,17 +205,6 @@ account's history.
 
 Connections, scripts and runs saved by 1.1 have no owner, so they belong to the
 administrators until one is assigned in the owner menu.
-
-### Upgrading from 2.0.0
-
-A data source that 2.0.0 gave to one person now belongs to that person's first
-group, so the other people in that group can use it too. After the upgrade, open
-each data source and untick the groups that should not have it. A source whose
-person was deleted stays with the administrators.
-
-An account that was made before 3.0.0 shows a dash for **Created**: the date was
-not kept, and the page does not make one up. The Activity page starts empty on
-the first start.
 
 ## The MongoDB user
 
