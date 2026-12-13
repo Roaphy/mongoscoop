@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.27'
 
       - name: Vet
         run: go vet ./...
@@ -62,7 +62,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.27'
 
       # mongosh is not published on npm, and the apt repo trails the release, so
       # take the tarball from the index MongoDB publishes and check its sha256.
