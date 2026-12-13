@@ -115,6 +115,15 @@ exit 0
   login is still admin / admin.
 - Changed: the page and its files are named 3.1.2, so a browser cannot mix old and
   new files.
+- Fixed: `sudo mongoscoop passwd` now leaves config.json and secret.key with the
+  account that owns them, so the service can read the key. Before, root made both
+  and the service could not open a single saved password.
+- Fixed: a config backup now copies secret.key beside it, so the backups folder
+  opens its own passwords on another server.
+- Fixed: the README upgrade steps for Ubuntu and Debian use dpkg -i and
+  apt-get -f install, because apt-get install does nothing for the same version.
+- CI: test/security.sh names every security test, and CI fails when one of them
+  is deleted.
 - Docs: README has a Security section that lists these rules and what they stop.
 
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
