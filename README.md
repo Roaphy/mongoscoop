@@ -452,20 +452,20 @@ It runs `gofmt`, `go vet ./...`, `go test ./...`, and a syntax check of
 failing step and prints `ALL CHECKS PASSED` at the end. A red line is a stop, not
 a warning: nothing is committed, tagged or released while a check fails.
 
-## Security
+## Notes for the operator
 
-Loopback by default, and a POST from another origin is refused. One query runs at
-a time. Every data source is read only for now, so the tool itself stops a write
-before the script runs. A read-only login is a second wall behind it, and the
-"Are you sure?" prompt is only a reminder, not a permission check. The password
-is passed to `mongosh` in its
-command line, so `ps` on the host can see it during a run: another reason for a
-read-only login.
+- **No network calls of its own.** The only outbound connection is the `mongosh`
+  process talking to the server you configured. There is no telemetry and no
+  update check.
+- **Plain HTTP.** The page has no TLS of its own, so keep it on loopback or put
+  it behind a reverse proxy that ends TLS. Behind a proxy on this machine the
+  sign-in cookie turns `Secure` by itself.
+- **One query at a time,** so a reporting server is never hit by five browsers
+  at once.
+- **Read only, twice.** The tool stops a write before the script runs, and a
+  read-only MongoDB login is the second wall behind it.
 
-It makes no network calls of its own: the only outbound connection is the
-`mongosh` process talking to the server you configured. There is no telemetry and
-no update check. The page itself is plain HTTP with no TLS, so keep it on
-loopback or put it behind a reverse proxy that terminates TLS.
+The rules and what each one stops are in [Security](#security) above.
 
 ## Licence
 
