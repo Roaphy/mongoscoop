@@ -142,11 +142,8 @@ func commandGUI(args []string) error {
 	ensureConfigFile(cfg)
 
 	address, listenPort := listenAddress(*bind, *port, cfg)
-	if !isLoopback(address) && defaultLoginInUse(password, cfg) {
-		// admin / admin on a page other machines can reach is a door left open
-		// until someone walks past it, so the server does not open the port
-		// until a password is set.
-		return fmt.Errorf("refusing to listen on %s with the default admin / admin login: set a password first with `mongoscoop passwd`, or start with --token / MONGOSCOOP_TOKEN", address)
+	if err := publicBindProblem(address, password, cfg); err != nil {
+		return err
 	}
 	server, err := web.New(cfg, password, version)
 	if err != nil {
@@ -336,6 +333,16 @@ func isLoopback(address string) bool {
 	}
 	ip := net.ParseIP(address)
 	return ip != nil && ip.IsLoopback()
+}
+
+// publicBindProblem says why the page may not open a public address while the
+// first sign-in is still admin / admin. Such a page is a door left open until
+// someone walks past it, so the server does not open the port at all.
+func publicBindProblem(address, token string, cfg *config.Config) error {
+	if isLoopback(address) || !defaultLoginInUse(token, cfg) {
+		return nil
+	}
+	return fmt.Errorf("refusing to listen on %s with the default admin / admin login: set a password first with `mongoscoop passwd`, or start with --token / MONGOSCOOP_TOKEN", address)
 }
 
 // defaultLoginInUse reports whether the first sign-in still uses admin / admin.

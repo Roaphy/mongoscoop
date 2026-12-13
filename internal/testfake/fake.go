@@ -7,6 +7,7 @@
 package testfake
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -56,6 +57,17 @@ func Main() int {
 	case strings.Contains(script, "FAKE_FAIL"):
 		fmt.Fprintln(os.Stderr, "MongoServerError: Authentication failed.")
 		return 1
+	case strings.Contains(script, "FAKE_ARGS"):
+		// The arguments and the first script line, so a test can prove that the
+		// connection string stays out of the process arguments.
+		first := strings.SplitN(strings.TrimSpace(script), "\n", 2)[0]
+		row, _ := json.Marshal([]map[string]string{{
+			"args":    strings.Join(os.Args[1:], " | "),
+			"connect": first,
+		}})
+		fmt.Println(columns + `["args","connect"]`)
+		fmt.Println(rows + string(row))
+		return 0
 	case strings.Contains(script, "listDatabases"):
 		fmt.Println(`["admin","sales","warehouse"]`)
 		return 0

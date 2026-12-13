@@ -1,0 +1,242 @@
+package web
+
+import (
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// serveWith sends one request the test builds itself, so it can set the address
+// the request came from and the TLS state, which a plain httptest request does
+// not control.
+func serveWith(t *testing.T, handler http.Handler, method, path, body string, tweak func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	if tweak != nil {
+		tweak(request)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// Every answer carries the browser rules, the sign-in page included, so a page
+// from another site can neither frame this one nor run a script in it.
+func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
+	handler := newServer(t, "")
+	chosen := admin(t, handler)
+
+	pages := []struct {
+		name     string
+		recorder *httptest.ResponseRecorder
+	}{
+		{"sign-in page", chosen.do(t, http.MethodGet, "/login", "", nil)},
+		{"main page", chosen.get(t, "/")},
+		{"stylesheet", chosen.get(t, "/assets/style.css")},
+		{"state", chosen.get(t, "/api/state")},
+	}
+	for _, page := range pages {
+		header := page.recorder.Header()
+		if got := header.Get("Content-Security-Policy"); !strings.Contains(got, "script-src 'self'") ||
+			!strings.Contains(got, "frame-ancestors 'none'") || !strings.Contains(got, "object-src 'none'") ||
+			!strings.Contains(got, "base-uri 'none'") {
+			t.Errorf("%s: Content-Security-Policy = %q", page.name, got)
+		}
+		if got := header.Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s: X-Frame-Options = %q", page.name, got)
+		}
+		if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", page.name, got)
+		}
+		if got := header.Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("%s: Referrer-Policy = %q", page.name, got)
+		}
+		if got := header.Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+			t.Errorf("%s: Cross-Origin-Opener-Policy = %q", page.name, got)
+		}
+		if got := header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+			t.Errorf("%s: Cross-Origin-Resource-Policy = %q", page.name, got)
+		}
+		if got := header.Get("Permissions-Policy"); !strings.Contains(got, "camera=()") {
+			t.Errorf("%s: Permissions-Policy = %q", page.name, got)
+		}
+	}
+}
+
+// The sign-in page holds no inline script, which is what lets the policy say
+// script-src 'self'. Its script is served as its own file.
+func TestSignInPageHasNoInlineScript(t *testing.T) {
+	handler := newServer(t, "")
+	page := signedOut(handler).get(t, "/login")
+	if page.Code != http.StatusOK {
+		t.Fatalf("the sign-in page = %d", page.Code)
+	}
+	body := page.Body.String()
+	if strings.Contains(body, "<script>") {
+		t.Error("the sign-in page still holds an inline script, which the policy would block")
+	}
+	if !strings.Contains(body, `src="/assets/login.js`) {
+		t.Error("the sign-in page does not load its script file")
+	}
+	script := signedOut(handler).get(t, "/assets/login.js")
+	if script.Code != http.StatusOK {
+		t.Fatalf("login.js = %d", script.Code)
+	}
+	if !strings.Contains(script.Body.String(), "login-form") {
+		t.Error("login.js does not hold the sign-in code")
+	}
+}
+
+// A post from another site is refused even when it names no Origin, because the
+// browser states the place it came from in Sec-Fetch-Site.
+func TestCrossSitePostIsRefused(t *testing.T) {
+	handler := newServer(t, "")
+	chosen := admin(t, handler)
+	body := `{"id":"20260101-000000-abcd"}`
+
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{
+		{"another site", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"another port on this host", map[string]string{"Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
+		{"an opaque origin", map[string]string{"Origin": "null"}, http.StatusForbidden},
+		{"another host in Origin", map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden},
+	}
+	for _, c := range cases {
+		recorder := chosen.do(t, http.MethodPost, "/api/script/delete", body, c.headers)
+		if recorder.Code != c.want {
+			t.Errorf("%s: %d %s", c.name, recorder.Code, recorder.Body)
+		}
+	}
+
+	// A same-origin post still reaches the handler: it answers "no such script"
+	// rather than the cross-origin refusal.
+	recorder := chosen.do(t, http.MethodPost, "/api/script/delete", body, map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if recorder.Code == http.StatusForbidden {
+		t.Errorf("a same-origin post was refused: %s", recorder.Body)
+	}
+}
+
+// One request holds one JSON value, so two ends of this code cannot read the
+// same bytes in two ways.
+func TestOneJSONValuePerRequest(t *testing.T) {
+	handler := newServer(t, "")
+	chosen := admin(t, handler)
+
+	recorder := chosen.post(t, "/api/script/delete", `{"id":"a"}{"id":"b"}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("two JSON values = %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), "one JSON value") {
+		t.Errorf("the answer does not name the problem: %s", recorder.Body)
+	}
+}
+
+// A name that does not exist and a wrong password give the same answer, so the
+// reply tells a stranger nothing about which accounts are real.
+func TestUnknownNameAndWrongPasswordLookTheSame(t *testing.T) {
+	handler := newServer(t, "")
+	stranger := signedOut(handler)
+
+	unknown := stranger.post(t, "/api/login", `{"username":"nobody","password":"wrong-one-1"}`)
+	wrong := stranger.post(t, "/api/login", `{"username":"admin","password":"wrong-one-1"}`)
+	if unknown.Code != http.StatusUnauthorized || wrong.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown name = %d, wrong password = %d", unknown.Code, wrong.Code)
+	}
+	if unknown.Body.String() != wrong.Body.String() {
+		t.Errorf("the two answers differ:\n%s\n%s", unknown.Body, wrong.Body)
+	}
+}
+
+// The sign-in cookie carries Secure over TLS, directly or through a proxy on
+// this machine, and not on plain HTTP, where a Secure cookie would never come
+// back.
+func TestSignInCookieIsSecureOverTLS(t *testing.T) {
+	handler := newServer(t, "")
+	loginBody := `{"username":"admin","password":"` + testPassword + `"}`
+
+	overTLS := serveWith(t, handler, http.MethodPost, "/api/login", loginBody, func(r *http.Request) {
+		r.TLS = &tls.ConnectionState{}
+	})
+	if cookie := answeredCookie(t, overTLS); !cookie.Secure {
+		t.Error("the cookie is not Secure on a TLS request")
+	}
+
+	behindProxy := serveWith(t, handler, http.MethodPost, "/api/login", loginBody, func(r *http.Request) {
+		r.RemoteAddr = "127.0.0.1:5555"
+		r.Header.Set("X-Forwarded-Proto", "https")
+	})
+	if cookie := answeredCookie(t, behindProxy); !cookie.Secure {
+		t.Error("the cookie is not Secure behind a proxy on this machine")
+	}
+
+	// A header from another machine proves nothing, so the flag stays off.
+	elsewhere := serveWith(t, handler, http.MethodPost, "/api/login", loginBody, func(r *http.Request) {
+		r.RemoteAddr = "203.0.113.9:5555"
+		r.Header.Set("X-Forwarded-Proto", "https")
+	})
+	if cookie := answeredCookie(t, elsewhere); cookie.Secure {
+		t.Error("a proxy header from another machine added Secure to a plain HTTP cookie")
+	}
+
+	plain := serveWith(t, handler, http.MethodPost, "/api/login", loginBody, nil)
+	if cookie := answeredCookie(t, plain); cookie.Secure {
+		t.Error("the cookie is Secure on plain HTTP, so the browser would never send it back")
+	}
+	if cookie := answeredCookie(t, plain); !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode {
+		t.Errorf("the cookie lost HttpOnly or SameSite: %+v", cookie)
+	}
+}
+
+// A new password needs twelve characters, with a letter and a digit or a symbol.
+func TestNewPasswordNeedsTwelveCharacters(t *testing.T) {
+	handler := newServer(t, "")
+	chosen := admin(t, handler)
+
+	short := chosen.post(t, "/api/user", `{"username":"shorty","password":"short-pass1"}`)
+	if short.Code != http.StatusBadRequest || !strings.Contains(short.Body.String(), "at least 12") {
+		t.Errorf("an 11-character password = %d %s", short.Code, short.Body)
+	}
+	good := chosen.post(t, "/api/user", `{"username":"longer","password":"longer-pass1"}`)
+	if good.Code != http.StatusOK {
+		t.Errorf("a 12-character password = %d %s", good.Code, good.Body)
+	}
+}
+
+// The sign-in lock counts the real client behind a proxy on this machine, and
+// ignores the header from anywhere else, so a stranger cannot pick the address
+// that is counted.
+func TestRemoteHostBehindAProxy(t *testing.T) {
+	cases := []struct {
+		name    string
+		addr    string
+		forward string
+		real    string
+		want    string
+	}{
+		{"plain request", "203.0.113.9:5555", "", "", "203.0.113.9"},
+		{"proxy on this machine", "127.0.0.1:5555", "198.51.100.7, 198.51.100.8", "", "198.51.100.8"},
+		{"proxy on IPv6 loopback", "[::1]:5555", "198.51.100.7", "", "198.51.100.7"},
+		{"real address header", "127.0.0.1:5555", "", "198.51.100.9", "198.51.100.9"},
+		{"a stranger's header is ignored", "203.0.113.9:5555", "198.51.100.7", "198.51.100.9", "203.0.113.9"},
+		{"garbage in the header", "127.0.0.1:5555", "not-an-address", "nonsense", "127.0.0.1"},
+	}
+	for _, c := range cases {
+		request := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+		request.RemoteAddr = c.addr
+		if c.forward != "" {
+			request.Header.Set("X-Forwarded-For", c.forward)
+		}
+		if c.real != "" {
+			request.Header.Set("X-Real-IP", c.real)
+		}
+		if got := remoteHost(request); got != c.want {
+			t.Errorf("%s: remoteHost = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
