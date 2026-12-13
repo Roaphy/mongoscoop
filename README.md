@@ -59,11 +59,16 @@ sources and the history stay where they are, in `/var/lib/mongoscoop`.
 sudo dnf -y upgrade ./mongoscoop-3.1.2-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo apt-get install -y ./mongoscoop_3.1.2_amd64.deb
+sudo dpkg -i ./mongoscoop_3.1.2_amd64.deb
+sudo apt-get -f install
 
 sudo systemctl restart mongoscoop
 mongoscoop --version
 ```
+
+On Ubuntu and Debian, `apt-get install` keeps the package that is already
+there when the version is the same, so it does nothing. `dpkg -i` puts the new
+file in place, and `apt-get -f install` finishes anything `dpkg` left open.
 
 The restart signs everyone out, because a session lives in memory. Nothing else
 is needed: the page and the API come from the binary, so the next reload shows
