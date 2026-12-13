@@ -29,6 +29,13 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # The security tests, named one by one. They run in the step above too;
+      # this step fails if one of them is deleted or renamed.
+      - name: Security tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash test/security.sh
+
       - name: Build
         run: go build ./...
 

@@ -41,6 +41,13 @@ echo "== go test"
 go test ./...
 echo "ok"
 
+# The security tests, named one by one, so the security part cannot shrink
+# without a line in a file saying so. `go test ./...` above has just run them;
+# run `bash test/security.sh` alone to run only those.
+echo "== security tests"
+bash test/security.sh --list-only
+echo "ok"
+
 # The page is plain JavaScript with no build step, so its syntax is checked with
 # whatever runtime this machine has. Without one, the step is skipped out loud.
 echo "== app.js syntax"
