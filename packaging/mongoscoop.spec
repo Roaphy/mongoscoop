@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.1
+Version:        3.1.2
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,27 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sun Dec 13 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.2-1
+- New: every answer carries a Content-Security-Policy that allows no inline
+  script, and the sign-in script is its own file.
+- New: saved data source passwords are sealed on disk with a key file beside
+  the config.
+- Changed: a password must now be 12 characters or more, with a letter and a
+  digit or a symbol.
+- Changed: mongosh starts with --nodb and reads the connection string from its
+  own script file, so no host and no password show in the process list.
+- Changed: the sign-in lock counts the real client behind a proxy on this
+  machine, and the cookie is Secure over TLS or behind a local HTTPS proxy.
+- Changed: the page will not open an address other machines can reach while
+  the login is still admin / admin.
+- Fixed: a wrong username answered faster than a wrong password, which told a
+  stranger which account names exist.
+- Fixed: one request could carry two JSON values.
+- Fixed: a CSV cell that begins with = or @ no longer runs as a formula in
+  Excel.
+- Fixed: --token now warns that it is visible in the process list.
+- Docs: README has a Security section for these rules.
+
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
 - New: Settings can now restore a saved config backup. The Backup card lists
   every saved backup, newest first, with its date and time. Restoring replaces

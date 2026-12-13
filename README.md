@@ -60,10 +60,10 @@ sources and the history stay where they are, in `/var/lib/mongoscoop`.
 
 ```bash
 # RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
-sudo dnf -y upgrade ./mongoscoop-3.1.1-1.el9.x86_64.rpm
+sudo dnf -y upgrade ./mongoscoop-3.1.2-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo apt-get install -y ./mongoscoop_3.1.1_amd64.deb
+sudo apt-get install -y ./mongoscoop_3.1.2_amd64.deb
 
 sudo systemctl restart mongoscoop
 mongoscoop --version
