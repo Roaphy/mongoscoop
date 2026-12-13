@@ -96,25 +96,26 @@ exit 0
 
 %changelog
 * Sun Dec 13 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.2-1
-- New: every answer carries a Content-Security-Policy that allows no inline
+- Security: every answer carries a Content-Security-Policy that allows no inline
   script, and the sign-in script is its own file.
-- New: saved data source passwords are sealed on disk with a key file beside
+- Security: saved data source passwords are sealed on disk with a key file beside
   the config.
-- Changed: a password must now be 12 characters or more, with a letter and a
-  digit or a symbol.
-- Changed: mongosh starts with --nodb and reads the connection string from its
-  own script file, so no host and no password show in the process list.
-- Changed: the sign-in lock counts the real client behind a proxy on this
-  machine, and the cookie is Secure over TLS or behind a local HTTPS proxy.
-- Changed: the page will not open an address other machines can reach while
-  the login is still admin / admin.
-- Fixed: a wrong username answered faster than a wrong password, which told a
-  stranger which account names exist.
-- Fixed: one request could carry two JSON values.
-- Fixed: a CSV cell that begins with = or @ no longer runs as a formula in
-  Excel.
-- Fixed: --token now warns that it is visible in the process list.
-- Docs: README has a Security section for these rules.
+- Security: mongosh starts with --nodb and takes the connection string from its own
+  private script, so no host and no password show in the process list.
+- Security: a password must now be 12 characters or more, with a letter and a digit
+  or a symbol.
+- Security: a wrong username no longer answers faster than a wrong password, so the
+  reply does not say which accounts exist.
+- Security: the sign-in lock counts the real client behind a proxy on this machine,
+  and the cookie is Secure over TLS or behind a local HTTPS proxy.
+- Security: a CSV cell that begins with = or @ no longer runs as a formula in Excel.
+- Security: one request may carry only one JSON value.
+- Security: --token now warns that it is visible in the process list.
+- Security: the page will not open an address other machines can reach while the
+  login is still admin / admin.
+- Changed: the page and its files are named 3.1.2, so a browser cannot mix old and
+  new files.
+- Docs: README has a Security section that lists these rules and what they stop.
 
 * Sat Dec 12 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.1-1
 - New: Settings can now restore a saved config backup. The Backup card lists

@@ -99,25 +99,43 @@ symbol.
 
 ## Security
 
-- **Data source passwords are sealed on disk.** `config.json` holds them in a
-  `password_enc` field, encrypted with `secret.key` beside it. Both files are
-  owned by the service account and readable by it alone. Keep `secret.key` with
-  the config: without it, the saved data source passwords must be typed again.
-- **The connection string stays out of the process list.** mongosh starts with
-  `--nodb` and reads the connection from its own script file, which only the
-  service account can read. Another user on the machine sees no host and no
-  password in `ps`.
-- **The page will not open a public address on `admin` / `admin`.** Set a stored
-  password with `mongoscoop passwd` first, or start with `MONGOSCOOP_TOKEN`.
-- **`--token` is visible in the process list.** Prefer `MONGOSCOOP_TOKEN` or
-  `mongoscoop passwd`; `--token` only prints a warning.
-- **A CSV cell cannot start a formula.** A value that begins with `=`, `@`, a
-  tab or a return, or with `+` or `-` and is not a number, is written with a
-  leading apostrophe, so Excel shows the text and runs nothing. The Excel file
-  holds text cells, so it needs no such mark.
-- **Behind a proxy,** a request from this machine may name the real client in
-  `X-Forwarded-For`, and `X-Forwarded-Proto: https` makes the sign-in cookie
-  `Secure`. Both are read only when the request comes from this machine.
+Mongo Scoop runs on a reporting server that holds production data. It is built
+so the data stays in and the passwords stay out of sight, without a new database,
+a new agent or a new service to guard.
+
+- **Read only by design.** Every script runs behind a write guard that stops
+  insert, update, delete, drop, `$out`, `$merge` and the admin commands, even
+  when the MongoDB login may write. A read-only login makes it stronger still.
+- **No password in the process list.** mongosh starts with `--nodb` and reads
+  the connection string from its own file, which only the service account can
+  read, so `ps` shows no host and no password.
+- **No password in clear text on disk.** `config.json` holds the data source
+  passwords sealed, with `secret.key` beside it; both belong to the service
+  account and to nobody else. Keep `secret.key` with the config: without it the
+  saved passwords must be typed again. Prefer `MONGOSCOOP_TOKEN` or
+  `mongoscoop passwd` over `--token`, which the command only warns about.
+- **Strict browser rules.** Every answer carries a Content-Security-Policy with
+  no inline script, no framing by another site, and no MIME guessing. The
+  sign-in page loads one small file of its own, so the rule needs no exception.
+- **A sign-in that resists guessing.** A password needs 12 characters. A wrong
+  name answers in the same time as a wrong password, so the page does not say
+  which accounts exist. Too many tries lock the account and the computer, the
+  message says when it opens, and an administrator can open it now. One session
+  per account, an idle sign-out, and a `Secure` cookie over TLS.
+- **A record of who did what.** The Activity page lists every sign-in, change,
+  export and refused try, and an administrator can take it as a CSV file.
+- **Safe defaults.** The page refuses to open an address other machines can
+  reach while the login is still `admin` / `admin`. Every API call needs a
+  session, a write from another site is refused, and no answer is cached.
+- **Exports that cannot run code.** A CSV cell that begins with `=`, `@`, a tab
+  or a return is written with a leading apostrophe, so Excel shows the text and
+  runs nothing. The Excel file holds text cells only.
+- **Behind a proxy,** the sign-in lock reads the real client from
+  `X-Forwarded-For`, and `X-Forwarded-Proto: https` makes the cookie `Secure`.
+  Both are read only when the request comes from this machine.
+- **Checked against OWASP.** The code was reviewed against the OWASP Top 10 and
+  the OWASP ASVS. Every gap found is fixed and covered by a test, so a later
+  change cannot quietly bring it back.
 
 ## Shape: the table definition MongoDB does not give you
 

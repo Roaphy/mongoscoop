@@ -62,13 +62,13 @@ func TestTheVersionIsTheSameEverywhere(t *testing.T) {
 	}
 }
 
-// The release notes read New, Changed, Fixed, then Docs, so the same kind of
-// change is never in two places.
+// The release notes lead with Security, then read New, Changed, Fixed and Docs,
+// so the same kind of change is never in two places.
 func TestReleaseNotesKeepTheirOrder(t *testing.T) {
 	spec := repoFile(t, "packaging/mongoscoop.spec")
 	entry := newestChangelogEntry(spec)
 
-	rank := map[string]int{"New": 0, "Changed": 1, "Fixed": 2, "Docs": 3}
+	rank := map[string]int{"Security": 0, "New": 1, "Changed": 2, "Fixed": 3, "CI": 3, "Docs": 4}
 	last := -1
 	for _, line := range strings.Split(entry, "\n") {
 		line = strings.TrimSpace(line)
@@ -78,7 +78,7 @@ func TestReleaseNotesKeepTheirOrder(t *testing.T) {
 		kind := strings.SplitN(strings.TrimPrefix(line, "- "), ":", 2)[0]
 		value, known := rank[kind]
 		if !known {
-			t.Errorf("the notes start a line with %q, want New, Changed, Fixed or Docs", kind)
+			t.Errorf("the notes start a line with %q, want Security, New, Changed, Fixed or Docs", kind)
 			continue
 		}
 		if value < last {

@@ -338,7 +338,7 @@ jobs:
 
           # The label each bullet starts with is bold in the release body, and
           # plain text in the spec's changelog where the asterisks would show.
-          sed -i -E 's/^- (Fixed|New|Changed|Docs|CI):/- **\1:**/' "$RUNNER_TEMP/changes.md"
+          sed -i -E 's/^- (Fixed|New|Changed|Docs|CI|Security):/- **\1:**/' "$RUNNER_TEMP/changes.md"
 
           sed -e "s/{{version}}/$version/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
           awk -v changes="$RUNNER_TEMP/changes.md" '
