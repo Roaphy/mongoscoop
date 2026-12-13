@@ -500,6 +500,10 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// Who owns the config now: the file, or the folder when this is the first
+	// write. Root keeps that owner on the new file, so `sudo mongoscoop passwd`
+	// does not leave a config the service cannot read.
+	who := ownerOf(c.path)
 	tmp := c.path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -511,6 +515,9 @@ func (c *Config) Save() error {
 		// an existing file keeps its own mode through the write above on some
 		// systems, so state it here as well
 		_ = os.Chmod(c.path, 0o600)
+	}
+	if err := handOver(c.path, who); err != nil {
+		return fmt.Errorf("cannot give %s to the account that owns it: %w", c.path, err)
 	}
 	return nil
 }

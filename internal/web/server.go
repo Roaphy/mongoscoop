@@ -1537,14 +1537,30 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err.Error())
 		return
 	}
+	// The copy holds the data source passwords sealed, so the key goes with it:
+	// the backups folder then opens on another server as well. The key is
+	// written first, so a failure leaves no half backup behind.
+	keyPath, err := config.CopyKeyTo(source, backupDir)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot copy the key beside the backup: "+err.Error())
+		return
+	}
 	name := "config-" + time.Now().Format("20060102-150405") + ".json"
 	target := filepath.Join(backupDir, name)
 	if err := os.WriteFile(target, data, 0o600); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: target})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target, "at": stamp(time.Now())})
+	detail := target
+	if keyPath != "" {
+		detail += " with " + filepath.Base(keyPath)
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: detail})
+	answer := map[string]any{"ok": true, "path": target, "at": stamp(time.Now())}
+	if keyPath != "" {
+		answer["key"] = keyPath
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // backupFile is one saved copy of the config: its name in the backups folder

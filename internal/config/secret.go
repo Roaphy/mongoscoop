@@ -51,6 +51,9 @@ func loadKey(configPath string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if len(data) == keySize {
+			// A key that root wrote before this rule existed belongs to root,
+			// and the service cannot read it: give it back to the config owner.
+			_ = handOver(path, ownerOf(configPath))
 			return data, nil
 		}
 		return nil, fmt.Errorf("%s does not hold a valid key; remove it to start again (the saved data source passwords must then be typed again)", path)
@@ -70,7 +73,39 @@ func loadKey(configPath string) ([]byte, error) {
 		return nil, fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	_ = os.Chmod(path, 0o600)
+	// `sudo mongoscoop passwd` makes the key as root. Hand it to the account
+	// that owns the config, or the service cannot read it and every saved
+	// password is lost to it.
+	if err := handOver(path, ownerOf(configPath)); err != nil {
+		return nil, fmt.Errorf("cannot give %s to the account that owns the config: %w", path, err)
+	}
 	return key, nil
+}
+
+// CopyKeyTo writes a copy of the key into dir, so a folder of config copies
+// opens its own passwords on another server. A config with no sealed password
+// has no key, and then there is nothing to copy.
+func CopyKeyTo(configPath, dir string) (string, error) {
+	source := keyFileFor(configPath)
+	data, err := os.ReadFile(source)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("cannot read %s: %w", source, err)
+	}
+	if len(data) != keySize {
+		return "", fmt.Errorf("%s does not hold a valid key", source)
+	}
+	target := filepath.Join(dir, keyName)
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return "", fmt.Errorf("cannot write %s: %w", target, err)
+	}
+	_ = os.Chmod(target, 0o600)
+	if err := handOver(target, ownerOf(configPath)); err != nil {
+		return "", fmt.Errorf("cannot give %s to the account that owns the config: %w", target, err)
+	}
+	return target, nil
 }
 
 // seal encrypts one value: a fresh nonce, then AES-GCM, then base64. The result

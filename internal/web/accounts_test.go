@@ -739,6 +739,65 @@ func TestBackupCopiesTheConfig(t *testing.T) {
 	}
 }
 
+// A backup carries the key beside it, so the backups folder opens its own
+// passwords on another server.
+func TestBackupCarriesTheKey(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	dir := os.Getenv("MONGOSCOOP_HOME")
+
+	// A data source with a password makes the key exist beside the config.
+	saveConnectionFor(t, boss, "Sales", "public")
+
+	recorder := boss.post(t, "/api/backup", `{}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the backup: %d %s", recorder.Code, recorder.Body)
+	}
+	var answer struct {
+		Path string `json:"path"`
+		Key  string `json:"key"`
+	}
+	if err := jsonUnmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Key == "" {
+		t.Fatal("the answer does not say where the key copy is")
+	}
+
+	live, err := os.ReadFile(filepath.Join(dir, "secret.key"))
+	if err != nil {
+		t.Fatalf("no key beside the config: %v", err)
+	}
+	copied, err := os.ReadFile(answer.Key)
+	if err != nil {
+		t.Fatalf("the key copy is not where it says: %v", err)
+	}
+	if string(live) != string(copied) {
+		t.Error("the key copy is not the live key")
+	}
+
+	// The folder alone opens: move the copy and the key to another place, as
+	// another server would receive them, and read the password there.
+	other := t.TempDir()
+	for _, source := range []string{answer.Path, answer.Key} {
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(other, filepath.Base(source)), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved, err := config.Load(filepath.Join(other, filepath.Base(answer.Path)))
+	if err != nil {
+		t.Fatalf("the backup does not open without the live config: %v", err)
+	}
+	sales, ok := moved.FindConnection("Sales")
+	if !ok || sales.Password != "testpass" {
+		t.Errorf("the password in the moved backup = %q, found = %v", sales.Password, ok)
+	}
+}
+
 // A restore puts a saved copy back: the config returns to that moment,
 // everyone is signed out, and the config that was live is kept as a new
 // backup first. A bad name or a file that is not a config changes nothing,
