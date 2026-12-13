@@ -171,9 +171,7 @@ func cacheable(next http.Handler) http.Handler {
 // only reaches the page and the password form.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
+		securityHeaders(w)
 
 		path := r.URL.Path
 		switch {
@@ -211,7 +209,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		// Every signed-in request hands the cookie back with a fresh life, so a
 		// person who keeps working is never sent to the sign-in page while the
 		// session is still in use.
-		s.writeSessionCookie(w, token)
+		s.writeSessionCookie(w, r, token)
 
 		user, ok := s.findUser(signedIn.username)
 		if !ok {
@@ -278,15 +276,40 @@ func passwordChangeAllowed(r *http.Request) bool {
 	}
 }
 
+// securityHeaders are the browser rules for every answer, the sign-in page
+// included: no page from another site may frame this one, run a script in it,
+// or read an answer, and the page may only load its own files. The page holds
+// no inline script, so script-src needs no exception.
+func securityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+			"img-src 'self' data:; font-src 'self'; connect-src 'self'; "+
+			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+}
+
 // sameOrigin refuses a form posted by another site to this port. A request with
 // no Origin header (curl, the CLI) has no browser session to abuse.
 func sameOrigin(r *http.Request) bool {
+	// The browser states where the request came from in Sec-Fetch-Site, and a
+	// page cannot change it. A request from another site, or from another port
+	// on this host, is refused even when Origin is missing.
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "cross-site", "same-site":
+		return false
+	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil {
+	if err != nil || parsed.Host == "" {
+		// "null" is an opaque origin: a sandboxed frame, or a file on disk.
 		return false
 	}
 	return strings.EqualFold(parsed.Host, r.Host)
@@ -1828,6 +1851,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
 	if err := decoder.Decode(into); err != nil {
 		writeError(w, http.StatusBadRequest, "cannot read the request: "+err.Error())
+		return false
+	}
+	// One request is one JSON value. A second value after it is refused, so
+	// two ends of this code cannot read the same bytes in two ways.
+	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "the request must hold one JSON value")
 		return false
 	}
 	return true

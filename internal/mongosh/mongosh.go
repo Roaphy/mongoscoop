@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -103,7 +104,7 @@ func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) 
 	// only read, whatever the caller asked for. Set it here, not at each call
 	// site, so a new caller cannot forget it and end up writable by mistake.
 	r.ReadOnly = true
-	script := prelude + "\n"
+	script := connectLine(uri) + "\n" + prelude + "\n"
 	if r.ReadOnly {
 		script += guardPrelude + "\n"
 	}
@@ -111,13 +112,46 @@ func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) 
 	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		return nil, err
 	}
-	return r.exec(ctx, uri, text, "--quiet", "--file", path)
+	return r.exec(ctx, uri, text, fileArgs(path)...)
+}
+
+// connectLine is the first line of every script: it opens the connection from
+// inside the file. The connection string is written here, never on the command
+// line, because another user on this machine can read the arguments of a running
+// process but not a private file of this account.
+func connectLine(uri string) string {
+	quoted, err := json.Marshal(uri)
+	if err != nil {
+		return "db = connect(" + strconv.Quote(uri) + ");"
+	}
+	return "db = connect(" + string(quoted) + ");"
+}
+
+// fileArgs start mongosh with no server of its own, so it connects only where
+// the script says.
+func fileArgs(path string) []string {
+	return []string{"--nodb", "--quiet", "--file", path}
+}
+
+// runCode runs one fixed script (the Test button, a database list, a shape) the
+// same way as a user script: the connection string travels in the file.
+func (r Runner) runCode(ctx context.Context, uri, code string) (*Output, error) {
+	dir, err := os.MkdirTemp("", "mongoscoop-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "probe.js")
+	if err := os.WriteFile(path, []byte(connectLine(uri)+"\n"+code), 0o600); err != nil {
+		return nil, err
+	}
+	return r.exec(ctx, uri, TextAuto, fileArgs(path)...)
 }
 
 // Ping is the "Test" button: connect and ask the server for its version.
 func (r Runner) Ping(ctx context.Context, uri string) (string, error) {
-	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval",
-		`JSON.stringify({ version: db.version(), ping: db.runCommand({ping: 1}).ok })`)
+	out, err := r.runCode(ctx, uri,
+		`print(JSON.stringify({ version: db.version(), ping: db.runCommand({ping: 1}).ok }));`)
 	if err != nil {
 		return "", err
 	}
@@ -126,8 +160,8 @@ func (r Runner) Ping(ctx context.Context, uri string) (string, error) {
 
 // Databases lists the databases the login can see, for the picker in the form.
 func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
-	out, err := r.exec(ctx, uri, TextAuto, "--quiet", "--eval",
-		`JSON.stringify(db.adminCommand({listDatabases: 1, nameOnly: true}).databases.map(function (d) { return d.name; }))`)
+	out, err := r.runCode(ctx, uri,
+		`print(JSON.stringify(db.adminCommand({listDatabases: 1, nameOnly: true}).databases.map(function (d) { return d.name; })));`)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +173,7 @@ func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
 }
 
 func (r Runner) exec(ctx context.Context, uri string, text TextOption, args ...string) (*Output, error) {
-	cmd := exec.CommandContext(ctx, r.bin(), append([]string{uri}, args...)...)
+	cmd := exec.CommandContext(ctx, r.bin(), args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

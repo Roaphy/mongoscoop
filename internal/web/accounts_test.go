@@ -294,12 +294,12 @@ func TestUsernamesAreValidAndNotRepeated(t *testing.T) {
 	savedUser(t, handler, "sara", "sales")
 
 	bad := []string{
-		`{"username":"sara two","password":"temp-pass-1"}`,  // a space
-		`{"username":"s@ra","password":"temp-pass-1"}`,      // a symbol
-		`{"username":"sara!","password":"temp-pass-1"}`,     // a symbol at the end
-		`{"username":"s","password":"temp-pass-1"}`,         // too short
-		`{"username":"","password":"temp-pass-1"}`,          // empty
-		`{"username":"sara/../x","password":"temp-pass-1"}`, // a path
+		`{"username":"sara two","password":"temp-pass-100"}`,  // a space
+		`{"username":"s@ra","password":"temp-pass-100"}`,      // a symbol
+		`{"username":"sara!","password":"temp-pass-100"}`,     // a symbol at the end
+		`{"username":"s","password":"temp-pass-100"}`,         // too short
+		`{"username":"","password":"temp-pass-100"}`,          // empty
+		`{"username":"sara/../x","password":"temp-pass-100"}`, // a path
 	}
 	for _, body := range bad {
 		if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusBadRequest {
@@ -308,13 +308,13 @@ func TestUsernamesAreValidAndNotRepeated(t *testing.T) {
 	}
 
 	// The same name again is refused, so two accounts cannot share one name.
-	if recorder := boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-1"}`); recorder.Code != http.StatusBadRequest {
+	if recorder := boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-100"}`); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("a repeated username: %d %s", recorder.Code, recorder.Body)
 	}
-	if recorder := boss.post(t, "/api/user", `{"username":"SARA","password":"temp-pass-1"}`); recorder.Code != http.StatusBadRequest {
+	if recorder := boss.post(t, "/api/user", `{"username":"SARA","password":"temp-pass-100"}`); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("a repeated username in another case: %d %s", recorder.Code, recorder.Body)
 	}
-	if !strings.Contains(boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-1"}`).Body.String(), "already taken") {
+	if !strings.Contains(boss.post(t, "/api/user", `{"username":"sara","password":"temp-pass-100"}`).Body.String(), "already taken") {
 		t.Error("the answer does not say the name is taken")
 	}
 
@@ -1094,7 +1094,7 @@ func TestPasswordComplexity(t *testing.T) {
 	}
 
 	// Letters with a digit, and letters with a symbol, both pass.
-	for i, password := range []string{"letters1", "letters!", "Sales-2026"} {
+	for i, password := range []string{"letters1pass", "letters!pass1", "Sales-2026-ok"} {
 		body := fmt.Sprintf(`{"username":"good%d","password":%q}`, i, password)
 		if recorder := boss.post(t, "/api/user", body); recorder.Code != http.StatusOK {
 			t.Errorf("a good password was refused: %s gave %d %s", body, recorder.Code, recorder.Body)

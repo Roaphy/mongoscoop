@@ -61,13 +61,46 @@ func (a *attemptLog) lockWindow() time.Duration {
 	return a.window
 }
 
-// remoteHost is the address a request came from, without its port.
+// remoteHost is the address a request came from, without its port. A request
+// that arrives from this machine may come through a proxy on this machine: then
+// the last hop the proxy names is the real client, so the wait counts each
+// person and not the proxy alone. The same header from any other address is
+// ignored, so a stranger cannot choose the address that is counted.
 func remoteHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return strings.TrimSpace(r.RemoteAddr)
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	if !isLoopbackHost(host) {
+		return host
+	}
+	if forwarded := lastForwardedHop(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+		return forwarded
+	}
+	if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" && net.ParseIP(real) != nil {
+		return real
 	}
 	return host
+}
+
+// isLoopbackHost reports whether host is this machine.
+func isLoopbackHost(host string) bool {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// lastForwardedHop is the client a proxy names last in X-Forwarded-For, and only
+// when it is a plain address.
+func lastForwardedHop(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return ""
+	}
+	parts := strings.Split(header, ",")
+	last := strings.TrimSpace(parts[len(parts)-1])
+	if net.ParseIP(last) == nil {
+		return ""
+	}
+	return last
 }
 
 // allowed says whether another try may be made from this address. A limit of 0

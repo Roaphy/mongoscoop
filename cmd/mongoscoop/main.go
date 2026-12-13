@@ -126,6 +126,11 @@ func commandGUI(args []string) error {
 	}
 
 	password := strings.TrimSpace(*token)
+	if password != "" {
+		// The command line of a running process is readable by every user on
+		// this machine, so a password in it is not a secret for long.
+		fmt.Fprintln(os.Stderr, "warning: --token is visible in the process list; prefer MONGOSCOOP_TOKEN or `mongoscoop passwd`")
+	}
 	if password == "" {
 		password = strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN"))
 	}
@@ -138,7 +143,10 @@ func commandGUI(args []string) error {
 
 	address, listenPort := listenAddress(*bind, *port, cfg)
 	if !isLoopback(address) && defaultLoginInUse(password, cfg) {
-		fmt.Fprintf(os.Stderr, "warning: %s is reachable from other machines with the default admin / admin login; the first sign-in asks for a new password\n", address)
+		// admin / admin on a page other machines can reach is a door left open
+		// until someone walks past it, so the server does not open the port
+		// until a password is set.
+		return fmt.Errorf("refusing to listen on %s with the default admin / admin login: set a password first with `mongoscoop passwd`, or start with --token / MONGOSCOOP_TOKEN", address)
 	}
 	server, err := web.New(cfg, password, version)
 	if err != nil {
@@ -176,6 +184,10 @@ func commandGUI(args []string) error {
 	httpServer := &http.Server{
 		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		// A connection that sits unused is closed, and one header block may
+		// not grow past a megabyte, so one client cannot hold the server.
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 1 << 20,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

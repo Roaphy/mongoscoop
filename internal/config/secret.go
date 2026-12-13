@@ -1,0 +1,182 @@
+package config
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// keyName is the file that holds the key for the saved data source passwords.
+// It sits beside the config, with the same owner and the same private mode.
+const keyName = "secret.key"
+
+// sealedPrefix marks a value this package encrypted. A value without it is
+// either empty or came from a release before encryption existed.
+const sealedPrefix = "v1:"
+
+// keySize is the length of the key, in bytes, for AES-256.
+const keySize = 32
+
+// keyFileFor finds the key that belongs to a config file. A config restored from
+// the backups folder is still read with the key beside the live config, so a
+// backup opens its own passwords.
+func keyFileFor(configPath string) string {
+	dir := filepath.Dir(configPath)
+	here := filepath.Join(dir, keyName)
+	if fileExists(here) {
+		return here
+	}
+	up := filepath.Join(filepath.Dir(dir), keyName)
+	if fileExists(up) {
+		return up
+	}
+	return here
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+// loadKey reads the key, and makes one the first time a password is saved. A
+// new key is 32 random bytes in a file only this account can read.
+func loadKey(configPath string) ([]byte, error) {
+	path := keyFileFor(configPath)
+	data, err := os.ReadFile(path)
+	if err == nil {
+		if len(data) == keySize {
+			return data, nil
+		}
+		return nil, fmt.Errorf("%s does not hold a valid key; remove it to start again (the saved data source passwords must then be typed again)", path)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+
+	key := make([]byte, keySize)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("cannot make a key: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		return nil, fmt.Errorf("cannot write %s: %w", path, err)
+	}
+	_ = os.Chmod(path, 0o600)
+	return key, nil
+}
+
+// seal encrypts one value: a fresh nonce, then AES-GCM, then base64. The result
+// carries its own marker, so a value sealed by a later version is never read as
+// plain text.
+func seal(key []byte, plain string) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(plain), nil)
+	return sealedPrefix + base64.RawStdEncoding.EncodeToString(sealed), nil
+}
+
+// open undoes seal. A value this package did not write is returned as it is.
+func open(key []byte, sealed string) (string, error) {
+	if !strings.HasPrefix(sealed, sealedPrefix) {
+		return sealed, nil
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(sealed, sealedPrefix))
+	if err != nil {
+		return "", fmt.Errorf("the saved password is not readable: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) < gcm.NonceSize() {
+		return "", errors.New("the saved password is not readable")
+	}
+	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
+	if err != nil {
+		return "", errors.New("the saved password does not open with " + keyName + "; the key file does not match this config")
+	}
+	return string(plain), nil
+}
+
+// unseal reads the saved passwords of every data source into the fields the rest
+// of the program uses. A file that holds no sealed value needs no key.
+func (c *Config) unseal() error {
+	var key []byte
+	var err error
+	for i := range c.Connections {
+		conn := &c.Connections[i]
+		if conn.PasswordEnc == "" && conn.URIEnc == "" {
+			continue
+		}
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if conn.PasswordEnc != "" {
+			if conn.Password, err = open(key, conn.PasswordEnc); err != nil {
+				return err
+			}
+		}
+		if conn.URIEnc != "" {
+			if conn.URIString, err = open(key, conn.URIEnc); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sealFields fills the sealed fields of a copy of the config and blanks the
+// plain ones, so the file on disk holds no password in clear text. The config
+// in memory keeps its plain values: the copy is what is written.
+func (c *Config) sealFields() error {
+	var key []byte
+	var err error
+	for i := range c.Connections {
+		conn := &c.Connections[i]
+		if conn.Password == "" && conn.URIString == "" {
+			continue
+		}
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if conn.Password != "" {
+			if conn.PasswordEnc, err = seal(key, conn.Password); err != nil {
+				return err
+			}
+			conn.Password = ""
+		}
+		if conn.URIString != "" {
+			if conn.URIEnc, err = seal(key, conn.URIString); err != nil {
+				return err
+			}
+			conn.URIString = ""
+		}
+	}
+	return nil
+}

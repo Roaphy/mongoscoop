@@ -94,6 +94,31 @@ sudo -u mongoscoop /usr/bin/mongoscoop passwd --config /var/lib/mongoscoop/confi
 sudo systemctl restart mongoscoop
 ```
 
+A new password needs 12 characters or more, with a letter and a digit or a
+symbol.
+
+## Security
+
+- **Data source passwords are sealed on disk.** `config.json` holds them in a
+  `password_enc` field, encrypted with `secret.key` beside it. Both files are
+  owned by the service account and readable by it alone. Keep `secret.key` with
+  the config: without it, the saved data source passwords must be typed again.
+- **The connection string stays out of the process list.** mongosh starts with
+  `--nodb` and reads the connection from its own script file, which only the
+  service account can read. Another user on the machine sees no host and no
+  password in `ps`.
+- **The page will not open a public address on `admin` / `admin`.** Set a stored
+  password with `mongoscoop passwd` first, or start with `MONGOSCOOP_TOKEN`.
+- **`--token` is visible in the process list.** Prefer `MONGOSCOOP_TOKEN` or
+  `mongoscoop passwd`; `--token` only prints a warning.
+- **A CSV cell cannot start a formula.** A value that begins with `=`, `@`, a
+  tab or a return, or with `+` or `-` and is not a number, is written with a
+  leading apostrophe, so Excel shows the text and runs nothing. The Excel file
+  holds text cells, so it needs no such mark.
+- **Behind a proxy,** a request from this machine may name the real client in
+  `X-Forwarded-For`, and `X-Forwarded-Proto: https` makes the sign-in cookie
+  `Secure`. Both are read only when the request comes from this machine.
+
 ## Shape: the table definition MongoDB does not give you
 
 MongoDB has no schema to read. Every document can hold its own fields, so a

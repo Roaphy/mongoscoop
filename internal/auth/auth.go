@@ -29,8 +29,9 @@ const (
 	SaltBytes = 16
 	KeyBytes  = 32
 
-	// MinPasswordLength is the one rule `mongoscoop passwd` enforces.
-	MinPasswordLength = 8
+	// MinPasswordLength is the one rule `mongoscoop passwd` enforces. Twelve is
+	// the OWASP ASVS rule for a password an administrator hands out.
+	MinPasswordLength = 12
 )
 
 // Hash returns a self-describing hash: pbkdf2-sha256$<iterations>$<salt>$<key>,
@@ -73,6 +74,28 @@ func Verify(encoded, password string) bool {
 	}
 	got := pbkdf2SHA256([]byte(password), salt, iterations, len(want))
 	return subtle.ConstantTimeCompare(got, want) == 1
+}
+
+// dummyHash is a real hash of a random word, kept so a sign-in for a name that
+// does not exist can spend the same time as one for a name that does. The value
+// is not a secret and never matches a typed password.
+var dummyHash string
+
+func init() {
+	hashed, err := Hash("mongoscoop dummy password, never typed")
+	if err == nil {
+		dummyHash = hashed
+	}
+}
+
+// DummyVerify spends the work of one failed check and always says no. The
+// sign-in calls it for an unknown account, so the answer time does not tell a
+// stranger which account names exist.
+func DummyVerify(password string) bool {
+	if dummyHash == "" {
+		return false
+	}
+	return Verify(dummyHash, password)
 }
 
 // Check is the password rule: long enough that hashing it is worth anything, and

@@ -2219,7 +2219,7 @@ byId("profile-save").addEventListener("click", async () => {
   const status = byId("profile-status");
   const next = byId("profile-new").value;
   if (next.length < 8) {
-    setStatus(status, "Use at least 8 characters.", "bad");
+    setStatus(status, "Use at least 12 characters.", "bad");
     return;
   }
   if (next !== byId("profile-confirm").value) {
@@ -2270,8 +2270,8 @@ byId("password-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const status = byId("password-status");
   const newPassword = byId("password-new").value;
-  if (newPassword.length < 8) {
-    setStatus(status, "Use at least 8 characters.", "bad");
+  if (newPassword.length < 12) {
+    setStatus(status, "Use at least 12 characters.", "bad");
     return;
   }
   if (newPassword !== byId("password-confirm").value) {

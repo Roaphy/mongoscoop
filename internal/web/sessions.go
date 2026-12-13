@@ -118,7 +118,7 @@ func newSessionToken() (string, error) {
 }
 
 // startSession records a signed-in browser and hands it its cookie.
-func (s *Server) startSession(w http.ResponseWriter, username string) error {
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username string) error {
 	token, err := newSessionToken()
 	if err != nil {
 		return err
@@ -141,7 +141,7 @@ func (s *Server) startSession(w http.ResponseWriter, username string) error {
 	s.sessions[token] = session{username: username, expires: now.Add(life)}
 	s.sessionMu.Unlock()
 
-	s.writeSessionCookie(w, token)
+	s.writeSessionCookie(w, r, token)
 	return nil
 }
 
@@ -149,15 +149,31 @@ func (s *Server) startSession(w http.ResponseWriter, username string) error {
 // drops a cookie at a fixed time, so it has to be sent again while the person
 // works; without that the cookie ended the idle time after the sign-in, even
 // though the session itself was still in use, and the page left for /login.
-func (s *Server) writeSessionCookie(w http.ResponseWriter, token string) {
+func (s *Server) writeSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(s.idleTimeout().Seconds()),
 	})
+}
+
+// requestIsHTTPS says whether the browser reached this page over TLS, either
+// directly or through a proxy on this machine that ended the TLS itself. The
+// cookie carries Secure only then: on plain HTTP a Secure cookie never comes
+// back, so the sign-in would fail.
+func requestIsHTTPS(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return isLoopbackHost(remoteHost(r)) &&
+		strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 }
 
 // sessionToken is the value of the session cookie, or an empty string.
@@ -319,6 +335,7 @@ func (s *Server) endSession(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
@@ -365,6 +382,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user, ok := s.findUser(typed)
 	if !ok {
+		// Spend the same time as a real check, so the answer time does not say
+		// which names exist on this server.
+		auth.DummyVerify(body.Password)
 		s.attempts.hostFailed(host, typed)
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
@@ -396,7 +416,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.attempts.cleared(host)
 	s.attempts.userCleared(user.Username)
-	if err := s.startSession(w, user.Username); err != nil {
+	if err := s.startSession(w, r, user.Username); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot start the session: "+err.Error())
 		return
 	}

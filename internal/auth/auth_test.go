@@ -75,14 +75,14 @@ func TestVerifyRejectsMalformedHashes(t *testing.T) {
 	}
 }
 
-func TestCheckRequiresEightCharactersAndTwoKinds(t *testing.T) {
-	refused := []string{"short", "onlyletters", "1234567890", "!!!!!!!!", "long enough"}
+func TestCheckRequiresTwelveCharactersAndTwoKinds(t *testing.T) {
+	refused := []string{"short", "onlyletters", "1234567890", "!!!!!!!!", "long enough", "letters9", "Sales-2026"}
 	for _, password := range refused {
 		if err := Check(password); err == nil {
 			t.Errorf("Check(%q) accepted a weak password", password)
 		}
 	}
-	allowed := []string{"long enough!", "letters9", "Sales-2026", "pässwörd1"}
+	allowed := []string{"long enough!", "letters9pass", "Sales-2026-ok", "pässwörd1-long"}
 	for _, password := range allowed {
 		if err := Check(password); err != nil {
 			t.Errorf("Check(%q) refused a good password: %v", password, err)

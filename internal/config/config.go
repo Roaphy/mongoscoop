@@ -98,8 +98,14 @@ type Connection struct {
 	Database     string `json:"database"`
 	AuthDatabase string `json:"auth_database"`
 	Username     string `json:"username"`
-	Password     string `json:"password"`
+	Password     string `json:"password,omitempty"`
 	Options      string `json:"options"`
+
+	// PasswordEnc and URIEnc hold Password and URIString sealed with the key
+	// beside the config, so a saved file never carries a password in clear
+	// text. Save writes them and leaves the plain keys out; Load opens them.
+	PasswordEnc string `json:"password_enc,omitempty"`
+	URIEnc      string `json:"uri_enc,omitempty"`
 
 	// ReadOnly stops every write from this connection, even when the login
 	// itself may write. The runner puts a guard in front of each script.
@@ -304,6 +310,9 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s is not valid JSON: %w", path, err)
 	}
 	cfg.path = path
+	if err := cfg.unseal(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	cfg.normalize()
 	return cfg, nil
 }
@@ -472,7 +481,16 @@ func (c *Config) Save() error {
 		return errors.New("config has no file path")
 	}
 	c.normalize()
-	data, err := json.MarshalIndent(c, "", "  ")
+	// The written copy carries the data source passwords sealed, and no plain
+	// one. The config in memory keeps its own values, so a query can still use
+	// the password it just loaded.
+	written := *c
+	written.Connections = make([]Connection, len(c.Connections))
+	copy(written.Connections, c.Connections)
+	if err := written.sealFields(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(&written, "", "  ")
 	if err != nil {
 		return err
 	}

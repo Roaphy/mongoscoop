@@ -206,7 +206,7 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	for _, row := range rows {
 		flat := Row(row)
 		for i, column := range columns {
-			cell := flat[column]
+			cell := csvSafe(flat[column])
 			if excel {
 				cell = excelText(cell)
 			}
@@ -218,6 +218,44 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	}
 	writer.Flush()
 	return writer.Error()
+}
+
+// csvSafe stops a spreadsheet from reading a value as a formula. A cell that
+// starts with =, @, a tab or a return, or with + or - and is not a number, is
+// written with a leading apostrophe: Excel shows the text, runs nothing, and
+// keeps every character. A number such as -5 stays a number.
+func csvSafe(cell string) string {
+	if cell == "" {
+		return cell
+	}
+	switch cell[0] {
+	case '=', '@', '\t', '\r':
+		return "'" + cell
+	case '+', '-':
+		if isDecimal(cell[1:]) {
+			return cell
+		}
+		return "'" + cell
+	}
+	return cell
+}
+
+// isDecimal reports a plain number: digits, with at most one dot.
+func isDecimal(text string) bool {
+	if text == "" {
+		return false
+	}
+	dot := false
+	for _, r := range text {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // excelText stops Excel from changing a value it reads as a number. A cell
