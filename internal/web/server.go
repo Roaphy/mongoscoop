@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -175,8 +177,21 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 		path := r.URL.Path
 		switch {
-		case strings.HasPrefix(path, "/assets/"):
-			// The sign-in page wears the same stylesheet as the page behind it.
+		case strings.HasPrefix(path, "/assets/") || path == "/assets":
+			// A folder path serves nothing, and the panel shell is not for a
+			// stranger: the browser loads it only after sign-in, so it stays
+			// behind the same wall as the API.
+			if path == "/assets" || path == "/assets/" || path == "/assets/index.html" {
+				http.NotFound(w, r)
+				return
+			}
+			// The panel script belongs to the panel too. The sign-in page needs
+			// only the stylesheet, the logo and its own script, so those stay
+			// open.
+			if path == "/assets/app.js" && !s.sessionAlive(sessionToken(r)) {
+				http.NotFound(w, r)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		case path == "/login" && r.Method == http.MethodGet:
@@ -279,13 +294,13 @@ func passwordChangeAllowed(r *http.Request) bool {
 // securityHeaders are the browser rules for every answer, the sign-in page
 // included: no page from another site may frame this one, run a script in it,
 // or read an answer, and the page may only load its own files. The page holds
-// no inline script, so script-src needs no exception.
+// no inline script and no inline style, so neither needs an exception.
 func securityHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+		"default-src 'self'; script-src 'self'; style-src 'self'; "+
 			"img-src 'self' data:; font-src 'self'; connect-src 'self'; "+
 			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
@@ -1863,10 +1878,21 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 		methodNotAllowed(w)
 		return false
 	}
+	// A JSON body is read only when the caller labels it as JSON. A form on
+	// another site can send text/plain with no check from the browser, so that
+	// label is refused like any other.
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || !strings.EqualFold(mediaType, "application/json") {
+		writeError(w, http.StatusUnsupportedMediaType, "the request must use Content-Type: application/json")
+		return false
+	}
 	defer r.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
 	if err := decoder.Decode(into); err != nil {
-		writeError(w, http.StatusBadRequest, "cannot read the request: "+err.Error())
+		// The detail stays on the server: the caller gets a short answer that
+		// does not name the language or the library that read the request.
+		log.Printf("bad request from %s: %v", remoteHost(r), err)
+		writeError(w, http.StatusBadRequest, "bad request")
 		return false
 	}
 	// One request is one JSON value. A second value after it is refused, so

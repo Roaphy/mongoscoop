@@ -45,6 +45,9 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 			!strings.Contains(got, "base-uri 'none'") {
 			t.Errorf("%s: Content-Security-Policy = %q", page.name, got)
 		}
+		if got := header.Get("Content-Security-Policy"); strings.Contains(got, "unsafe-inline") {
+			t.Errorf("%s: Content-Security-Policy allows inline style: %q", page.name, got)
+		}
 		if got := header.Get("X-Frame-Options"); got != "DENY" {
 			t.Errorf("%s: X-Frame-Options = %q", page.name, got)
 		}
@@ -119,6 +122,84 @@ func TestCrossSitePostIsRefused(t *testing.T) {
 	recorder := chosen.do(t, http.MethodPost, "/api/script/delete", body, map[string]string{"Sec-Fetch-Site": "same-origin"})
 	if recorder.Code == http.StatusForbidden {
 		t.Errorf("a same-origin post was refused: %s", recorder.Body)
+	}
+}
+
+// A JSON body is read only when the caller labels it JSON. A form on another
+// site can send text/plain, so that label is refused like any other.
+func TestJsonBodyMustBeLabelledJson(t *testing.T) {
+	handler := newServer(t, "")
+	stranger := signedOut(handler)
+	loginBody := `{"username":"admin","password":"wrong-password-1"}`
+
+	plain := stranger.do(t, http.MethodPost, "/api/login", loginBody, map[string]string{"Content-Type": "text/plain"})
+	if plain.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a text/plain body = %d %s, want 415", plain.Code, plain.Body)
+	}
+	form := stranger.do(t, http.MethodPost, "/api/login", "username=admin&password=x", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	if form.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a form body = %d %s, want 415", form.Code, form.Body)
+	}
+	charset := stranger.do(t, http.MethodPost, "/api/login", loginBody, map[string]string{"Content-Type": "application/json; charset=utf-8"})
+	if charset.Code != http.StatusUnauthorized {
+		t.Errorf("a JSON body with charset = %d %s, want 401", charset.Code, charset.Body)
+	}
+}
+
+// A body that is not JSON gets a short answer. The parser's own words stay on
+// the server, so the answer does not name the language or its library.
+func TestBadBodyGivesAShortAnswer(t *testing.T) {
+	handler := newServer(t, "")
+	recorder := signedOut(handler).post(t, "/api/login", `{"username":`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("a broken body = %d %s, want 400", recorder.Code, recorder.Body)
+	}
+	body := recorder.Body.String()
+	if strings.Contains(body, "invalid character") || strings.Contains(body, "cannot read") || strings.Contains(body, "json") {
+		t.Errorf("the answer names the parser: %s", body)
+	}
+	if !strings.Contains(body, "bad request") {
+		t.Errorf("the answer does not say bad request: %s", body)
+	}
+}
+
+// The panel shell and its script belong to a signed-in browser. The sign-in
+// page needs only the stylesheet, the logo and its own script.
+func TestPanelFilesNeedASession(t *testing.T) {
+	handler := newServer(t, "")
+	stranger := signedOut(handler)
+
+	for _, path := range []string{"/assets", "/assets/", "/assets/index.html", "/assets/app.js"} {
+		if recorder := stranger.get(t, path); recorder.Code != http.StatusNotFound {
+			t.Errorf("%s without a session = %d, want 404", path, recorder.Code)
+		}
+	}
+	for _, path := range []string{"/assets/login.js", "/assets/style.css", "/assets/mongoscoop.svg"} {
+		if recorder := stranger.get(t, path); recorder.Code != http.StatusOK {
+			t.Errorf("%s without a session = %d, want 200", path, recorder.Code)
+		}
+	}
+	if recorder := admin(t, handler).get(t, "/assets/app.js"); recorder.Code != http.StatusOK {
+		t.Errorf("/assets/app.js with a session = %d, want 200", recorder.Code)
+	}
+}
+
+// The wait counts one address as well as one account: after the limit, another
+// name from the same computer waits too.
+func TestWrongNamesFromOneAddressAreLimited(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	server.cfg.SigninAttempts = 3
+	stranger := signedOut(handler)
+
+	for i, name := range []string{"nobody-one", "nobody-two", "nobody-three"} {
+		body := `{"username":"` + name + `","password":"wrong-password-1"}`
+		if code := stranger.post(t, "/api/login", body).Code; code != http.StatusUnauthorized {
+			t.Fatalf("wrong name %d: %d, want 401", i+1, code)
+		}
+	}
+	body := `{"username":"nobody-four","password":"wrong-password-1"}`
+	if code := stranger.post(t, "/api/login", body).Code; code != http.StatusTooManyRequests {
+		t.Errorf("another name from the same address: %d, want 429", code)
 	}
 }
 

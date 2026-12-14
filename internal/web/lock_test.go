@@ -115,26 +115,18 @@ func TestTheLockWindowIsASetting(t *testing.T) {
 	if !strings.Contains(boss.get(t, "/api/state").Body.String(), `"signin_lock_minutes":3`) {
 		t.Error("the state does not carry the lock window")
 	}
-	msg := server.lockMessage(time.Now().Add(3 * time.Minute))
-	if !strings.Contains(msg, "Try again in 3 minutes (at ") {
+	msg := server.lockMessage()
+	if !strings.Contains(msg, "Try again in 3 minutes, or contact") {
 		t.Errorf("the lock message does not say the window: %s", msg)
 	}
-	// The time is the server machine's local time, never UTC: a Z at the end,
-	// or the UTC form of the same moment, means local time was lost.
-	until := time.Now().Add(3 * time.Minute)
-	if got, want := lockUntilText(until), until.Local().Format("2006-01-02T15:04:05-07:00"); got != want {
-		t.Errorf("lock time = %q, want local %q", got, want)
-	}
-	if strings.HasSuffix(lockUntilText(until), "Z") {
-		t.Errorf("lock time is UTC: %s", msg)
-	}
-	if !strings.Contains(msg, lockUntilText(until)) {
-		t.Errorf("the lock message does not say the local time: %s", msg)
+	// The message names the wait only, never the exact second the lock opens.
+	if strings.Contains(msg, "(at ") || strings.Contains(msg, ":") {
+		t.Errorf("the lock message names a clock time: %s", msg)
 	}
 	if !strings.HasPrefix(msg, "Account temporarily locked due to too many sign-in attempts. ") {
 		t.Errorf("the lock message start is wrong: %s", msg)
 	}
-	if !strings.Contains(msg, "), or contact your administrator to unlock it now.") {
+	if !strings.Contains(msg, ", or contact your administrator to unlock it now.") {
 		t.Errorf("the lock message end is wrong: %s", msg)
 	}
 }

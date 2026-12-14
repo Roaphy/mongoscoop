@@ -38,19 +38,13 @@ func (s *Server) idleTimeout() time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
-// lockUntilText is the lock opening time for the sign-in words. It uses the
-// server machine's local time, not UTC, because these words go straight to
-// the page with no browser conversion. An offset like +02:00 keeps the time
-// clear when the reader is on another machine.
-func lockUntilText(until time.Time) string {
-	return until.Local().Format("2006-01-02T15:04:05-07:00")
-}
-
-// lockMessage is the words a locked sign-in shows: when it opens by itself,
-// and that an administrator can open it now. It says the setting, not a fixed
-// number, because the window is now set in Settings ("Lock minutes").
-func (s *Server) lockMessage(until time.Time) string {
-	return fmt.Sprintf("Account temporarily locked due to too many sign-in attempts. Try again in %d minutes (at %s), or contact your administrator to unlock it now.", s.lockMinutes(), lockUntilText(until))
+// lockMessage is the words a locked sign-in shows: the wait, and that an
+// administrator can open the lock now. It says the setting, not a fixed
+// number, because the window is set in Settings ("Lock minutes"). It does not
+// name the exact second the lock opens: a stranger who keeps trying gets the
+// wait only.
+func (s *Server) lockMessage() string {
+	return fmt.Sprintf("Account temporarily locked due to too many sign-in attempts. Try again in %d minutes, or contact your administrator to unlock it now.", s.lockMinutes())
 }
 
 // session is one signed-in browser.
@@ -374,10 +368,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Unlock now also clears the tries made for that account from computers.
 	host := remoteHost(r)
 	typed := strings.TrimSpace(body.Username)
-	if until, blocked := s.attempts.hostLockedUntil(host, s.signinAttempts()); blocked {
+	if _, blocked := s.attempts.hostLockedUntil(host, s.signinAttempts()); blocked {
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host})
-		// Its message names the wait, and the time it opens.
-		writeError(w, http.StatusTooManyRequests, s.lockMessage(until))
+		// Its message names the wait.
+		writeError(w, http.StatusTooManyRequests, s.lockMessage())
 		return
 	}
 	user, ok := s.findUser(typed)
@@ -394,9 +388,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// so moving to another computer gains nothing. The lock is timed: it
 	// opens by itself when the tries leave the lock window, and an
 	// administrator can open it at once in Users. The message says both.
-	if until, locked := s.attempts.userLockedUntil(user.Username, s.signinAttempts()); locked {
+	if _, locked := s.attempts.userLockedUntil(user.Username, s.signinAttempts()); locked {
 		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account locked"})
-		writeError(w, http.StatusLocked, s.lockMessage(until))
+		writeError(w, http.StatusLocked, s.lockMessage())
 		return
 	}
 	if !s.checkPassword(user, body.Password) {
