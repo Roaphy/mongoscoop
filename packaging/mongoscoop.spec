@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.2
+Version:        3.1.3
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,35 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Tue Dec 15 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.3-1
+- Security: a sign-in or API request must be labelled Content-Type: application/json,
+  so a form from another site that sends text/plain is refused with 415. A broken
+  body gets a short "bad request", and the parser words stay in the server log.
+- Security: the panel shell and app.js need a session, a folder path under /assets
+  serves nothing, the security policy no longer allows inline style, and the lock
+  message no longer names the exact second the lock opens.
+- Security: a sign-in name over 64 characters or a password over 1024 characters
+  is refused before it can grow the lock tables or the activity log, and an error
+  line hides a password that holds a slash.
+- Changed: the page and its files are named 3.1.3, so a browser cannot mix old and
+  new files.
+- Fixed: a new data source is checked when it is saved: a bad host or port is
+  refused, an edit keeps the saved database and login when those boxes are empty,
+  and an unknown id gives 404 instead of saving a new source under that id.
+- Fixed: a script save with an unknown id gives 404, script names and run labels
+  are limited to 120 characters, and a run share trims the id.
+- Fixed: group names and account roles are checked on every save, a group save
+  with an unknown account gives 400, and the settings lengths count characters, not
+  bytes. The help address must be one address with an @ and no spaces.
+- Fixed: a JSON null or empty body gives 400, read endpoints refuse other methods
+  with 405, and a browser that waits for a long query is not signed out by its
+  next request.
+- Fixed: a failed backup restore keeps the old config in memory, two config saves
+  at the same time use their own temporary file, a null database list becomes an
+  empty list, and `mongoscoop run` no longer crashes when the temp folder fails.
+- CI: new unit, integration and end-to-end tests cover the bad input, boundary
+  values, state transitions and error paths.
+
 * Sun Dec 13 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.2-1
 - Security: every answer carries a Content-Security-Policy that allows no inline
   script, and the sign-in script is its own file.
