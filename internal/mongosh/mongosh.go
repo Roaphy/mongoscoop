@@ -169,6 +169,11 @@ func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out.Stdout)), &names); err != nil {
 		return nil, fmt.Errorf("cannot read the database list: %w", err)
 	}
+	// The page reads the list as an array: a JSON null is an empty list, not a
+	// missing value.
+	if names == nil {
+		names = []string{}
+	}
 	return names, nil
 }
 
@@ -379,9 +384,16 @@ func redactCredentials(line string) string {
 		return line
 	}
 	rest := line[i+3:]
-	at := strings.Index(rest, "@")
-	slash := strings.IndexAny(rest, "/?")
-	if at < 0 || (slash >= 0 && slash < at) {
+	// One token, up to a space: a password with a slash in it must not hide the
+	// @ that ends the login part. A colon before the @ says there is a password
+	// to hide; an address with no login stays readable.
+	end := strings.IndexAny(rest, " \t\r\n")
+	if end < 0 {
+		end = len(rest)
+	}
+	candidate := rest[:end]
+	at := strings.LastIndex(candidate, "@")
+	if at < 0 || !strings.Contains(candidate[:at], ":") {
 		return line
 	}
 	return line[:i+3] + "****@" + rest[at+1:]

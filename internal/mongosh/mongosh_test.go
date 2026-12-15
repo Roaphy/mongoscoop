@@ -170,6 +170,36 @@ func TestRunMissingBinary(t *testing.T) {
 	}
 }
 
+// A JSON null from the server is an empty list, so the page reads an array and
+// not a missing value.
+func TestDatabasesNullBecomesEmptyList(t *testing.T) {
+	service := runner(t)
+	t.Setenv("FAKE_DB_NULL", "1")
+	names, err := service.Databases(context.Background(), "mongodb://localhost/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names == nil {
+		t.Fatal("a null list came back as nil, so the answer would say null")
+	}
+	if len(names) != 0 {
+		t.Errorf("names = %v, want an empty list", names)
+	}
+}
+
+// The password is hidden even when it holds a slash, which must not look like
+// the start of the path.
+func TestRedactCredentialsHandlesSlashInPassword(t *testing.T) {
+	line := "failed for mongodb://user:pa/ss@10.0.0.5:27017/sales"
+	got := redactCredentials(line)
+	if strings.Contains(got, "pa/ss") {
+		t.Errorf("redactCredentials = %q, still holds the password", got)
+	}
+	if !strings.Contains(got, "10.0.0.5:27017") {
+		t.Errorf("redactCredentials = %q, lost the address", got)
+	}
+}
+
 func TestPingAndDatabases(t *testing.T) {
 	service := runner(t)
 	answer, err := service.Ping(context.Background(), "mongodb://localhost/")

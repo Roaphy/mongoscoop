@@ -32,6 +32,10 @@ const (
 	// MinPasswordLength is the one rule `mongoscoop passwd` enforces. Twelve is
 	// the OWASP ASVS rule for a password an administrator hands out.
 	MinPasswordLength = 12
+
+	// MaxPasswordLength stops one request from hashing a huge string. No person
+	// types more than this.
+	MaxPasswordLength = 1024
 )
 
 // Hash returns a self-describing hash: pbkdf2-sha256$<iterations>$<salt>$<key>,
@@ -101,8 +105,12 @@ func DummyVerify(password string) bool {
 // Check is the password rule: long enough that hashing it is worth anything, and
 // mixed enough that one plain word does not pass.
 func Check(password string) error {
-	if utf8.RuneCountInString(password) < MinPasswordLength {
+	count := utf8.RuneCountInString(password)
+	if count < MinPasswordLength {
 		return fmt.Errorf("the password must be at least %d characters", MinPasswordLength)
+	}
+	if count > MaxPasswordLength {
+		return fmt.Errorf("the password must be at most %d characters", MaxPasswordLength)
 	}
 	letter, other := false, false
 	for _, r := range password {

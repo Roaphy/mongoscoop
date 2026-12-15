@@ -109,7 +109,8 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if !validRunID(strings.TrimSpace(body.ID)) {
+	id := strings.TrimSpace(body.ID)
+	if !validRunID(id) {
 		writeError(w, http.StatusBadRequest, "say which run to share")
 		return
 	}
@@ -124,7 +125,7 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, ok := s.runs.get(body.ID)
+	record, ok := s.runs.get(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "no such run")
 		return
@@ -152,7 +153,7 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 		group = chosen
 	}
 
-	updated, ok, err := s.runs.setVisibility(body.ID, visibility, group)
+	updated, ok, err := s.runs.setVisibility(id, visibility, group)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the sharing: "+err.Error())
 		return
@@ -273,9 +274,17 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a username is 2 to 32 letters, digits, dots, dashes or underscores")
 		return
 	}
+	if problem := groupListProblem(body.Groups); problem != "" {
+		writeError(w, http.StatusBadRequest, problem)
+		return
+	}
 	role := strings.ToLower(strings.TrimSpace(body.Role))
-	if role != config.RoleAdmin {
+	if role == "" {
 		role = config.RoleUser
+	}
+	if role != config.RoleAdmin && role != config.RoleUser {
+		writeError(w, http.StatusBadRequest, "a role is admin or user")
+		return
 	}
 
 	// Hash outside the lock: the KDF is deliberately slow.

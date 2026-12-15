@@ -1,0 +1,203 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestEndToEndHTTPFlow builds the real mongoscoop binary, starts it on an
+// unused loopback port, and drives it over HTTP like the browser does: the
+// sign-in page, the sign-in call, the state, the save checks, a refused query
+// and the sign-out. It is the whole stack in one test.
+func TestEndToEndHTTPFlow(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "mongoscoop-e2e")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+
+	home := t.TempDir()
+	configPath := filepath.Join(home, "config.json")
+	token := "e2e-token-password-1"
+	cmd := exec.Command(bin, "gui", "--open=false", "--port", fmt.Sprint(port),
+		"--token", token, "--config", configPath)
+	cmd.Env = append(os.Environ(), "MONGOSCOOP_HOME="+home)
+	var logs bytes.Buffer
+	cmd.Stdout = &logs
+	cmd.Stderr = &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	ready := false
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		probe := &http.Client{Timeout: 500 * time.Millisecond}
+		response, err := probe.Get(base + "/login")
+		if err == nil {
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatalf("the server did not start: %s", logs.String())
+	}
+
+	noRedirect := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Timeout: 10 * time.Second, Jar: jar}
+
+	do := func(client *http.Client, method, path, body, contentType string) (*http.Response, string) {
+		t.Helper()
+		request, err := http.NewRequest(method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != "" {
+			request.Header.Set("Content-Type", contentType)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response, string(data)
+	}
+
+	// An unsigned browser is sent to the sign-in page, and the API says no.
+	response, _ := do(noRedirect, http.MethodGet, "/", "", "")
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/login" {
+		t.Errorf("GET / without a session: %d to %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	response, page := do(noRedirect, http.MethodGet, "/login", "", "")
+	if response.StatusCode != http.StatusOK || !strings.Contains(page, "login-form") {
+		t.Errorf("the sign-in page: %d", response.StatusCode)
+	}
+	response, body := do(noRedirect, http.MethodGet, "/api/state", "", "")
+	if response.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "sign in first") {
+		t.Errorf("GET /api/state without a session: %d %s", response.StatusCode, body)
+	}
+
+	// A body that is not labelled JSON is refused, and a wrong password is a
+	// plain 401 with no cookie.
+	response, _ = do(noRedirect, http.MethodPost, "/api/login",
+		`{"username":"admin","password":"wrong-password-1"}`, "text/plain")
+	if response.StatusCode != http.StatusUnsupportedMediaType {
+		t.Errorf("a text/plain login: %d, want 415", response.StatusCode)
+	}
+	response, body = do(noRedirect, http.MethodPost, "/api/login",
+		`{"username":"admin","password":"wrong-password-1"}`, "application/json")
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a wrong password: %d %s, want 401", response.StatusCode, body)
+	}
+
+	// The right password signs in and sets the cookie.
+	response, body = do(browser, http.MethodPost, "/api/login",
+		fmt.Sprintf(`{"username":"admin","password":%q}`, token), "application/json")
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, `"ok":true`) {
+		t.Fatalf("the sign-in: %d %s", response.StatusCode, body)
+	}
+	response, page = do(browser, http.MethodGet, "/", "", "")
+	if response.StatusCode != http.StatusOK || !strings.Contains(page, "Mongo&nbsp;Scoop") {
+		t.Errorf("GET / after sign-in: %d", response.StatusCode)
+	}
+	response, body = do(browser, http.MethodGet, "/api/state", "", "")
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, `"is_admin":true`) || !strings.Contains(body, `"version"`) {
+		t.Fatalf("GET /api/state after sign-in: %d %s", response.StatusCode, body)
+	}
+
+	// Bad input at the API edge gets a 400 or a 404 instead of a saved source.
+	response, body = do(browser, http.MethodPost, "/api/connection",
+		`{"name":"Bad","host":"localhost","port":"not-a-port","database":"sales","username":"u","password":"p"}`,
+		"application/json")
+	if response.StatusCode != http.StatusBadRequest {
+		t.Errorf("a bad port save: %d %s, want 400", response.StatusCode, body)
+	}
+	response, body = do(browser, http.MethodPost, "/api/connection",
+		`{"id":"missing-id","name":"Ghost","host":"localhost","port":"27018","database":"sales","username":"u","password":"p"}`,
+		"application/json")
+	if response.StatusCode != http.StatusNotFound {
+		t.Errorf("an unknown id save: %d %s, want 404", response.StatusCode, body)
+	}
+	response, body = do(browser, http.MethodPost, "/api/connection",
+		`{"name":"E2E Source","host":"localhost","port":"27018","database":"sales","username":"u","password":"p"}`,
+		"application/json")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("a good save: %d %s", response.StatusCode, body)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &saved); err != nil || saved.ID == "" {
+		t.Fatalf("the save answer = %s, %v", body, err)
+	}
+	response, body = do(browser, http.MethodGet, "/api/state", "", "")
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "E2E Source") {
+		t.Errorf("the saved source is not in the state: %s", body)
+	}
+
+	// A run needs a real connection and a script, before mongosh is started.
+	response, body = do(browser, http.MethodPost, "/api/run",
+		`{"connection_id":"nope","code":"emit([]);"}`, "application/json")
+	if response.StatusCode != http.StatusNotFound {
+		t.Errorf("a run with no connection: %d %s, want 404", response.StatusCode, body)
+	}
+	response, body = do(browser, http.MethodPost, "/api/run",
+		fmt.Sprintf(`{"connection_id":%q,"code":"   "}`, saved.ID), "application/json")
+	if response.StatusCode != http.StatusBadRequest {
+		t.Errorf("a run with an empty script: %d %s, want 400", response.StatusCode, body)
+	}
+
+	// Signing out ends the session at once.
+	response, body = do(browser, http.MethodPost, "/api/logout", `{}`, "application/json")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("the sign-out: %d %s", response.StatusCode, body)
+	}
+	response, _ = do(browser, http.MethodGet, "/api/state", "", "")
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /api/state after sign-out: %d, want 401", response.StatusCode)
+	}
+}

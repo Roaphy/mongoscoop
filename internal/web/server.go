@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
@@ -87,7 +88,9 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 	if changed {
 		// A config from 1.1 carries only a password hash; writing the account
 		// now means the CLI and the page agree on who the administrator is.
-		_ = cfg.Save()
+		if err := cfg.Save(); err != nil {
+			return nil, err
+		}
 	}
 	return &Server{
 		cfg:     cfg,
@@ -127,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/password", s.handlePasswordChange)
 	mux.HandleFunc("/api/logout", s.handleLogout)
 	mux.HandleFunc("/api/session/touch", s.handleSessionTouch)
+	mux.HandleFunc("/api/session/watch", s.handleSessionWatch)
 	mux.HandleFunc("/api/connection", s.handleConnectionSave)
 	mux.HandleFunc("/api/connection/delete", s.handleConnectionDelete)
 	mux.HandleFunc("/api/connection/test", s.handleConnectionTest)
@@ -331,6 +335,10 @@ func sameOrigin(r *http.Request) bool {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		getOnly(w)
+		return
+	}
 	page, err := assetsFS.ReadFile("assets/index.html")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the page is missing from this build")
@@ -342,6 +350,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		getOnly(w)
+		return
+	}
 	me := viewerOf(r)
 
 	s.mu.Lock()
@@ -628,6 +640,10 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	if problem := groupListProblem(body.Groups); problem != "" {
+		writeError(w, http.StatusBadRequest, problem)
+		return
+	}
 	uriMode := strings.TrimSpace(body.Mode) == "uri"
 	if !uriMode && strings.TrimSpace(body.Host) == "" {
 		writeError(w, http.StatusBadRequest, "host is required")
@@ -638,7 +654,8 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	// the saved value, so the checks for a new source use the saved values
 	// filled in below. The URI form carries all of this in one string, so
 	// it is asked for once it is read.
-	isNew := strings.TrimSpace(body.ID) == ""
+	savedID := strings.TrimSpace(body.ID)
+	isNew := savedID == ""
 	if isNew && !uriMode {
 		if strings.TrimSpace(body.Database) == "" {
 			writeError(w, http.StatusBadRequest, "database is required for a new data source")
@@ -656,7 +673,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	conn := config.Connection{
-		ID:           body.ID,
+		ID:           savedID,
 		Name:         body.Name,
 		Host:         body.Host,
 		Port:         body.Port,
@@ -677,6 +694,15 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+	}
+
+	// A named connection that is not there is not a new one: an edit of a
+	// deleted or mistyped id must not skip the checks for a new source or
+	// create a connection under a chosen id.
+	if conn.ID != "" && !exists {
+		s.mu.Unlock()
+		writeError(w, http.StatusNotFound, "no such connection")
+		return
 	}
 
 	// A saved connection keeps its type. Turning a URI into host/port/login (or
@@ -712,9 +738,30 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// An empty password field means "leave the saved one alone", so the form
-	// never has to show a password back to the browser.
+	// never has to show a password back to the browser. The same rule keeps
+	// the saved database and login when an edit leaves those boxes empty.
+	if exists && !uriMode {
+		if strings.TrimSpace(conn.Database) == "" {
+			conn.Database = saved.Database
+		}
+		if strings.TrimSpace(conn.Username) == "" {
+			conn.Username = saved.Username
+		}
+		if strings.TrimSpace(conn.AuthDatabase) == "" {
+			conn.AuthDatabase = saved.AuthDatabase
+		}
+	}
 	if conn.Password == "" && exists {
 		conn.Password = saved.Password
+	}
+	// A fields source is checked the same way as a pasted string: a bad port
+	// or a host with a space must not be saved only to fail at Test time.
+	if !uriMode {
+		if _, err := conn.URI(); err != nil {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	id := s.cfg.PutConnection(conn)
 	err := s.cfg.Save()
@@ -744,8 +791,12 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.mu.Lock()
-	removed := s.cfg.RemoveConnection(body.ID)
-	err := s.cfg.Save()
+	id := strings.TrimSpace(body.ID)
+	removed := s.cfg.RemoveConnection(id)
+	var err error
+	if removed {
+		err = s.cfg.Save()
+	}
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
@@ -755,7 +806,7 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "no such connection")
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source deleted", Detail: body.ID})
+	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source deleted", Detail: id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -866,6 +917,9 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	if names == nil {
+		names = []string{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "databases": names})
 }
 
@@ -884,10 +938,16 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.Name) == "" {
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
 		writeError(w, http.StatusBadRequest, "give the script a name so it can be found again")
 		return
 	}
+	if utf8.RuneCountInString(name) > 120 {
+		writeError(w, http.StatusBadRequest, "the script name is at most 120 characters")
+		return
+	}
+	scriptID := strings.TrimSpace(body.ID)
 
 	me := viewerOf(r)
 	owner := me.Username
@@ -895,35 +955,39 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 	group := ""
 
 	s.mu.Lock()
-	if body.ID != "" {
-		if existing, found := s.cfg.FindScript(body.ID); found {
-			if !canEditScript(me, existing) {
-				s.mu.Unlock()
-				writeError(w, http.StatusForbidden, "only the person who saved it can change it")
-				return
-			}
-			owner = existing.Owner
-			// Saving the code never changes who may use the script; that is the
-			// Shared menu's job.
-			visibility = existing.Visibility
-			group = existing.Group
+	if scriptID != "" {
+		existing, found := s.cfg.FindScript(scriptID)
+		if !found {
+			s.mu.Unlock()
+			writeError(w, http.StatusNotFound, "no such script")
+			return
 		}
+		if !canEditScript(me, existing) {
+			s.mu.Unlock()
+			writeError(w, http.StatusForbidden, "only the person who saved it can change it")
+			return
+		}
+		owner = existing.Owner
+		// Saving the code never changes who may use the script; that is the
+		// Shared menu's job.
+		visibility = existing.Visibility
+		group = existing.Group
 	}
 	// Two scripts of one person with the same name cannot be told apart in the
 	// menu, so the second one is refused. Names of other people's private
 	// scripts are not compared: the viewer cannot see them.
 	for _, script := range s.cfg.Scripts {
-		if script.ID == body.ID || script.Owner != me.Username {
+		if script.ID == scriptID || script.Owner != me.Username {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(script.Name), strings.TrimSpace(body.Name)) {
+		if strings.EqualFold(strings.TrimSpace(script.Name), name) {
 			s.mu.Unlock()
 			writeError(w, http.StatusBadRequest, "a script called “"+script.Name+"” already exists; choose another name or open it from the list")
 			return
 		}
 	}
 	id := s.cfg.PutScript(config.Script{
-		ID: body.ID, Name: body.Name, Code: body.Code,
+		ID: scriptID, Name: name, Code: body.Code,
 		Owner: owner, Visibility: visibility, Group: group,
 	})
 	err := s.cfg.Save()
@@ -944,14 +1008,18 @@ func (s *Server) handleScriptDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := viewerOf(r)
+	id := strings.TrimSpace(body.ID)
 	s.mu.Lock()
-	if existing, found := s.cfg.FindScript(body.ID); found && !canEditScript(me, existing) {
+	if existing, found := s.cfg.FindScript(id); found && !canEditScript(me, existing) {
 		s.mu.Unlock()
 		writeError(w, http.StatusForbidden, "only the person who saved it can delete it")
 		return
 	}
-	removed := s.cfg.RemoveScript(body.ID)
-	err := s.cfg.Save()
+	removed := s.cfg.RemoveScript(id)
+	var err error
+	if removed {
+		err = s.cfg.Save()
+	}
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
@@ -1004,6 +1072,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(body.Code)
 	if code == "" {
 		writeError(w, http.StatusBadRequest, "write or pick a script first")
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	if utf8.RuneCountInString(label) > 120 {
+		writeError(w, http.StatusBadRequest, "the run label is at most 120 characters")
 		return
 	}
 	me := viewerOf(r)
@@ -1074,7 +1147,6 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	label := strings.TrimSpace(body.Label)
 	if label == "" {
 		label = conn.Name
 	}
@@ -1122,6 +1194,10 @@ func logOf(out *mongosh.Output) []string {
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		getOnly(w)
+		return
+	}
 	me := viewerOf(r)
 	s.mu.Lock()
 	keepDays := s.cfg.KeepDays
@@ -1196,6 +1272,10 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleRunFile serves /api/runs/<id>/csv.
 func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		getOnly(w)
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/runs/")
 	parts := strings.Split(rest, "/")
 	if len(parts) != 2 || parts[1] != "csv" {
@@ -1313,12 +1393,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	companyName := strings.TrimSpace(body.CompanyName)
-	if len(companyName) > 60 {
+	if utf8.RuneCountInString(companyName) > 60 {
 		writeError(w, http.StatusBadRequest, "the company name is at most 60 characters")
 		return
 	}
 	helpEmail := strings.TrimSpace(body.HelpEmail)
-	if len(helpEmail) > 120 || (helpEmail != "" && !strings.Contains(helpEmail, "@")) {
+	if utf8.RuneCountInString(helpEmail) > 120 || (helpEmail != "" && !validHelpEmail(helpEmail)) {
 		writeError(w, http.StatusBadRequest, "give a help address with an @ in it, or leave it empty")
 		return
 	}
@@ -1368,7 +1448,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 // handleAudit lists the activity log for an administrator.
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		getOnly(w)
 		return
 	}
 	if me := viewerOf(r); !me.isAdmin() {
@@ -1386,7 +1466,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 // cannot miss a line or include a line the page has already dropped.
 func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		getOnly(w)
 		return
 	}
 	if me := viewerOf(r); !me.isAdmin() {
@@ -1433,7 +1513,7 @@ func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
 // reading the Users page.
 func (s *Server) handleUsersCSV(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		getOnly(w)
 		return
 	}
 	if me := viewerOf(r); !me.isAdmin() {
@@ -1742,8 +1822,12 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	// window is held so no other save can read the old config midway.
 	restored.SetPath(backupPath)
 	s.mu.Lock()
+	previous := s.cfg
 	s.cfg = restored
 	if err := s.cfg.Save(); err != nil {
+		// The disk still holds the old config, so the server keeps working from
+		// that one instead of from a copy that was never saved.
+		s.cfg = previous
 		s.mu.Unlock()
 		writeError(w, http.StatusInternalServerError, "cannot write the restored config: "+err.Error())
 		return
@@ -1887,7 +1971,20 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 		return false
 	}
 	defer r.Body.Close()
-	decoder := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err != nil {
+		log.Printf("bad request from %s: %v", remoteHost(r), err)
+		writeError(w, http.StatusBadRequest, "bad request")
+		return false
+	}
+	trimmed := bytes.TrimSpace(data)
+	// An empty body and the JSON value null are not a request: decoding null into
+	// a struct would silently leave every field empty and look like a valid one.
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		writeError(w, http.StatusBadRequest, "bad request")
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	if err := decoder.Decode(into); err != nil {
 		// The detail stays on the server: the caller gets a short answer that
 		// does not name the language or the library that read the request.
@@ -1922,6 +2019,21 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func methodNotAllowed(w http.ResponseWriter) {
 	writeError(w, http.StatusMethodNotAllowed, "this endpoint only takes POST")
+}
+
+// getOnly answers a read endpoint called with any other method.
+func getOnly(w http.ResponseWriter) {
+	writeError(w, http.StatusMethodNotAllowed, "this endpoint only takes GET")
+}
+
+// validHelpEmail says whether a help address can go into the mailto link on the
+// sign-in page: one @ with text on both sides, and no spaces or markup.
+func validHelpEmail(email string) bool {
+	if strings.ContainsAny(email, " \t\r\n<>\"'") {
+		return false
+	}
+	at := strings.IndexByte(email, '@')
+	return at > 0 && at == strings.LastIndexByte(email, '@') && at < len(email)-1
 }
 
 var runIDPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$`)

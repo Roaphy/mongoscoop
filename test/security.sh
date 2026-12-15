@@ -53,6 +53,8 @@ TestLockedAccountIsUnlockedByTheAdministrator
 TestOneAccountHasOneSession
 TestNoOneTurnsOffTheLastWorkingAdministrator
 TestATurnedOffAccountCannotSignIn
+TestNullJSONBodyIsRefused
+TestLoginRejectsOverlongNameAndPassword
 "
 
 # Every listed test must still be in the source. The list is read from the files

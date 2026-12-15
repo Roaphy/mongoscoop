@@ -250,8 +250,10 @@ func commandRun(args []string) error {
 	defer cancel()
 
 	result, err := mongosh.Runner{Bin: cfg.MongoshBin, ReadOnly: conn.ReadOnly}.Run(ctx, uri, source)
-	for _, line := range result.Log {
-		fmt.Fprintln(os.Stderr, line)
+	if result != nil {
+		for _, line := range result.Log {
+			fmt.Fprintln(os.Stderr, line)
+		}
 	}
 	if err != nil {
 		return err

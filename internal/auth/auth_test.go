@@ -89,3 +89,16 @@ func TestCheckRequiresTwelveCharactersAndTwoKinds(t *testing.T) {
 		}
 	}
 }
+
+// The longest allowed password passes, and one character more is refused so one
+// request cannot make the server hash a huge string.
+func TestCheckPasswordLengthBoundary(t *testing.T) {
+	longest := strings.Repeat("a", MaxPasswordLength-1) + "1"
+	if err := Check(longest); err != nil {
+		t.Errorf("a %d-character password was refused: %v", len(longest), err)
+	}
+	tooLong := strings.Repeat("a", MaxPasswordLength) + "1"
+	if err := Check(tooLong); err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Errorf("a %d-character password = %v, want a refusal", len(tooLong), err)
+	}
+}

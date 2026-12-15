@@ -504,13 +504,34 @@ func (c *Config) Save() error {
 	// write. Root keeps that owner on the new file, so `sudo mongoscoop passwd`
 	// does not leave a config the service cannot read.
 	who := ownerOf(c.path)
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	// A fresh temporary file for every save: two saves at the same time, from the
+	// page and from `mongoscoop passwd`, must not write over each other's bytes.
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, c.path); err != nil {
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		_ = tmp.Close()
 		return err
 	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, c.path); err != nil {
+		return err
+	}
+	cleanup = false
 	if runtime.GOOS != "windows" {
 		// an existing file keeps its own mode through the write above on some
 		// systems, so state it here as well
@@ -564,6 +585,9 @@ func (c Connection) URI() (string, error) {
 	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
 	if host == "" {
 		return "", errors.New("host is required")
+	}
+	if !validHost(host) {
+		return "", fmt.Errorf("host %q is not a server name or IP address", host)
 	}
 	port := strings.TrimSpace(c.Port)
 	if port == "" {
@@ -690,6 +714,26 @@ func (c Connection) DisplayURI() string {
 		}
 	}
 	return raw
+}
+
+// validHost says whether a host can sit in a connection string. A server name,
+// IPv4 or IPv6 address is fine. A space, a control character or one of the URL
+// separators would change the meaning of the connection string, so it is
+// refused.
+func validHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, r := range host {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+		switch r {
+		case ' ', '\t', '\r', '\n', '/', '?', '#', '@', '\\', ',', ';':
+			return false
+		}
+	}
+	return true
 }
 
 // checkURIString accepts a pasted connection string. Only the shape is

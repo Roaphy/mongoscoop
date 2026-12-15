@@ -68,6 +68,9 @@ func Main() int {
 		fmt.Println(columns + `["args","connect"]`)
 		fmt.Println(rows + string(row))
 		return 0
+	case strings.Contains(script, "listDatabases") && os.Getenv("FAKE_DB_NULL") == "1":
+		fmt.Println("null")
+		return 0
 	case strings.Contains(script, "listDatabases"):
 		fmt.Println(`["admin","sales","warehouse"]`)
 		return 0

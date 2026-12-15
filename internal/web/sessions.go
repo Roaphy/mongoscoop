@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
@@ -24,6 +25,10 @@ const (
 	// rule is the administrator's idle setting; this is the fallback when that
 	// setting is turned off.
 	sessionLife = 12 * time.Hour
+
+	// maxLoginUsername limits the name a sign-in may send. A real username is
+	// at most 32 letters; the rest is a client error, not a guess.
+	maxLoginUsername = 64
 )
 
 // idleTimeout is how long a browser may sit unused before its session ends.
@@ -251,6 +256,10 @@ var sessionWatchEvery = 5 * time.Second
 // learns at once that its session ended: another sign-in replaced it, or it sat
 // idle for too long. The stream does not count as use, so the idle rule holds.
 func (s *Server) handleSessionWatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		getOnly(w)
+		return
+	}
 	token := sessionToken(r)
 	if !s.sessionAlive(token) {
 		writeError(w, http.StatusUnauthorized, "sign in first")
@@ -308,7 +317,9 @@ func (s *Server) sessionFor(r *http.Request) (string, session, bool) {
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	live, ok := s.sessions[token]
-	if !ok || now.After(live.expires) {
+	// A browser that waits for a long run is not idle: another request from it
+	// must not sign it out just because the run passed the idle time.
+	if !ok || (live.busy == 0 && now.After(live.expires)) {
 		delete(s.sessions, token)
 		return "", session{}, false
 	}
@@ -372,6 +383,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host})
 		// Its message names the wait.
 		writeError(w, http.StatusTooManyRequests, s.lockMessage())
+		return
+	}
+	// A huge name or password is a client mistake, not a password guess. It is
+	// refused before it can grow the lock tables or the activity log.
+	if utf8.RuneCountInString(typed) > maxLoginUsername || utf8.RuneCountInString(body.Password) > auth.MaxPasswordLength {
+		writeError(w, http.StatusBadRequest, "the username or password is too long")
 		return
 	}
 	user, ok := s.findUser(typed)

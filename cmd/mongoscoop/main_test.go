@@ -257,3 +257,32 @@ func TestRunNeedsAScript(t *testing.T) {
 		t.Fatalf("an empty script has to be refused, got %v", err)
 	}
 }
+
+// A run whose temporary folder cannot be made fails with an error and does not
+// crash the command. Before this was checked the empty result was read as nil.
+func TestCommandRunHandlesAFailedTempDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MONGOSCOOP_HOME", home)
+
+	cfg, err := config.Load(filepath.Join(home, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PutConnection(config.Connection{Name: "Reporting", Host: "localhost", Port: "27017", Database: "sales", Username: "u", Password: "p"})
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Point every temp variable at a file, so making a temp folder fails.
+	blocker := filepath.Join(home, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", blocker)
+	t.Setenv("TMP", blocker)
+	t.Setenv("TEMP", blocker)
+
+	if err := commandRun([]string{"--connection", "Reporting", "--code", "emit([]);"}); err == nil {
+		t.Fatal("a run with no temp folder has to fail")
+	}
+}

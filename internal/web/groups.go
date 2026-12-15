@@ -25,6 +25,22 @@ func groupNameIsValid(name string) bool {
 	return !strings.ContainsAny(name, ",\r\n")
 }
 
+// groupListProblem returns a message for the first group name in the list that
+// breaks the group name rule, or "" when every name is valid. Empty names are
+// ignored, because a form can send one by mistake.
+func groupListProblem(groups []string) string {
+	for _, raw := range groups {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		if !groupNameIsValid(name) {
+			return "a group name is 1 to 40 characters, with no comma"
+		}
+	}
+	return ""
+}
+
 // groupIn reports whether a list of groups holds this one, in any case.
 func groupIn(groups []string, name string) bool {
 	for _, group := range groups {
@@ -158,9 +174,14 @@ func (s *Server) handleGroupSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wanted := map[string]bool{}
+	named := map[string]string{}
 	for _, account := range body.Users {
 		if clean := strings.TrimSpace(account); clean != "" {
-			wanted[strings.ToLower(clean)] = true
+			key := strings.ToLower(clean)
+			if !wanted[key] {
+				named[key] = clean
+			}
+			wanted[key] = true
 		}
 	}
 	if len(wanted) == 0 {
@@ -169,6 +190,20 @@ func (s *Server) handleGroupSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	for key := range wanted {
+		known := false
+		for _, user := range s.cfg.Users {
+			if strings.EqualFold(user.Username, key) {
+				known = true
+				break
+			}
+		}
+		if !known {
+			s.mu.Unlock()
+			writeError(w, http.StatusBadRequest, "there is no account called "+named[key])
+			return
+		}
+	}
 	renaming := original != "" && original != name
 	switch {
 	case original != "" && !s.configGroupExists(original):
