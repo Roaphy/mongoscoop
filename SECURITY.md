@@ -16,8 +16,7 @@ The design follows secure coding and reliability practices aligned with the
 OWASP ASVS secure coding guidance and ISO/IEC 25010 quality principles. The
 test layout follows ideas from ISO/IEC/IEEE 29119-4. This is a design
 alignment only. mongoscoop has no certification, no formal audit approval and
-no legal compliance claim for these standards, for the OWASP Top 10 or ASVS,
-for NCA ECC-2:2024 or for the NCA Secure Coding Standards.
+no legal compliance claim for these standards.
 
 ## Read-only data path
 
