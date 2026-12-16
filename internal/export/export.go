@@ -80,26 +80,23 @@ func flatten(prefix string, value any, out map[string]string, depth int) {
 
 // unwrap turns mongosh's {$oid: "..."} style wrappers back into plain values.
 func unwrap(value any) any {
-	for i := 0; i < 6; i++ {
-		object, ok := value.(map[string]any)
-		if !ok || len(object) != 1 {
-			return value
-		}
-		var key string
-		var inner any
-		for k, v := range object {
-			key, inner = k, v
-		}
-		switch key {
-		case "$oid", "$numberDecimal", "$numberLong", "$numberInt", "$numberDouble", "$number", "$binary", "$timestamp", "$ts", "$uuid", "$symbol", "$key":
-			return Cell(unwrap(inner))
-		case "$date":
-			return dateCell(unwrap(inner))
-		default:
-			return value
-		}
+	object, ok := value.(map[string]any)
+	if !ok || len(object) != 1 {
+		return value
 	}
-	return value
+	var key string
+	var inner any
+	for k, v := range object {
+		key, inner = k, v
+	}
+	switch key {
+	case "$oid", "$numberDecimal", "$numberLong", "$numberInt", "$numberDouble", "$number", "$binary", "$timestamp", "$ts", "$uuid", "$symbol", "$key":
+		return Cell(unwrap(inner))
+	case "$date":
+		return dateCell(unwrap(inner))
+	default:
+		return value
+	}
 }
 
 // dateCell keeps a readable timestamp: a millisecond count becomes UTC ISO, an
