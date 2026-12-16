@@ -223,41 +223,25 @@ takes the list as a file, with no password in it.
 
 The full list is in [SECURITY.md](SECURITY.md). In short:
 
-- **Read only, twice.** Every script runs with a guard that stops write calls
-  (insert, update, delete, drop, `$out`, `$merge`, user and admin changes)
-  before they reach MongoDB. Read-only is forced on every load and save. A
-  read-only MongoDB login adds a second wall behind it.
-- **Passwords stay out of sight.** Login passwords are salted
-  PBKDF2-HMAC-SHA256 hashes. Data source passwords and connection strings are
-  sealed with AES-256-GCM and a key file beside the config. Secrets travel in a
-  private script file, not in the process list, and error lines redact them.
-  Keep `secret.key` with the config: without it, the saved passwords must be
-  typed again.
-- **A sign-in that resists guessing.** 12 characters minimum, a failed-try lock
-  per account and per address, one session per account, an idle sign-out, and a
-  HttpOnly `SameSite=Strict` cookie that is `Secure` over TLS.
-- **Strict request and browser rules.** JSON APIs take `application/json`
-  only, with an 8 MiB body cap. Cross-site POSTs are refused. The page refuses
-  to be framed by another site, to run inline script or style, or to load
-  anything from another site. Panel files need a live session.
-- **Safe exports.** A cell that begins with `=`, `@`, a tab or a return (or with
-  `+` or `-` and is not a number) is written as text in CSV, and Excel cells are
-  never formulas. One query runs at a time, within the time and row limits.
-- **Careful files and restore.** The config is saved through a temporary file
-  and a rename. A backup copies the config and its key. A restore checks the
-  backup first, keeps the current config as a fresh backup, rolls back in
-  memory if the save fails, and ends all sessions. Changes go to the activity
-  log.
-- **Tested.** Unit, handler and end-to-end tests run in CI on Linux and Windows.
-  One CI job runs live tests against a real MongoDB 7 and the read-only guard
-  with a login that may write. `test/security.sh` names 38 security tests and
-  fails if one is removed.
-- **Standards are a design goal.** Designed with secure coding and reliability
-  practices aligned with OWASP ASVS guidance and ISO/IEC 25010 principles. This
-  is not a certification, a formal audit or legal compliance with any standard.
-- **Compliance depends on your setup.** Organizational compliance with a
-  standard or regulation depends on your own infrastructure, deployment
-  configuration and governance.
+- **Read only.** A guard stops every write before it reaches MongoDB. A
+  read-only MongoDB login is a second wall.
+- **Secrets stay hidden.** Login passwords are hashed. Data source passwords
+  are sealed in `config.json` with `secret.key`. They never show in the process
+  list or the log.
+- **Hard sign-in.** 12 characters minimum, a lock after too many tries, one
+  session per account, and an idle sign-out.
+- **Strict browser rules.** The page refuses cross-site requests, framing,
+  inline script and outside files. Panel files need a sign-in.
+- **Safe files.** CSV and Excel cells cannot start a formula. The config is
+  saved in one step. A restore checks the backup first, keeps a copy of the
+  current config, and ends all sessions.
+- **Tested.** Unit, handler and end-to-end tests run in CI. `test/security.sh`
+  names 38 security tests and fails if one is removed.
+- **Standards are a design goal.** The design follows practices aligned with
+  OWASP ASVS guidance and ISO/IEC 25010 principles. This is not a certification,
+  a formal audit or legal compliance with any standard.
+- **Compliance depends on your setup.** Organizational compliance depends on
+  your own infrastructure, deployment configuration and governance.
 
 ## Reach it from another machine
 
