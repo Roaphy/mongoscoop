@@ -237,11 +237,11 @@ The full list is in [SECURITY.md](SECURITY.md). In short:
   current config, and ends all sessions.
 - **Tested.** Unit, handler and end-to-end tests run in CI. `test/security.sh`
   names 38 security tests and fails if one is removed.
-- **Standards are a design goal.** The design follows practices aligned with
+- **Standards are a design goal.** The code follows practices aligned with
   OWASP ASVS guidance and ISO/IEC 25010 principles. This is not a certification,
   a formal audit or legal compliance with any standard.
-- **Compliance depends on your setup.** Organizational compliance depends on
-  your own infrastructure, deployment configuration and governance.
+- **Compliance depends on your setup.** Your infrastructure, deployment
+  configuration and governance decide whether you meet a standard or regulation.
 
 ## Reach it from another machine
 
