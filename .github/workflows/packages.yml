@@ -36,7 +36,7 @@ jobs:
           chmod +x dist/mongoscoop
           ./dist/mongoscoop --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mongoscoop-binary
           path: dist/mongoscoop
@@ -153,7 +153,7 @@ jobs:
           cp rpmbuild/RPMS/*/mongoscoop-*.rpm out/
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pkg-rpm-el${{ matrix.release }}
           path: out/*.rpm
@@ -282,7 +282,7 @@ jobs:
           cp dist/*.deb out/
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pkg-deb-${{ matrix.release }}
           path: out/*.deb
