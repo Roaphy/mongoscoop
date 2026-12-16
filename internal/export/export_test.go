@@ -302,3 +302,25 @@ func TestColumnNames(t *testing.T) {
 		}
 	}
 }
+
+// FuzzCSVSafe checks that csvSafe never lets a value start like a spreadsheet
+// formula, except for a plain number such as -5 or +12.5.
+func FuzzCSVSafe(f *testing.F) {
+	for _, seed := range []string{"=1+1", "@cmd", "-5", "+12.5", "-hello", "\tindent", "007"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, cell string) {
+		got := csvSafe(cell)
+		if got == "" {
+			return
+		}
+		switch got[0] {
+		case '=', '@', '\t', '\r':
+			t.Fatalf("csvSafe(%q) = %q still starts like a formula", cell, got)
+		case '+', '-':
+			if !isDecimal(got[1:]) {
+				t.Fatalf("csvSafe(%q) = %q still starts like a formula", cell, got)
+			}
+		}
+	})
+}

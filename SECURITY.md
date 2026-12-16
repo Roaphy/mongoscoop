@@ -3,6 +3,14 @@
 This page lists the safeguards that are in the mongoscoop code today. It
 describes the code. It is not a certificate, and it is not a formal audit.
 
+## Reporting a vulnerability
+
+Report vulnerabilities privately through GitHub private vulnerability reporting:
+https://github.com/Roaphy/mongoscoop/security/advisories/new
+
+Do not disclose a vulnerability in a public issue. The maintainer aims to answer
+within 7 days and to agree on a disclosure date within 30 days.
+
 ## Design stance
 
 mongoscoop is a read-only query and export tool. It keeps the surface small:

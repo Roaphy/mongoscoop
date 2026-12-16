@@ -26,8 +26,9 @@ body['groups'] = ['public']
 print(json.dumps(body))
 PY
 
-ID=$(curl -s -b "$M/cookies" -H 'Content-Type: application/json' -d @"$M/body.json" \
-  http://127.0.0.1:8788/api/connection | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
+curl -s -b "$M/cookies" -H 'Content-Type: application/json' -d @"$M/body.json" \
+  http://127.0.0.1:8788/api/connection >"$M/conn.json"
+ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$M/conn.json")
 echo "--- connection: $ID"
 
 echo "--- databases"
