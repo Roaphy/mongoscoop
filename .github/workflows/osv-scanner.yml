@@ -1,0 +1,45 @@
+name: OSV-Scanner
+
+# Scans go.mod and go.sum for known vulnerabilities with the OSV database.
+# Pushes and the weekly schedule run a full scan and upload SARIF results to
+# GitHub code scanning. Pull requests fail only when they add a new finding.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: '45 5 * * 1'
+
+permissions: read-all
+
+jobs:
+  scan-scheduled:
+    name: OSV-Scanner full scan
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+    permissions:
+      # Required by the reusable workflow to upload SARIF.
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: |-
+        -r
+        ./
+
+  scan-pr:
+    name: OSV-Scanner pull request check
+    if: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      # Required by the reusable workflow to upload SARIF.
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      # Fail the pull request check when it adds a new vulnerability.
+      fail-on-vuln: true
+      scan-args: |-
+        -r
+        ./

@@ -10,14 +10,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions: read-all
+
 jobs:
   binary:
     name: build the static binary
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
 
@@ -36,7 +38,7 @@ jobs:
           chmod +x dist/mongoscoop
           ./dist/mongoscoop --version
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mongoscoop-binary
           path: dist/mongoscoop
@@ -52,9 +54,9 @@ jobs:
         release: ['8', '9']
     container: rockylinux:${{ matrix.release }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mongoscoop-binary
           path: dist
@@ -153,7 +155,7 @@ jobs:
           cp rpmbuild/RPMS/*/mongoscoop-*.rpm out/
           ls -l out
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkg-rpm-el${{ matrix.release }}
           path: out/*.rpm
@@ -169,9 +171,9 @@ jobs:
         release: ['22.04']
     container: ubuntu:${{ matrix.release }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mongoscoop-binary
           path: dist
@@ -282,26 +284,33 @@ jobs:
           cp dist/*.deb out/
           ls -l out
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkg-deb-${{ matrix.release }}
           path: out/*.deb
           if-no-files-found: error
 
   release:
-    name: attach the packages to the release
+    name: attach the binary and packages to the release
     needs: [rpm, deb]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       # The notes are built from packaging/ in the repo, so the tag has to be
       # checked out here too; without this the notes step finds no spec and the
       # whole release job fails.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mongoscoop-binary
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pkg-*
           merge-multiple: true
@@ -311,6 +320,7 @@ jobs:
         run: |
           set -eux
           find dist -type f -print -exec ls -l {} +
+          test -f dist/mongoscoop
           test -n "$(find dist -name '*.rpm' -print -quit)"
           test -n "$(find dist -name '*.deb' -print -quit)"
 
@@ -350,10 +360,23 @@ jobs:
           ! grep -q '{{' "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md"
 
-      - uses: softprops/action-gh-release@v3
+      - name: Attest the CLI binary
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/mongoscoop
+
+      - name: Attest the packages
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.rpm
+            dist/*.deb
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: mongoscoop ${{ steps.notes.outputs.version }}
           body_path: ${{ runner.temp }}/body.md
           files: |
+            dist/mongoscoop
             dist/*.rpm
             dist/*.deb
