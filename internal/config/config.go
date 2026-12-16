@@ -528,7 +528,7 @@ func (c *Config) Save() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, c.path); err != nil {
+	if err := renameOver(tmpName, c.path); err != nil {
 		return err
 	}
 	cleanup = false
@@ -541,6 +541,23 @@ func (c *Config) Save() error {
 		return fmt.Errorf("cannot give %s to the account that owns it: %w", c.path, err)
 	}
 	return nil
+}
+
+// renameOver puts the new file in place. On Windows a rename over a file that
+// another save is replacing can fail for a moment with "Access is denied", so
+// it tries again a few times before it gives up.
+func renameOver(from, to string) error {
+	if runtime.GOOS != "windows" {
+		return os.Rename(from, to)
+	}
+	var err error
+	for i := 0; i < 50; i++ {
+		if err = os.Rename(from, to); err == nil {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
 }
 
 func (c *Connection) normalize() {

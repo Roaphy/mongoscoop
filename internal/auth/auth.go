@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -22,8 +21,8 @@ const (
 	// Scheme names the hash format written to config.json.
 	Scheme = "pbkdf2-sha256"
 
-	// Iterations is the PBKDF2 work factor. The server caches a password once
-	// it has been verified, so this cost is paid on login, not on every asset.
+	// Iterations is the PBKDF2 work factor. The check runs on sign-in only, so
+	// the cost is paid once per sign-in, not on every request.
 	Iterations = 210000
 
 	SaltBytes = 16
@@ -125,14 +124,6 @@ func Check(password string) error {
 		return errors.New("the password needs a letter and a digit or a symbol")
 	}
 	return nil
-}
-
-// CacheKey is a short, process-local token for a password that has already been
-// verified, so the KDF runs once per password instead of once per browser
-// request. It never leaves the process.
-func CacheKey(password string) string {
-	sum := sha256.Sum256([]byte(password))
-	return hex.EncodeToString(sum[:])
 }
 
 // pbkdf2SHA256 is PBKDF2 (RFC 8018) with HMAC-SHA256. The standard library has
