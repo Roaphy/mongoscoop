@@ -2,6 +2,11 @@
 
 {{changes}}
 
-The standalone Linux binary and the packages for RHEL 8, RHEL 9 and Ubuntu 22.04
-are attached to this release; the README covers installing them, `mongosh`, and
-a read-only MongoDB user.
+**Files attached to this release**
+
+- Standalone Linux binary (`amd64`)
+- RHEL 8 package (RPM)
+- RHEL 9 package (RPM)
+- Ubuntu 22.04 package (deb)
+
+The README covers installing them, `mongosh`, and a read-only MongoDB user.

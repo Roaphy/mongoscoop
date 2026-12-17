@@ -181,12 +181,43 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 ![The Shape card after Read shape: the diagram of orders, customer and lines, the definition in mongosh style, the field list with example values, a search by value, and the query it writes for Use in Export](docs/mongoscoop-shape.png)
 
 1. Pick the database and the collection, then press **Read shape**.
-2. It samples up to 1,000 documents (5,000 at most) and walks every path five levels deep, so `customer.name` and `lines[].sku` are found too.
-3. You get the **diagram**, the **definition** in mongosh style with **Copy**, and the **fields** table with example values. One click on a row puts that field into the search.
-4. The search offers only what the collection holds: `is`, `contains`, `starts with` and `is not` for text, `greater than` and `less than` for a number, `on`, `after` and `before` for a date, and a menu for a field with few values.
-5. **Use in Export** puts the query into the Script box, where it can be read, changed, saved and shared like any other script.
+2. You get the **diagram**, the **definition** in mongosh style with **Copy**, and the **fields** table with example values. One click on a row puts that field into the search.
+3. The search offers only what the collection holds. **Use in Export** puts the query into the Script box, where it can be read, changed, saved and shared like any other script.
 
-It only reads, it uses no model and no outside service, and it keeps no value of a field whose name looks like a password, a secret, a token or an API key. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
+### How it builds the shape
+
+- **Sample.** It first asks MongoDB for `estimatedDocumentCount()`. If the collection fits in the sample size, it reads every document. If the collection is larger, it takes a random sample with the `$sample` aggregation. The page asks for 1,000 documents; the server caps the size at 5,000. If the count is 0 or cannot be read, it reads nothing and shows an empty definition.
+- **Walk.** It walks every document up to five levels deep. Nested fields get dotted paths (`customer.name`) and array paths use `[]` (`lines[].sku`). For a list, it reads only the first 20 items to find the item type and to walk nested objects.
+- **Counts.** For each path, it records how often the path was seen, its type counts, nulls, empty strings or lists, distinct values (it stops counting after it passes 20), and a few example values. Values are cut to 40 characters. Dates are kept as ISO 8601 UTC. A field name that matches `pass`, `secret`, `token`, `apikey` or `api_key` (case does not matter) keeps no value and no example.
+- **Types.** It maps values to `text`, `number`, `boolean`, `date`, `timestamp`, `id` (`ObjectId`), `binary`, `list`, `object` or `null`. BSON `Decimal128`, `Long`, `Int32` and `Double` count as `number`. A list gets the most common type of its first 20 items, such as `list of text` or `list of object`.
+- **Main type and mixed fields.** The most common non-null type is the type shown. If a second type appears in at least 10% of the values seen, the type becomes `main or second` and the note says `two types in the sample`.
+- **Filled label.** The filled percent is `seen / sampled * 100`, rounded. A path gets `always` at 100% or more, `usually` at 80% or more, and `sometimes` below 80%. A path inside a list can be over 100%, because one document can hold several values. A path with no non-null value gets type `null` and label `never filled`.
+- **Choices.** A text field with 1 to 20 different values becomes `choice(N)`. The search shows these values in a menu. The note shows up to the first three values, with `…` when more exist.
+- **Other notes.** `_id` gets the note `key`. A field with nulls gets `null in N documents` when it has no other note. The fields table shows the first three sample values (dates cut to their day) when a field has no other note.
+- **Shapes.** To count shapes, it groups sampled documents by their top-level field names. When the sample has more than one shape, the definition says how many it found and lists the fields of all of them.
+
+### How it formats the result
+
+- **Fields table.** Fields are ordered `_id` first, then by path in A-to-Z order. The table shows the path, type, filled label, and note or example values. An object row is not clickable, because its fields are the values to search.
+- **Diagram.** It makes one box for the collection and one box for each object or list of objects. A box is named `collection.path`, with `[]` removed. Its parent is the closest parent object or list of objects in the path, or the collection if there is none. The collection box comes first, then the other boxes in field order.
+- **Definition.** The header names `-- database.collection` and says how many documents were read and when. When the sample has more than one shape, it also says how many shapes were found. An empty collection or an empty field list gets a short comment. Then it writes one block per box, with the collection first. Each row has four columns: path, type, filled label and note. Column widths follow the widest value, so the text lines up. An object is listed in its parent block and gets its own block for the fields it holds. Fields inside a list are listed in the list's box.
+
+### How the search works
+
+- **Field rows.** Click a field row and the card adds a condition. Each condition has a field, an operator and a value. A field with choices shows the sampled values in a menu.
+- **Operators by type.**
+  - **Text:** `is`, `is not`, `contains`, `starts with`, `is empty`.
+  - **Choice:** `is`, `is not`.
+  - **Number:** `is`, `greater than`, `less than`, `is not`.
+  - **Date:** `on`, `after`, `before`.
+  - **Boolean:** `is true`, `is false`.
+  - **List:** `contains`.
+- **Query values.** Text `contains` and `starts with` escape regex characters and build a case-insensitive `$regex` (`$options: "i"`). `starts with` adds `^`. `is not` uses `$ne`. `is empty` uses `{ $in: [null, ""] }`. A list `contains` sends the typed text as a plain string, so MongoDB matches an array that holds that exact string element. Numbers become number values, with `$gt` or `$lt` where needed. Boolean conditions produce `true` or `false`.
+- **Dates.** A date value is treated as a UTC day. `on` matches from 00:00 UTC on that day up to (but not including) 00:00 UTC on the next day, using `$gte` and `$lt`. `after` uses `$gte` at 00:00 UTC on that day, and `before` uses `$lt` at 00:00 UTC on that day.
+- **Combine and sort.** One condition makes a flat query object. Two or more conditions go under `$and` or `$or`, chosen in the card. A condition with an empty value is skipped unless it uses `is empty` or `is not`. The optional sort uses a shape field with direction `1` (A to Z, small to big) or `-1` (Z to A, big to small).
+- **Generated script.** **Use in Export** writes a normal mongosh script into the Script box. The script names the database with `db.getSiblingDB(...)`, calls `find(query, { _id: 0 })`, adds `.sort(...)` when you chose an order, then `.limit(1000).toArray()` and `emit(rows)`. It sets the script name to `<collection> — search`. It is not saved until you save it.
+
+It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same single query slot as an export, so it refuses to start while another query runs. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
 
 ## History
 
@@ -202,19 +233,21 @@ The **Active** tick box turns an account off without deleting it. **Unlock now**
 
 ## Security and reliability
 
-The full list is in [SECURITY.md](SECURITY.md), which GitHub shows on the Security tab. In short:
+The full details are in [SECURITY.md](SECURITY.md). GitHub shows it on the Security tab.
 
-- **Read only.** A guard stops every write before it reaches MongoDB. A read-only MongoDB login is a second wall.
-- **Secrets stay hidden.** Login passwords are hashed. Data source passwords are sealed in `config.json` with `secret.key`. They never show in the process list or the log.
-- **Hard sign-in.** 12 characters minimum, a lock after too many tries, one session per account, and an idle sign-out.
-- **Strict browser rules.** The page refuses cross-site requests, framing, inline script and outside files. API calls accept JSON only. Panel files need a sign-in.
-- **Safe files.** CSV and Excel cells cannot start a formula. The config is saved in one step. A restore checks the backup first, keeps a copy of the current config, and ends all sessions.
-- **Tested.** Unit, handler, live and end-to-end tests run in CI. A fuzz test checks the CSV cell guard. `test/security.sh` names 38 security tests and fails if one is removed.
-- **Scanned and protected.** CI runs `govulncheck`, CodeQL, OSV-Scanner and OpenSSF Scorecard. Dependabot, secret scanning and push protection are on. The `Protect main` ruleset blocks deletion and force push, and it requires 8 status checks.
-- **Release checks.** Release files are built in CI and get a signed build provenance attestation (see [Verify a release](#verify-a-release)). All actions in the workflows are pinned to full commit SHAs. Top-level workflow permissions are read-only, and each job gets only the extra permissions it needs.
-- **Standards are a design goal.** The code follows practices aligned with OWASP ASVS guidance and ISO/IEC 25010 principles. This is not a certification, a formal audit or legal compliance with any standard.
-- **Compliance depends on your setup.** Your infrastructure, deployment configuration and governance decide whether you meet a standard or regulation.
-- **Report a security problem privately.** Use [GitHub private vulnerability reporting](https://github.com/Roaphy/mongoscoop/security/advisories/new). The maintainer aims to answer within 7 days and to agree on a disclosure date within 30 days.
+- [Reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)
+- [Design stance](SECURITY.md#design-stance)
+- [Read-only data path](SECURITY.md#read-only-data-path)
+- [Passwords and secrets](SECURITY.md#passwords-and-secrets)
+- [Sign-in and sessions](SECURITY.md#sign-in-and-sessions)
+- [Request checks](SECURITY.md#request-checks)
+- [Browser rules](SECURITY.md#browser-rules)
+- [Safe exports and result files](SECURITY.md#safe-exports-and-result-files)
+- [Activity log](SECURITY.md#activity-log)
+- [Config durability, backup and restore](SECURITY.md#config-durability-backup-and-restore)
+- [Automated checks](SECURITY.md#automated-checks)
+- [Repository and dependency controls](SECURITY.md#repository-and-dependency-controls)
+- [Deployment and compliance](SECURITY.md#deployment-and-compliance)
 
 ## Reach it from another machine
 
@@ -257,12 +290,14 @@ Without `--out` the CSV goes to stdout and the row count to stderr. Add `--excel
 
 | Symptom | Fix |
 | --- | --- |
-| `mongosh is not installed` | `sudo -u mongoscoop mongosh --version`, or set `mongosh_bin` |
-| `Authentication failed` | `authSource` must be where the user was created (`admin`) |
-| `not authorized ... to execute command` | the login is read-only and the script tried a write |
-| Killed at the time limit | narrow the query or raise `timeout_seconds` |
-| The CSV has only a header | no rows exported; check **Script output** and use `emit()` |
-| The page does not load | `journalctl -u mongoscoop -n 30 --no-pager`, check `bind` and `port` |
+| `mongosh is not installed or not on PATH` | Run `sudo -u mongoscoop mongosh --version`. If that fails, install `mongodb-mongosh` or set `mongosh_bin` in `/var/lib/mongoscoop/config.json` to its path. |
+| `Authentication failed` | `authSource` must be where the user was created (often `admin`). Check the user name and password. |
+| `This data source is read only` | mongoscoop blocks writes. Change the script to a read query. Writing is not supported. |
+| `not authorized ... to execute command` | The MongoDB login lacks the right for that database or command. Check its roles. |
+| `mongosh did not finish before the time limit` | Check the host, port and network, narrow the query, or raise `timeout_seconds`. |
+| `another query is still running` | Wait for the current export or **Read shape** to finish. Only one query runs at a time. |
+| `refusing to listen on ... default admin / admin login` | Set the admin password first with `mongoscoop passwd`, or start with `--token` or `MONGOSCOOP_TOKEN`. |
+| The page does not load | Run `journalctl -u mongoscoop -n 30 --no-pager` and check `bind` and `port`. |
 
 ## Licence
 
