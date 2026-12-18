@@ -113,7 +113,12 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
 - **Secret scanning and push protection** are on for the repository.
 - **Private vulnerability reporting** is on. Use the link in [Reporting a vulnerability](#reporting-a-vulnerability).
 - **Code scanning** uses CodeQL and OSV-Scanner. CodeQL default setup is off because `codeql.yml` replaces it.
-- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes. It has no bypass actors. It requires these eight status checks on a commit before a change can land on `main`:
+- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes, and it requires changes to go through a pull request. It requires linear history and has no bypass actors, so the rules apply to administrators. It requires these review rules on every pull request:
+  - at least two approvals from reviewers with write access, other than the pull request author, including at least one from a code owner listed in `.github/CODEOWNERS`;
+  - approval of the most recent reviewable push;
+  - dismissal of stale approvals when a new commit is pushed;
+  - every review conversation resolved.
+  It also requires the branch to be up to date with `main` and these eight status checks on a commit before a change can land on `main`:
   - `go on ubuntu-latest`
   - `go on windows-latest`
   - `govulncheck`
@@ -122,6 +127,7 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   - `rpm on el8`
   - `rpm on el9`
   - `deb on ubuntu-22.04`
+- **Reviewer setup.** Only `Habeeb556` has write access today, and `.github/CODEOWNERS` lists only `@Habeeb556`. A pull request opened by that account cannot get approval from the author. To keep the OpenSSF Scorecard `Branch-Protection` score at 10/10, add two other GitHub accounts with write access and list at least one of them in `.github/CODEOWNERS`. Both accounts must approve each pull request, with at least one approval from a code owner. With only one other reviewer, lower the required approval count to 1; the Scorecard score drops to 8/10 and the code scanning alert reopens. With no other reviewer, self-merge requires disabling the review rules, and the alert also reopens.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability. A problem can stay unknown until a scanner or a person finds it.
 
 ## Deployment and compliance
