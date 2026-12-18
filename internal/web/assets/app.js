@@ -90,6 +90,48 @@ function setStatus(node, text, kind) {
   node.className = "status" + (kind ? " " + kind : "");
 }
 
+// Show a friendly title and remedy in the status line, and keep the raw
+// error in the collapsed Technical details block.
+function showHelpAnswer(statusNode, detailsNode, errorNode, answer, fallback) {
+  const raw = answer && answer.error ? String(answer.error) : "";
+  const title = answer && answer.error_title ? String(answer.error_title) : "";
+  const remedy = answer && answer.remedy ? String(answer.remedy) : "";
+  if (title || remedy) {
+    setStatus(statusNode, [title, remedy].filter(Boolean).join(" — "), "bad");
+  } else {
+    setStatus(statusNode, raw || fallback || "The request failed.", "bad");
+  }
+  if (raw) {
+    errorNode.textContent = raw;
+    detailsNode.classList.remove("hidden");
+  } else {
+    errorNode.textContent = "";
+    detailsNode.classList.add("hidden");
+  }
+}
+
+function clearHelpDetails(detailsNode, errorNode) {
+  errorNode.textContent = "";
+  detailsNode.classList.add("hidden");
+}
+
+const connectionFields = {
+  name: "conn-name", host: "conn-host", port: "conn-port",
+  database: "conn-db", auth_database: "conn-authdb", username: "conn-user",
+  password: "conn-pass", options: "conn-options", uri: "conn-uri"
+};
+
+function focusConnectionField(field) {
+  const id = connectionFields[field];
+  if (!id) return;
+  const node = byId(id);
+  if (!node || node.offsetParent === null) return;
+  node.focus();
+  if (typeof node.scrollIntoView === "function") {
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+}
+
 function setBusy(busy) {
   byId("busy").classList.toggle("hidden", !busy);
   byId("run").disabled = busy;
@@ -140,7 +182,9 @@ async function api(path, body) {
     throw new Error("sign in first");
   }
   if (!response.ok) {
-    throw new Error((data && data.error) || "request failed: " + response.status);
+    const error = new Error((data && data.error) || "request failed: " + response.status);
+    error.data = data || {};
+    throw error;
   }
   return data || {};
 }
@@ -640,6 +684,7 @@ function openSourceForm(id) {
   byId("db-list").classList.add("hidden");
   byId("db-list").replaceChildren();
   setStatus(byId("source-status"), "");
+  clearHelpDetails(byId("source-error-details"), byId("source-error"));
   byId("source-form-card").classList.remove("hidden");
   byId("conn-name").focus();
   byId("source-form-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -647,6 +692,7 @@ function openSourceForm(id) {
 
 function closeSourceForm() {
   byId("source-form-card").classList.add("hidden");
+  clearHelpDetails(byId("source-error-details"), byId("source-error"));
   editing.connectionId = "";
 }
 
@@ -1740,6 +1786,7 @@ byId("source-form-close").addEventListener("click", () => {
 byId("conn-save").addEventListener("click", async () => {
   const payload = sourcePayload();
   const status = byId("source-status");
+  clearHelpDetails(byId("source-error-details"), byId("source-error"));
   // A new source must say where it is. The server asks for the same, so a
   // scripted request cannot save a name-only source either. An edit keeps
   // the rules the saved source already meets.
@@ -1782,15 +1829,23 @@ byId("conn-save").addEventListener("click", async () => {
     const savedName = saved ? saved.name : "this data source";
     if (!window.confirm("Overwrite “" + savedName + "”? The saved values will be replaced.")) return;
   }
+  setStatus(status, "Checking the connection…");
   try {
     const answer = await api("/api/connection", payload);
     await loadState(answer.id, editing.scriptId);
     // A save ends the edit: close the form and say so where the list is, so
     // the next step is the table, not the same boxes again.
     closeSourceForm();
-    setStatus(byId("sources-status"), "Saved “" + payload.name + "”.", "good");
+    if (answer.warning) {
+      setStatus(byId("sources-status"), "Saved “" + payload.name + "”. " + answer.warning, "warn");
+    } else {
+      setStatus(byId("sources-status"), "Saved “" + payload.name + "”.", "good");
+    }
   } catch (error) {
-    setStatus(byId("source-status"), error.message, "bad");
+    const data = error.data || {};
+    if (data.field) focusConnectionField(data.field);
+    showHelpAnswer(byId("source-status"), byId("source-error-details"), byId("source-error"),
+      data.error ? data : { error: error.message }, error.message);
   }
 });
 
@@ -1811,30 +1866,36 @@ async function deleteConnection(connection) {
 
 byId("source-test").addEventListener("click", async () => {
   setStatus(byId("source-status"), "Testing…");
+  clearHelpDetails(byId("source-error-details"), byId("source-error"));
   try {
     const answer = await api("/api/connection/test", sourcePayload());
     if (answer.ok) {
+      clearHelpDetails(byId("source-error-details"), byId("source-error"));
       setStatus(byId("source-status"),
         "Connected in " + formatMs(answer.duration_ms) + (answer.answer ? " — " + answer.answer : ""), "good");
     } else {
-      setStatus(byId("source-status"), answer.error || "Cannot connect.", "bad");
+      showHelpAnswer(byId("source-status"), byId("source-error-details"), byId("source-error"), answer, "Cannot connect.");
     }
   } catch (error) {
-    setStatus(byId("source-status"), error.message, "bad");
+    const data = error.data || {};
+    showHelpAnswer(byId("source-status"), byId("source-error-details"), byId("source-error"),
+      data.error ? data : { error: error.message }, error.message);
   }
 });
 
 byId("source-databases").addEventListener("click", async () => {
   setStatus(byId("source-status"), "Listing databases…");
+  clearHelpDetails(byId("source-error-details"), byId("source-error"));
   try {
     const answer = await api("/api/connection/databases", sourcePayload());
     const list = byId("db-list");
     list.replaceChildren();
     if (!answer.ok) {
-      setStatus(byId("source-status"), answer.error || "Cannot list databases.", "bad");
+      showHelpAnswer(byId("source-status"), byId("source-error-details"), byId("source-error"), answer, "Cannot list databases.");
       list.classList.add("hidden");
       return;
     }
+    clearHelpDetails(byId("source-error-details"), byId("source-error"));
     for (const name of answer.databases) {
       const item = document.createElement("li");
       item.textContent = name;
@@ -1848,7 +1909,9 @@ byId("source-databases").addEventListener("click", async () => {
     list.classList.remove("hidden");
     setStatus(byId("source-status"), answer.databases.length + " database(s). Click one to use it.");
   } catch (error) {
-    setStatus(byId("source-status"), error.message, "bad");
+    const data = error.data || {};
+    showHelpAnswer(byId("source-status"), byId("source-error-details"), byId("source-error"),
+      data.error ? data : { error: error.message }, error.message);
   }
 });
 
@@ -1991,6 +2054,7 @@ byId("run").addEventListener("click", async () => {
   if (!window.confirm(question)) return;
   setBusy(true);
   setStatus(byId("run-status"), "Running the script…");
+  clearHelpDetails(byId("run-error-details"), byId("run-error"));
   byId("result").classList.add("hidden");
   try {
     const result = await api("/api/run", {
@@ -2004,19 +2068,22 @@ byId("run").addEventListener("click", async () => {
       text_header: true
     });
     if (!result.ok) {
-      setStatus(byId("run-status"), result.error || "The script failed.", "bad");
+      showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"), result, "The script failed.");
       renderLog(result.log);
       byId("result").classList.remove("hidden");
       byId("download").classList.add("hidden");
       renderPreview([], []);
       return;
     }
+    clearHelpDetails(byId("run-error-details"), byId("run-error"));
     byId("download").classList.remove("hidden");
     renderResult(result);
     setStatus(byId("run-status"), "Done in " + formatMs(result.run.duration_ms) + ".", "good");
     await loadState(editing.connectionId, editing.scriptId);
   } catch (error) {
-    setStatus(byId("run-status"), error.message, "bad");
+    const data = error.data || {};
+    showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"),
+      data.error ? data : { error: error.message }, error.message);
   } finally {
     setBusy(false);
   }
@@ -2325,6 +2392,10 @@ function setShapeStatus(text, kind) {
   setStatus(byId("shape-status"), text, kind || "");
 }
 
+function showShapeProblem(answer, fallback) {
+  showHelpAnswer(byId("shape-status"), byId("shape-error-details"), byId("shape-error"), answer, fallback);
+}
+
 function fillPicker(node, values, empty, wanted) {
   node.replaceChildren();
   if (!values.length) {
@@ -2351,14 +2422,16 @@ async function loadShapeDatabases() {
   try {
     const answer = await api("/api/shape/browse", { connection_id: connection.id, database: "" });
     if (!answer.ok) {
-      setShapeStatus(answer.error || "Cannot list the databases.", "bad");
+      showShapeProblem(answer, "Cannot list the databases.");
       return;
     }
+    clearHelpDetails(byId("shape-error-details"), byId("shape-error"));
     fillPicker(dbNode, answer.databases, "No database", connection.database || "");
     setShapeStatus("");
     await loadShapeCollections();
   } catch (error) {
-    setShapeStatus(error.message, "bad");
+    const data = error.data || {};
+    showShapeProblem(data.error ? data : { error: error.message }, "Cannot list the databases.");
   }
 }
 
@@ -2373,13 +2446,15 @@ async function loadShapeCollections() {
   try {
     const answer = await api("/api/shape/browse", { connection_id: connection.id, database });
     if (!answer.ok) {
-      setShapeStatus(answer.error || "Cannot list the collections.", "bad");
+      showShapeProblem(answer, "Cannot list the collections.");
       return;
     }
+    clearHelpDetails(byId("shape-error-details"), byId("shape-error"));
     fillPicker(collNode, answer.collections, "No collection in this database", "");
     setShapeStatus(answer.collections.length ? "" : "This database has no collection yet.");
   } catch (error) {
-    setShapeStatus(error.message, "bad");
+    const data = error.data || {};
+    showShapeProblem(data.error ? data : { error: error.message }, "Cannot list the collections.");
   }
 }
 
@@ -2403,16 +2478,18 @@ async function readShape() {
       connection_id: connection.id, database, collection, size: 1000
     });
     if (!answer.ok) {
-      setShapeStatus(answer.error || "Cannot read this collection.", "bad");
+      showShapeProblem(answer, "Cannot read this collection.");
       return;
     }
+    clearHelpDetails(byId("shape-error-details"), byId("shape-error"));
     shapeState.data = answer.shape;
     shapeState.rows = [];
     shapeState.sort = { path: "", dir: 1 };
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
-    setShapeStatus(error.message, "bad");
+    const data = error.data || {};
+    showShapeProblem(data.error ? data : { error: error.message }, "Cannot read this collection.");
   } finally {
     button.disabled = false;
   }

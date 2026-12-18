@@ -601,17 +601,17 @@ func (c Connection) URI() (string, error) {
 	}
 	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
 	if host == "" {
-		return "", errors.New("host is required")
+		return "", errors.New("Host: enter a host name or IP address.")
 	}
 	if !validHost(host) {
-		return "", fmt.Errorf("host %q is not a server name or IP address", host)
+		return "", fmt.Errorf("Host: %q is not a server name or IP address", host)
 	}
 	port := strings.TrimSpace(c.Port)
 	if port == "" {
 		port = "27017"
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("port %q is not a number between 1 and 65535", port)
+		return "", fmt.Errorf("Port: %q is not a number between 1 and 65535", port)
 	}
 
 	u := &url.URL{Scheme: "mongodb", Host: net.JoinHostPort(host, port)}
@@ -753,20 +753,12 @@ func validHost(host string) bool {
 	return true
 }
 
-// checkURIString accepts a pasted connection string. Only the shape is
-// checked here; replica sets, SRV records and TLS options are mongosh's job.
+// checkURIString accepts a pasted connection string. The same checks as the
+// save form run here, so a hand-edited or loaded value is held to the same
+// rule; replica set topology and TLS trust are still mongosh's job.
 func checkURIString(raw string) (string, error) {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("the connection string cannot be read: %w", err)
-	}
-	switch parsed.Scheme {
-	case "mongodb", "mongodb+srv":
-	default:
-		return "", errors.New("a connection string starts with mongodb:// or mongodb+srv://")
-	}
-	if parsed.Host == "" {
-		return "", errors.New("the connection string has no host")
+	if problem := validateConnectionString(strings.TrimSpace(raw)); problem != nil {
+		return "", errors.New(problem.Message)
 	}
 	return raw, nil
 }
