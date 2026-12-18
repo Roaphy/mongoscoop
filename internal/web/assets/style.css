@@ -423,6 +423,17 @@ td.cell-file {
 
 .details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 550; }
+.error-detail {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfd;
+  color: #14202b;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .fields {
   display: grid;

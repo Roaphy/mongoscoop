@@ -25,6 +25,22 @@ const (
 // Enabled reports whether this process should act as mongosh.
 func Enabled() bool { return os.Getenv(ModeEnv) == "1" }
 
+// probeFailure prints the error a probe asks for through FAKE_PING_FAIL.
+func probeFailure(mode string) {
+	switch mode {
+	case "auth":
+		fmt.Fprintln(os.Stderr, "MongoServerError: Authentication failed.")
+	case "network":
+		fmt.Fprintln(os.Stderr, "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27017")
+	case "tls":
+		fmt.Fprintln(os.Stderr, "MongoServerSelectionError: SSL TLS handshake failed: self signed certificate")
+	case "timeout":
+		fmt.Fprintln(os.Stderr, "MongoServerError: ExceededTimeLimit: operation exceeded time limit")
+	default:
+		fmt.Fprintln(os.Stderr, "MongoServerError: "+mode)
+	}
+}
+
 // Main reads the script the runner wrote and answers like mongosh would.
 func Main() int {
 	script := ""
@@ -54,6 +70,15 @@ func Main() int {
 		time.Sleep(5 * time.Second)
 		fmt.Println("finally")
 		return 0
+	case strings.Contains(script, "FAKE_RUN_FAIL_NETWORK"):
+		fmt.Fprintln(os.Stderr, "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27017")
+		return 1
+	case strings.Contains(script, "FAKE_RUN_FAIL_TLS"):
+		fmt.Fprintln(os.Stderr, "MongoServerSelectionError: SSL TLS handshake failed: self signed certificate")
+		return 1
+	case strings.Contains(script, "FAKE_RUN_FAIL_TIMEOUT"):
+		fmt.Fprintln(os.Stderr, "MongoServerError: ExceededTimeLimit: operation exceeded time limit")
+		return 1
 	case strings.Contains(script, "FAKE_FAIL"):
 		fmt.Fprintln(os.Stderr, "MongoServerError: Authentication failed.")
 		return 1
@@ -68,12 +93,18 @@ func Main() int {
 		fmt.Println(columns + `["args","connect"]`)
 		fmt.Println(rows + string(row))
 		return 0
+	case strings.Contains(script, "listDatabases") && os.Getenv("FAKE_PING_FAIL") != "":
+		probeFailure(os.Getenv("FAKE_PING_FAIL"))
+		return 1
 	case strings.Contains(script, "listDatabases") && os.Getenv("FAKE_DB_NULL") == "1":
 		fmt.Println("null")
 		return 0
 	case strings.Contains(script, "listDatabases"):
 		fmt.Println(`["admin","sales","warehouse"]`)
 		return 0
+	case strings.Contains(script, "db.version()") && os.Getenv("FAKE_PING_FAIL") != "":
+		probeFailure(os.Getenv("FAKE_PING_FAIL"))
+		return 1
 	case strings.Contains(script, "db.version()"):
 		fmt.Println(`{"version":"8.0.4","ping":1}`)
 		return 0

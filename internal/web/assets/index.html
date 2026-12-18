@@ -71,6 +71,10 @@
           <button id="shape-read" class="ghost" type="button">Read shape</button>
         </div>
         <p id="shape-status" class="status"></p>
+        <details id="shape-error-details" class="details hidden">
+          <summary>Technical details</summary>
+          <pre id="shape-error" class="error-detail"></pre>
+        </details>
 
         <div id="shape-body" class="hidden">
           <p id="shape-note" class="hint"></p>
@@ -169,6 +173,10 @@
         <p class="hint">An Excel file keeps the type of every value: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit, and a search in Excel finds the value itself. A CSV file holds plain text only, for another tool.</p>
         <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value, and its first line gives the column names.</p>
         <p id="run-status" class="status"></p>
+        <details id="run-error-details" class="details hidden">
+          <summary>Technical details</summary>
+          <pre id="run-error" class="error-detail"></pre>
+        </details>
 
         <div id="result" class="hidden">
           <div class="row wrap">
@@ -255,6 +263,10 @@
           <button id="source-databases" type="button">Databases</button>
         </div>
         <p id="source-status" class="status"></p>
+        <details id="source-error-details" class="details hidden">
+          <summary>Technical details</summary>
+          <pre id="source-error" class="error-detail"></pre>
+        </details>
         <ul id="db-list" class="db-list hidden"></ul>
       </section>
     </section>
