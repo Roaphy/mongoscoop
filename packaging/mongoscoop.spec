@@ -111,13 +111,13 @@ exit 0
 - New: async runs return a job id at once. The page shows the queue position and
   progress through running, building and saving, and GET /api/jobs/<id> returns
   the job result when it finishes (#63).
-- Fixed: raising the worker limit starts jobs already waiting in the queue.
 - Changed: the page and its files are named 3.1.4, so a browser cannot mix old and
   new files.
-- Docs: SECURITY.md documents the Protect main ruleset and reviewer runbook.
-  README covers error remedies, connection checks, queue settings and Cancel run.
+- Fixed: raising the worker limit starts jobs already waiting in the queue.
 - CI: new tests cover error remedies, connection validation, queue limits, cancel,
   async progress, Shape queueing and queue settings.
+- Docs: SECURITY.md documents the Protect main ruleset and reviewer runbook.
+  README covers error remedies, connection checks, queue settings and Cancel run.
 
 * Tue Dec 15 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.3-1
 - Security: a sign-in or API request must be labelled Content-Type: application/json,
