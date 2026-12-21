@@ -70,6 +70,51 @@ func TestPageServesTheNewControls(t *testing.T) {
 	}
 }
 
+// A reload shows a loading state, not Export, and the view switches before the
+// audit log is read.
+func TestPageShowsLoadingInsteadOfExportOnReload(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	if !strings.Contains(page, `id="view-loading"`) {
+		t.Error("the page has no loading state for a reload")
+	}
+	if !strings.Contains(page, `class="view hidden" id="view-export"`) {
+		t.Error("the Export page is visible before the state is loaded")
+	}
+	for _, view := range []string{"sources", "history", "users", "activity", "settings", "profile"} {
+		if !strings.Contains(page, `class="view hidden" id="view-`+view+`"`) {
+			t.Errorf("the %s page is not hidden before the state is loaded", view)
+		}
+	}
+	loadingAt := strings.Index(page, `id="view-loading"`)
+	exportAt := strings.Index(page, `id="view-export"`)
+	if loadingAt < 0 || exportAt < 0 || loadingAt > exportAt {
+		t.Error("the loading state does not come before the Export page")
+	}
+	for _, want := range []string{
+		`const loading = byId("view-loading");`,
+		`loading.classList.add("hidden");`,
+		`const auditReadOnShow = booted && state.view === "activity";`,
+		`if (!auditReadOnShow) loadAudit();`,
+		`showView("export");`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	if strings.Contains(script, "await loadAudit();") {
+		t.Error("loadState still waits for the audit log before switching views")
+	}
+	showAt := strings.Index(script, "showView(state.view);")
+	auditAt := strings.Index(script, "if (!auditReadOnShow) loadAudit();")
+	if showAt < 0 || auditAt < 0 || auditAt < showAt {
+		t.Error("the audit log is still read before the view switches")
+	}
+}
+
 // The script that runs the page holds the behaviour a request test cannot reach:
 // the default group of a new data source, the search and buttons of the tick
 // lists, the unlock button and the company name in the top bar.
@@ -211,6 +256,60 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
 		}
+	}
+}
+
+// The page picks up the signed-in account's active job after a reload or a
+// new sign-in, and attaches to that job when a new run is refused as busy.
+func TestScriptResumesMyActiveJob(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	if !strings.Contains(page, `id="run-cancel"`) || !strings.Contains(page, "Cancel run") {
+		t.Error("the Run card has no Cancel run button")
+	}
+	for _, want := range []string{
+		`error.status = response.status;`,
+		`api("/api/jobs")`,
+		`String(job.owner || "").toLowerCase() === me`,
+		`ACTIVE_JOB_STATES.includes(job.state)`,
+		"function attachActiveJob(job)",
+		"async function watchAttachedJob(",
+		"async function finishAttachedJob(",
+		"async function resumeActiveJob(",
+		"resumeActiveJob();",
+		"function isAlreadyBusy(error)",
+		"if (isAlreadyBusy(error)) {",
+		"const job = await findMyActiveJob().catch(() => null);",
+		"attached = true;",
+		"attachActiveJob(job);",
+		"if (!attached) {",
+		`api("/api/jobs/" + encodeURIComponent(jobId))`,
+		`api("/api/run/cancel", { id })`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	// The page asks /api/jobs after /api/state is loaded, so sign-in and a
+	// reload both find the account's active job.
+	stateAt := strings.Index(script, "loadState().then(() => {")
+	resumeAt := strings.Index(script, "resumeActiveJob();")
+	if stateAt < 0 || resumeAt < 0 || resumeAt < stateAt {
+		t.Error("the page does not resume an active job when it loads")
+	}
+	// A busy run attaches before the catch block shows the busy error.
+	runAt := strings.Index(script, `byId("run").addEventListener("click"`)
+	if runAt < 0 {
+		t.Fatal("app.js has no run click handler")
+	}
+	runHandler := script[runAt:]
+	busyAt := strings.Index(runHandler, "if (isAlreadyBusy(error)) {")
+	errorAt := strings.Index(runHandler, "data.error ? data : { error: error.message }")
+	if busyAt < 0 || errorAt < 0 || busyAt > errorAt {
+		t.Error("the busy check does not run before the run error is shown")
 	}
 }
 

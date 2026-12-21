@@ -184,6 +184,7 @@ async function api(path, body) {
   }
   if (!response.ok) {
     const error = new Error((data && data.error) || "request failed: " + response.status);
+    error.status = response.status;
     error.data = data || {};
     throw error;
   }
@@ -285,6 +286,8 @@ function showView(name) {
   for (const view of VIEWS) {
     byId("view-" + view).classList.toggle("hidden", view !== name);
   }
+  const loading = byId("view-loading");
+  if (loading) loading.classList.add("hidden");
   for (const button of document.querySelectorAll(".nav-item")) {
     button.classList.toggle("active", button.dataset.view === name);
   }
@@ -338,8 +341,6 @@ async function loadState(connectionId, scriptId) {
   };
 
   byId("version").textContent = state.version ? "v" + state.version : "";
-  // The log is the administrator's, and it is read once the role is known.
-  await loadAudit();
 
   byId("side-name").textContent = state.me.username;
   byId("side-role").textContent = state.me.isAdmin ? "Administrator" : "Standard user";
@@ -370,10 +371,14 @@ async function loadState(connectionId, scriptId) {
   renderLastBackup();
   renderAudit();
   updateTarget();
+  const auditReadOnShow = booted && state.view === "activity";
   showView(state.view);
   booted = true;
   armLockRefresh();
   setPasswordGate(state.mustChange, state.mustChange);
+  // The audit log is not needed to switch views. Read it in the background,
+  // except when showView starts its own read for the Activity page.
+  if (!auditReadOnShow) loadAudit();
 }
 
 // What the signed-in kind of account may do, applied once to the shell.
@@ -2047,9 +2052,13 @@ byId("history-clear").addEventListener("click", () =>
 );
 
 let activeJobId = "";
+let jobWatch = 0;
+let runInFlight = false;
+const ACTIVE_JOB_STATES = ["queued", "running", "cancelling"];
 
 function hideRunCancel() {
   activeJobId = "";
+  jobWatch++;
   const cancel = byId("run-cancel");
   if (cancel) {
     cancel.classList.add("hidden");
@@ -2066,18 +2075,116 @@ function showRunCancel(id) {
   }
 }
 
+// myActiveJob picks the signed-in account's own live job from /api/jobs.
+// An administrator sees every account there, so the owner must match too.
+function myActiveJob(jobs) {
+  const me = String(state.me.username || "").toLowerCase();
+  if (!me) return null;
+  return (Array.isArray(jobs) ? jobs : []).find((job) =>
+    String(job.owner || "").toLowerCase() === me &&
+    ACTIVE_JOB_STATES.includes(job.state)
+  ) || null;
+}
+
+async function findMyActiveJob() {
+  const answer = await api("/api/jobs");
+  return myActiveJob(answer.jobs);
+}
+
+function isAlreadyBusy(error) {
+  const data = error && error.data ? error.data : {};
+  const message = String(data.error || (error && error.message) || "");
+  return Boolean(error && error.status === 429) && /already have a job/i.test(message);
+}
+
 function describeJob(job) {
   if (!job) return "Running the script…";
+  const shape = job.kind === "shape";
   if (job.state === "queued") {
     const place = job.queue_position > 0 ? " (position " + job.queue_position + ")" : "";
-    return "Queued" + place + "…";
+    return (shape ? "Shape read queued" : "Queued") + place + "…";
   }
-  if (job.state === "cancelling") return "Cancelling the run…";
+  if (job.state === "cancelling") return shape ? "Cancelling the shape read…" : "Cancelling the run…";
   if (job.phase === "building") {
     return "Building the file" + (job.rows ? " (" + job.rows + " rows)" : "") + "…";
   }
   if (job.phase === "saving") return "Saving the file…";
-  return "Running the script…";
+  return shape ? "Reading the shape…" : "Running the script…";
+}
+
+// attachActiveJob shows a job that was already live when the page opened, or
+// that blocked a new run, and polls it until it ends.
+function attachActiveJob(job) {
+  if (!job || !job.id) return;
+  showRunCancel(job.id);
+  const watch = ++jobWatch;
+  setBusy(true);
+  clearHelpDetails(byId("run-error-details"), byId("run-error"));
+  setStatus(byId("run-status"), describeJob(job));
+  watchAttachedJob(job.id, watch);
+}
+
+async function watchAttachedJob(jobId, watch) {
+  try {
+    for (;;) {
+      const detail = await api("/api/jobs/" + encodeURIComponent(jobId));
+      if (watch !== jobWatch || activeJobId !== jobId) return;
+      const job = detail.job || {};
+      setStatus(byId("run-status"), describeJob(job));
+      if (detail.finished) {
+        await finishAttachedJob(job, detail);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  } catch (error) {
+    if (watch !== jobWatch || activeJobId !== jobId) return;
+    hideRunCancel();
+    setBusy(false);
+    setStatus(byId("run-status"), "Cannot read the job status: " + error.message, "bad");
+  }
+}
+
+async function finishAttachedJob(job, detail) {
+  hideRunCancel();
+  const result = detail.result || {};
+  const shape = job.kind === "shape";
+  const what = shape ? "The shape read" : "The run";
+  if (job.state === "cancelled" || result.cancelled) {
+    setStatus(byId("run-status"), what + " was cancelled.");
+    clearHelpDetails(byId("run-error-details"), byId("run-error"));
+  } else if (job.state === "done" && result.ok) {
+    const duration = result.run && Number.isFinite(result.run.duration_ms) ? result.run.duration_ms : null;
+    if (!shape && duration !== null) {
+      setStatus(byId("run-status"), "Done in " + formatMs(duration) + ".", "good");
+    } else {
+      setStatus(byId("run-status"), what + " finished.", "good");
+    }
+    clearHelpDetails(byId("run-error-details"), byId("run-error"));
+  } else {
+    showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"),
+      result, what + " failed.");
+  }
+  try {
+    await loadState(editing.connectionId, editing.scriptId);
+  } catch (error) {
+    // The finished job left the page usable; the next refresh reads the state.
+  }
+  setBusy(false);
+}
+
+// On a page load or a new sign-in, pick up a job that is still live for this
+// account, so its progress and Cancel button come back.
+async function resumeActiveJob() {
+  if (runInFlight || activeJobId) return;
+  let job = null;
+  try {
+    job = await findMyActiveJob();
+  } catch (error) {
+    return;
+  }
+  if (!job || runInFlight || activeJobId) return;
+  attachActiveJob(job);
 }
 
 // waitForJobResult polls one async job. It shows the queue position and phase,
@@ -2108,15 +2215,18 @@ async function waitForJobResult(jobId) {
 
 byId("run-cancel").addEventListener("click", async () => {
   if (!activeJobId) return;
+  const id = activeJobId;
   const cancel = byId("run-cancel");
   cancel.disabled = true;
   try {
-    const answer = await api("/api/run/cancel", { id: activeJobId });
+    const answer = await api("/api/run/cancel", { id });
+    if (activeJobId !== id) return;
     setStatus(byId("run-status"), answer.state === "cancelled"
       ? "Cancelling the run…"
       : "The run already finished.");
     if (answer.state !== "cancelled") cancel.disabled = false;
   } catch (error) {
+    if (activeJobId !== id) return;
     cancel.disabled = false;
     setStatus(byId("run-status"), error.message, "bad");
   }
@@ -2137,11 +2247,13 @@ byId("run").addEventListener("click", async () => {
   const question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
     (connection ? connection.name : "this data source") + "?\n\nAre you sure you want to proceed?";
   if (!window.confirm(question)) return;
+  runInFlight = true;
   setBusy(true);
   setStatus(byId("run-status"), "Running the script…");
   clearHelpDetails(byId("run-error-details"), byId("run-error"));
   byId("result").classList.add("hidden");
   hideRunCancel();
+  let attached = false;
   try {
     const first = await api("/api/run", {
       connection_id: editing.connectionId,
@@ -2178,11 +2290,25 @@ byId("run").addEventListener("click", async () => {
     await loadState(editing.connectionId, editing.scriptId);
   } catch (error) {
     const data = error.data || {};
+    if (isAlreadyBusy(error)) {
+      const job = await findMyActiveJob().catch(() => null);
+      if (job) {
+        attached = true;
+        attachActiveJob(job);
+        return;
+      }
+      setStatus(byId("run-status"), "The previous job finished. Press Run and make the file again.");
+      clearHelpDetails(byId("run-error-details"), byId("run-error"));
+      return;
+    }
     showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"),
       data.error ? data : { error: error.message }, error.message);
   } finally {
-    hideRunCancel();
-    setBusy(false);
+    runInFlight = false;
+    if (!attached) {
+      hideRunCancel();
+      setBusy(false);
+    }
   }
 });
 
@@ -2997,6 +3123,8 @@ byId("conn-select").addEventListener("change", loadShapeDatabases);
 loadState().then(() => {
   watchSession();
   loadShapeDatabases();
+  resumeActiveJob();
 }).catch((error) => {
+  showView("export");
   setStatus(byId("run-status"), "Cannot reach the server: " + error.message, "bad");
 });
