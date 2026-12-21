@@ -60,6 +60,21 @@ const (
 	// DefaultMaxRows refuses a run bigger than this. A CSV of a million rows is
 	// about 100 MB, which one query should not put on the disk by accident.
 	DefaultMaxRows = 1000000
+
+	// DefaultMaxWorkers is how many queries may run at once. One keeps the old
+	// safe load on a small reporting server.
+	DefaultMaxWorkers = 1
+
+	// DefaultQueueLimit is how many extra queries may wait for a worker.
+	DefaultQueueLimit = 4
+
+	// DefaultMaxQueueWaitSeconds is how long a query may wait in the queue
+	// before it is refused. The run time limit starts only when it runs.
+	DefaultMaxQueueWaitSeconds = 60
+
+	// DefaultMaxPerUser is how many queued and running jobs one account may
+	// hold at once, so one person cannot fill the queue.
+	DefaultMaxPerUser = 1
 )
 
 // DefaultUsername is the built-in administrator's name.
@@ -229,6 +244,18 @@ type Config struct {
 	// MaxRows refuses a run with more rows than this. 0 means no limit.
 	MaxRows int `json:"max_rows"`
 
+	// MaxWorkers is how many jobs may run at the same time.
+	MaxWorkers int `json:"max_workers"`
+
+	// QueueLimit is how many extra jobs may wait for a worker.
+	QueueLimit int `json:"queue_limit"`
+
+	// MaxQueueWaitSeconds is how long a job may wait in the queue.
+	MaxQueueWaitSeconds int `json:"max_queue_wait_seconds"`
+
+	// MaxPerUser is how many queued and running jobs one account may hold.
+	MaxPerUser int `json:"max_per_user"`
+
 	// CompanyName is the organisation that runs this server. It is shown beside
 	// "Mongo Scoop" in the top bar, in the browser tab and on the sign-in page.
 	// Empty means it shows nothing.
@@ -244,22 +271,26 @@ type Config struct {
 // Default is the state a first run starts from.
 func Default() *Config {
 	return &Config{
-		Version:           1,
-		MongoshBin:        DefaultMongoshBin,
-		TimeoutSeconds:    DefaultTimeoutSeconds,
-		Connections:       []Connection{},
-		Scripts:           []Script{},
-		Users:             []User{},
-		Bind:              DefaultBind,
-		Port:              DefaultPort,
-		IdleMinutes:       DefaultIdleMinutes,
-		KeepDays:          DefaultKeepDays,
-		KeepRuns:          DefaultKeepRuns,
-		PreviewRows:       DefaultPreviewRows,
-		SigninAttempts:    DefaultSigninAttempts,
-		SigninLockMinutes: DefaultSigninLockMinutes,
-		AuditDays:         DefaultAuditDays,
-		MaxRows:           DefaultMaxRows,
+		Version:             1,
+		MongoshBin:          DefaultMongoshBin,
+		TimeoutSeconds:      DefaultTimeoutSeconds,
+		Connections:         []Connection{},
+		Scripts:             []Script{},
+		Users:               []User{},
+		Bind:                DefaultBind,
+		Port:                DefaultPort,
+		IdleMinutes:         DefaultIdleMinutes,
+		KeepDays:            DefaultKeepDays,
+		KeepRuns:            DefaultKeepRuns,
+		PreviewRows:         DefaultPreviewRows,
+		SigninAttempts:      DefaultSigninAttempts,
+		SigninLockMinutes:   DefaultSigninLockMinutes,
+		AuditDays:           DefaultAuditDays,
+		MaxRows:             DefaultMaxRows,
+		MaxWorkers:          DefaultMaxWorkers,
+		QueueLimit:          DefaultQueueLimit,
+		MaxQueueWaitSeconds: DefaultMaxQueueWaitSeconds,
+		MaxPerUser:          DefaultMaxPerUser,
 	}
 }
 
@@ -364,6 +395,18 @@ func (c *Config) normalize() {
 	}
 	if c.MaxRows < 0 {
 		c.MaxRows = 0
+	}
+	if c.MaxWorkers <= 0 {
+		c.MaxWorkers = DefaultMaxWorkers
+	}
+	if c.QueueLimit <= 0 {
+		c.QueueLimit = DefaultQueueLimit
+	}
+	if c.MaxQueueWaitSeconds <= 0 {
+		c.MaxQueueWaitSeconds = DefaultMaxQueueWaitSeconds
+	}
+	if c.MaxPerUser <= 0 {
+		c.MaxPerUser = DefaultMaxPerUser
 	}
 	c.CompanyName = strings.TrimSpace(c.CompanyName)
 	if c.Connections == nil {

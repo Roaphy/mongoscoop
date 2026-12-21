@@ -172,7 +172,11 @@ The box above **Run and make the file** picks the file type: **Excel file (.xlsx
 
 An Excel file keeps the type of every cell: a code like `007` stays `007`, and a whole number of more than 15 digits, like `13200001620261100021`, keeps every digit instead of `1.32E+19`. A search in Excel finds the value itself, and a plain amount stays a number that a sum can use. A CSV file holds plain text only, for another tool.
 
-A run belongs to the server, not to the open page. Closing the page, or an idle sign-out, does not stop it: the query finishes, the file is saved, and the run is in **History** at the next sign-in. Only the time limit stops it.
+A run belongs to the server, not to the open page. Closing the page, or an idle sign-out, does not stop it: the query finishes, the file is saved, and the run is in **History** at the next sign-in. Only the time limit, a server shutdown, or **Cancel run** stops it. The owner or an administrator can cancel a queued or running job; a cancelled run leaves no record and no file, and the Activity log records the cancel.
+
+Jobs wait in a bounded queue when every worker is busy. **Settings** → **Jobs and queue** sets the workers, the queue limit, the queue wait seconds, and the most jobs one account may hold. The wait limit starts when a job is queued; the run time limit starts when it begins to run. A full queue answers with `Retry-After` and a clear message instead of blocking forever.
+
+The page starts a run as an async job and shows queue position and progress: queued, running the script, building the file, then saving it. `POST /api/run` with `"async": true` returns `202` and a job id at once; `GET /api/jobs/<id>` gives the job state and, when finished, the same result as a normal run. Without `async`, the request waits for the finished answer as before.
 
 ## Shape: see what a collection holds
 
@@ -217,7 +221,7 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 - **Combine and sort.** One condition makes a flat query object. Two or more conditions go under `$and` or `$or`, chosen in the card. A condition with an empty value is skipped unless it uses `is empty` or `is not`. The optional sort uses a shape field with direction `1` (A to Z, small to big) or `-1` (Z to A, big to small).
 - **Generated script.** **Use in Export** writes a normal mongosh script into the Script box. The script names the database with `db.getSiblingDB(...)`, calls `find(query, { _id: 0 })`, adds `.sort(...)` when you chose an order, then `.limit(1000).toArray()` and `emit(rows)`. It sets the script name to `<collection> — search`. It is not saved until you save it.
 
-It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same single query slot as an export, so it refuses to start while another query runs. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
+It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same job queue as an export, so it waits for a free worker and can be cancelled like a run. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
 
 ## History
 
@@ -295,7 +299,9 @@ Without `--out` the CSV goes to stdout and the row count to stderr. Add `--excel
 | `This data source is read only` | mongoscoop blocks writes. Change the script to a read query. Writing is not supported. |
 | `not authorized ... to execute command` | The MongoDB login lacks the right for that database or command. Check its roles. |
 | `mongosh did not finish before the time limit` | Check the host, port and network, narrow the query, or raise `timeout_seconds`. |
-| `another query is still running` | Wait for the current export or **Read shape** to finish. Only one query runs at a time. |
+| `you already have a job queued or running` | Wait for your current job to finish, or press **Cancel run**. |
+| `the job queue is full` or `the job waited too long in the queue` | Wait a moment and run again, or raise **Queue limit** and **Queue wait seconds** in Settings. |
+| `The run was cancelled` | Press **Run and make the file** again, or make the script smaller if it takes too long. |
 | `refusing to listen on ... default admin / admin login` | Set the admin password first with `mongoscoop passwd`, or start with `--token` or `MONGOSCOOP_TOKEN`. |
 | `Connection refused`, `No such host` or `Server selection timed out` | Check the host, port and network path. Make sure the MongoDB server is running and accepts connections from this machine (check its `bindIp` and firewall). |
 | `SSL`, `TLS` or `certificate` error | Enable TLS with the right connection option (`tls=true` or `ssl=true`), use the host name in the server certificate, and set `tlsCAFile` for a private CA. Do not turn off certificate checks. |

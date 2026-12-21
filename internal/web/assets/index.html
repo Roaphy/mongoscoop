@@ -169,6 +169,7 @@
             <option value="csv">CSV file (.csv)</option>
           </select>
           <button id="run" class="primary big" type="button">Run and make the file</button>
+          <button id="run-cancel" class="danger ghost hidden" type="button">Cancel run</button>
         </div>
         <p class="hint">An Excel file keeps the type of every value: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit, and a search in Excel finds the value itself. A CSV file holds plain text only, for another tool.</p>
         <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value, and its first line gives the column names.</p>
@@ -354,6 +355,20 @@
           <button id="settings-save" class="primary" type="button">Save settings</button>
         </div>
         <p id="settings-status" class="status"></p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Jobs and queue</h3>
+          <span class="hint">how many queries may run or wait at once</span>
+        </header>
+        <div class="fields">
+          <label>Workers<input id="settings-workers" type="number" min="1" max="16" inputmode="numeric" /></label>
+          <label>Queue limit<input id="settings-queue" type="number" min="1" max="100" inputmode="numeric" /></label>
+          <label>Queue wait seconds<input id="settings-queuewait" type="number" min="1" max="600" inputmode="numeric" /></label>
+          <label>Jobs per account<input id="settings-peruser" type="number" min="1" max="16" inputmode="numeric" /></label>
+        </div>
+        <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; the run time limit starts when it begins to run. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once.</p>
       </section>
 
       <section class="card">

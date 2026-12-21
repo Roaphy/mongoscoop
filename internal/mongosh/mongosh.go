@@ -35,6 +35,10 @@ const (
 // ErrNotFound means the mongosh binary is missing on this host.
 var ErrNotFound = errors.New("mongosh is not installed or not on PATH")
 
+// ErrCancelled means the run was stopped by a person, not by a time limit or
+// a server error.
+var ErrCancelled = errors.New("the run was cancelled")
+
 // Runner knows which binary to start.
 type Runner struct {
 	Bin string
@@ -179,6 +183,7 @@ func (r Runner) Databases(ctx context.Context, uri string) ([]string, error) {
 
 func (r Runner) exec(ctx context.Context, uri string, text TextOption, args ...string) (*Output, error) {
 	cmd := exec.CommandContext(ctx, r.bin(), args...)
+	configureProcess(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -200,6 +205,9 @@ func (r Runner) exec(ctx context.Context, uri string, text TextOption, args ...s
 		// mistake, and "connection failed" alone does not say which one.
 		label := serverLabel(uri)
 		detail := firstErrorLine(res.Stderr, res.Stdout)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return res, ErrCancelled
+		}
 		if ctx.Err() == context.DeadlineExceeded {
 			if detail != "" {
 				return res, fmt.Errorf("mongosh did not finish before the time limit for %s: %s", label, detail)
