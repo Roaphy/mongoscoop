@@ -143,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/run", s.handleRun)
 	mux.HandleFunc("/api/run/cancel", s.handleRunCancel)
 	mux.HandleFunc("/api/jobs", s.handleJobs)
+	mux.HandleFunc("/api/jobs/", s.handleJob)
 	mux.HandleFunc("/api/shape", s.handleShape)
 	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
 	mux.HandleFunc("/api/runs", s.handleRuns)
@@ -1075,6 +1076,9 @@ type runBody struct {
 	// Format is the file the page asked for: "xlsx" for an Excel file, "csv"
 	// for plain text. Anything else, and an empty value, makes an Excel file.
 	Format string `json:"format"`
+	// Async returns a job id at once and lets the page read the result through
+	// /api/jobs/<id>. The default false keeps the old one-request answer.
+	Async bool `json:"async"`
 }
 
 // csvFile reports whether the run writes a plain CSV instead of an Excel file.
@@ -1129,38 +1133,80 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeQueueError(w, err, lim)
 		return
 	}
+	p := runParams{
+		me: me, conn: conn, bin: bin, uri: uri, code: code, label: label,
+		csvFile: body.csvFile(), textOption: body.textOption(), lim: lim,
+	}
+	go s.executeRun(jb, p)
+	if body.Async {
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok": true, "accepted": true, "job_id": jb.ID,
+		})
+		return
+	}
+	s.jobs.waitFinished(jb)
+	status, payload, _ := s.jobs.resultOf(jb)
+	if payload == nil {
+		status = http.StatusInternalServerError
+		payload = map[string]any{"ok": false, "error": "the run ended without a result"}
+	}
+	writeJSON(w, status, payload)
+}
+
+// runParams is everything one run needs after the request has been checked.
+type runParams struct {
+	me         viewer
+	conn       config.Connection
+	bin        string
+	uri        string
+	code       string
+	label      string
+	csvFile    bool
+	textOption mongosh.TextOption
+	lim        jobLimits
+}
+
+// executeRun waits for its queue turn, runs mongosh, builds the file and
+// stores the run. It runs in its own goroutine, so an async request can return
+// the job id at once and a closed page does not stop the work.
+func (s *Server) executeRun(jb *job, p runParams) {
 	finalState := jobFailed
-	defer func() { s.jobs.finish(jb, finalState) }()
-	if err := s.jobs.waitForStart(jb, lim.maxWait); err != nil {
+	status := http.StatusInternalServerError
+	var payload map[string]any
+	defer func() { s.jobs.finishWithResult(jb, finalState, status, payload) }()
+
+	if err := s.jobs.waitForStart(jb, p.lim.maxWait); err != nil {
 		if errors.Is(err, errQueueWait) {
 			finalState = jobExpired
-			writeQueueError(w, err, lim)
+			code, message, retry := queueProblem(err, p.lim)
+			status = code
+			payload = map[string]any{"ok": false, "error": message, "retry_after": retry}
 			return
 		}
 		finalState = jobCancelled
-		writeJSON(w, http.StatusOK, withHelp(map[string]any{
+		raw := errJobCancelled.Error()
+		status = http.StatusOK
+		payload = withHelp(map[string]any{
 			"ok":          false,
-			"error":       errJobCancelled.Error(),
+			"error":       raw,
 			"job_id":      jb.ID,
 			"cancelled":   true,
 			"duration_ms": int64(0),
-		}, errJobCancelled.Error()))
+		}, raw)
 		return
 	}
-	timeout := s.timeout()
 
-	// The run belongs to the server, not to the open page. A closed page or an
-	// ended session cancels the request, and withoutCancel keeps that away from
-	// mongosh: the query finishes and the CSV is saved, so the run is in the
-	// history at the next sign-in. Only the time limit, an explicit cancel, or a
-	// shutdown stops it. The timeout starts when the job starts running, not
-	// while it waits in the queue.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	// The run timeout starts when the job starts running, not while it waits in
+	// the queue. A closed page does not cancel it: only the timeout, an explicit
+	// cancel, or a shutdown stops it.
+	timeout := s.timeout()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	s.jobs.setCancel(jb, cancel)
+	s.jobs.setPhase(jb, "running", 0)
 
 	started := time.Now()
-	out, runErr := mongosh.Runner{Bin: bin, ReadOnly: conn.ReadOnly}.RunText(ctx, uri, code, body.textOption())
+	out, runErr := mongosh.Runner{Bin: p.bin, ReadOnly: p.conn.ReadOnly}.RunText(ctx, p.uri, p.code, p.textOption)
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
 		if cancelled {
@@ -1172,10 +1218,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			action = "run cancelled"
 		}
 		s.audit.add(auditEntry{
-			At: time.Now(), Username: me.Username,
-			Action: action, Detail: auditErrorDetail(conn.Name, raw),
+			At: time.Now(), Username: p.me.Username,
+			Action: action, Detail: auditErrorDetail(p.conn.Name, raw),
 		})
-		payload := map[string]any{
+		status = http.StatusOK
+		payload = map[string]any{
 			"ok":          false,
 			"error":       raw,
 			"log":         logOf(out),
@@ -1185,69 +1232,79 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		if cancelled {
 			payload["cancelled"] = true
 		}
-		writeJSON(w, http.StatusOK, withHelp(payload, raw))
+		payload = withHelp(payload, raw)
 		return
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		finalState = jobCancelled
-		writeJSON(w, http.StatusOK, withHelp(map[string]any{
+		raw := errJobCancelled.Error()
+		status = http.StatusOK
+		payload = withHelp(map[string]any{
 			"ok":          false,
-			"error":       errJobCancelled.Error(),
+			"error":       raw,
 			"job_id":      jb.ID,
 			"cancelled":   true,
 			"duration_ms": time.Since(started).Milliseconds(),
-		}, errJobCancelled.Error()))
+		}, raw)
 		return
 	}
 
 	// One query must not fill the disk by accident.
 	if limit := s.maxRows(); limit > 0 && len(out.Rows) > limit {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		status = http.StatusBadRequest
+		payload = map[string]any{
 			"ok":    false,
 			"error": fmt.Sprintf("this result has %d rows and the limit is %d. Add a filter, or ask the administrator to raise the limit.", len(out.Rows), limit),
-		})
+		}
 		return
 	}
 
+	s.jobs.setPhase(jb, "building", len(out.Rows))
 	columns := export.Columns(out.Rows, out.Columns)
 	buffer := &bytes.Buffer{}
 	// Excel is the default file. A CSV holds text only, so Excel guesses at
 	// each value and loses the zeros of a code and the end of a long number;
 	// the page writes one only when the person asks for it.
-	csvFile := body.csvFile()
+	csvFile := p.csvFile
 	if csvFile {
 		if err := export.Write(buffer, columns, out.Rows, false); err != nil {
-			writeError(w, http.StatusInternalServerError, "cannot build the CSV file: "+err.Error())
+			status = http.StatusInternalServerError
+			payload = map[string]any{"ok": false, "error": "cannot build the CSV file: " + err.Error()}
 			return
 		}
 	} else if err := export.WriteXLSX(buffer, columns, out.Rows); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot build the Excel file: "+err.Error())
+		status = http.StatusInternalServerError
+		payload = map[string]any{"ok": false, "error": "cannot build the Excel file: " + err.Error()}
 		return
 	}
 
+	label := p.label
 	if label == "" {
-		label = conn.Name
+		label = p.conn.Name
 	}
 	record := runRecord{
 		ID:         newRunID(),
 		Label:      label,
-		Connection: conn.Name,
+		Connection: p.conn.Name,
 		StartedAt:  started.UTC(),
 		DurationMS: time.Since(started).Milliseconds(),
 		Rows:       len(out.Rows),
 		Columns:    len(columns),
-		Owner:      me.Username,
+		Owner:      p.me.Username,
 		Visibility: config.SharePrivate,
 		Excel:      !csvFile,
 	}
+	s.jobs.setPhase(jb, "saving", len(out.Rows))
 	s.runs.setKeep(s.keepRuns())
 	if err := s.runs.add(record, buffer.Bytes()); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot save the file: "+err.Error())
+		status = http.StatusInternalServerError
+		payload = map[string]any{"ok": false, "error": "cannot save the file: " + err.Error()}
 		return
 	}
 
 	finalState = jobDone
-	writeJSON(w, http.StatusOK, map[string]any{
+	status = http.StatusOK
+	payload = map[string]any{
 		"ok":            true,
 		"job_id":        jb.ID,
 		"run":           record,
@@ -1257,7 +1314,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		"log":           out.Log,
 		"text_fallback": out.TextFallback,
 		"download":      "/api/runs/" + record.ID + "/csv",
-	})
+	}
 }
 
 // jobLimits reads the queue rules from the settings, with the safe default
@@ -1290,18 +1347,24 @@ func (s *Server) jobLimits() jobLimits {
 // Retry-After tells automation and the page when to try again; the queue state
 // never blocks the caller forever.
 func writeQueueError(w http.ResponseWriter, err error, lim jobLimits) {
+	code, message, retry := queueProblem(err, lim)
+	w.Header().Set("Retry-After", strconv.Itoa(retry))
+	writeError(w, code, message)
+}
+
+// queueProblem maps a queue refusal to its HTTP status, message and retry wait.
+func queueProblem(err error, lim jobLimits) (int, string, int) {
 	retry := int(lim.maxWait.Seconds())
 	if retry < 1 {
 		retry = 5
 	}
-	w.Header().Set("Retry-After", strconv.Itoa(retry))
 	switch {
 	case errors.Is(err, errUserBusy):
-		writeError(w, http.StatusTooManyRequests, "you already have a job queued or running; wait for it to finish or cancel it")
+		return http.StatusTooManyRequests, "you already have a job queued or running; wait for it to finish or cancel it", retry
 	case errors.Is(err, errQueueFull):
-		writeError(w, http.StatusTooManyRequests, "the job queue is full; try again in a moment")
+		return http.StatusTooManyRequests, "the job queue is full; try again in a moment", retry
 	default:
-		writeError(w, http.StatusServiceUnavailable, "the job waited too long in the queue; try again in a moment")
+		return http.StatusServiceUnavailable, "the job waited too long in the queue; try again in a moment", retry
 	}
 }
 
@@ -1314,6 +1377,39 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	me := viewerOf(r)
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.jobs.list(me.Username, me.isAdmin())})
+}
+
+// handleJob returns one job and, when it has finished, its saved result. The
+// page polls this after an async run to show progress and take the answer.
+func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		getOnly(w)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/jobs/")
+	if id == "" || strings.Contains(id, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	me := viewerOf(r)
+	view, status, result, finished, err := s.jobs.detail(id, me.Username, me.isAdmin())
+	if err != nil {
+		switch {
+		case errors.Is(err, errJobNotFound):
+			writeError(w, http.StatusNotFound, "no such job; it may have finished")
+		case errors.Is(err, errJobForbidden):
+			writeError(w, http.StatusForbidden, "you cannot see this job")
+		default:
+			writeError(w, http.StatusInternalServerError, "cannot read the job: "+err.Error())
+		}
+		return
+	}
+	answer := map[string]any{"ok": true, "job": view, "finished": finished}
+	if finished && result != nil {
+		answer["status"] = status
+		answer["result"] = result
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // handleRunCancel stops a queued or running job. The owner or an administrator

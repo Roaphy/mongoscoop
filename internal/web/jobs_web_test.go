@@ -217,6 +217,150 @@ func TestCancelFinishedRunSaysAlreadyFinished(t *testing.T) {
 	}
 }
 
+type jobDetailAnswer struct {
+	OK       bool `json:"ok"`
+	Finished bool `json:"finished"`
+	Status   int  `json:"status"`
+	Job      struct {
+		ID       string `json:"id"`
+		State    string `json:"state"`
+		Phase    string `json:"phase"`
+		Rows     int    `json:"rows"`
+		Position int    `json:"queue_position"`
+	} `json:"job"`
+	Result map[string]any `json:"result"`
+}
+
+func getJobDetail(t *testing.T, c *client, id string) jobDetailAnswer {
+	t.Helper()
+	rec := c.get(t, "/api/jobs/"+id)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("job detail: %d %s", rec.Code, rec.Body)
+	}
+	var answer jobDetailAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	return answer
+}
+
+func waitJobDetail(t *testing.T, c *client, id string, done func(jobDetailAnswer) bool) jobDetailAnswer {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		detail := getJobDetail(t, c, id)
+		if done(detail) {
+			return detail
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("job %s did not reach the wanted state", id)
+	return jobDetailAnswer{}
+}
+
+func startAsyncRun(t *testing.T, c *client, body string) string {
+	t.Helper()
+	rec := c.post(t, "/api/run", body)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("async run: %d %s", rec.Code, rec.Body)
+	}
+	var answer struct {
+		OK       bool   `json:"ok"`
+		Accepted bool   `json:"accepted"`
+		JobID    string `json:"job_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if !answer.OK || !answer.Accepted || answer.JobID == "" {
+		t.Fatalf("async run answer = %s", rec.Body)
+	}
+	return answer.JobID
+}
+
+func TestAsyncRunReturnsJobAndResult(t *testing.T) {
+	handler := newServer(t, "")
+	id := saveConnection(t, handler)
+	jobID := startAsyncRun(t, admin(t, handler), `{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"async","async":true}`)
+	detail := waitJobDetail(t, admin(t, handler), jobID, func(d jobDetailAnswer) bool { return d.Finished })
+	if detail.Job.State != jobDone {
+		t.Fatalf("job state = %q, want done", detail.Job.State)
+	}
+	if detail.Status != http.StatusOK || detail.Result == nil || detail.Result["ok"] != true {
+		t.Fatalf("async result = %d %+v", detail.Status, detail.Result)
+	}
+	if detail.Result["row_count"] != float64(2) {
+		t.Fatalf("row_count = %v, want 2", detail.Result["row_count"])
+	}
+	download, _ := detail.Result["download"].(string)
+	if download == "" || get(t, handler, download).Code != http.StatusOK {
+		t.Fatalf("async download %q did not work", download)
+	}
+}
+
+func TestAsyncSlowRunShowsProgressAndCancels(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+	jobID := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"slow async","async":true}`)
+	running := waitJobDetail(t, boss, jobID, func(d jobDetailAnswer) bool { return d.Job.State == jobRunning })
+	if running.Job.Phase == "" {
+		t.Error("the running job has no progress phase")
+	}
+	if rec := cancelJob(t, boss, jobID); rec.Code != http.StatusOK {
+		t.Fatalf("cancel: %d %s", rec.Code, rec.Body)
+	}
+	detail := waitJobDetail(t, boss, jobID, func(d jobDetailAnswer) bool { return d.Finished })
+	if detail.Job.State != jobCancelled {
+		t.Fatalf("state = %q, want cancelled", detail.Job.State)
+	}
+	if detail.Result == nil || detail.Result["cancelled"] != true {
+		t.Fatalf("cancel result = %+v", detail.Result)
+	}
+	if runs, err := server.runs.list(); err != nil || len(runs) != 0 {
+		t.Fatalf("a cancelled async run left a record: %v, %d", err, len(runs))
+	}
+}
+
+func TestAsyncRunWaitsInQueueAndExpires(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+	server.cfg.MaxWorkers = 1
+	server.cfg.QueueLimit = 2
+	server.cfg.MaxPerUser = 5
+	server.cfg.MaxQueueWaitSeconds = 1
+
+	first := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"one","async":true}`)
+	waitJobDetail(t, boss, first, func(d jobDetailAnswer) bool { return d.Job.State == jobRunning })
+	second := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"two","async":true}`)
+	queued := waitJobDetail(t, boss, second, func(d jobDetailAnswer) bool { return d.Job.State == jobQueued })
+	if queued.Job.Position != 1 {
+		t.Fatalf("queue position = %d, want 1", queued.Job.Position)
+	}
+	expired := waitJobDetail(t, boss, second, func(d jobDetailAnswer) bool { return d.Finished })
+	if expired.Job.State != jobExpired || expired.Status != http.StatusServiceUnavailable {
+		t.Fatalf("expired job = %q, status %d", expired.Job.State, expired.Status)
+	}
+	if expired.Result == nil || !strings.Contains(fmt.Sprint(expired.Result["error"]), "waited too long") {
+		t.Fatalf("expired result = %+v", expired.Result)
+	}
+	cancelJob(t, boss, first)
+}
+
+func TestOtherUserCannotSeeJobDetail(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+	server.cfg.MaxQueueWaitSeconds = 1
+	jobID := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"private","async":true}`)
+	sara := savedUser(t, handler, "sara", "public")
+	if rec := sara.get(t, "/api/jobs/"+jobID); rec.Code != http.StatusForbidden {
+		t.Fatalf("another account reading the job: %d %s", rec.Code, rec.Body)
+	}
+	cancelJob(t, boss, jobID)
+}
+
 func TestQueueSettingsAreSaved(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	boss := admin(t, handler)

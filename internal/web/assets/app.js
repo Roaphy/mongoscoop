@@ -2046,14 +2046,9 @@ byId("history-clear").addEventListener("click", () =>
   pruneHistory("all", "Delete the whole run history and every file? This cannot be undone.")
 );
 
-let jobWatch = null;
 let activeJobId = "";
 
-function stopJobWatch() {
-  if (jobWatch) {
-    clearInterval(jobWatch);
-    jobWatch = null;
-  }
+function hideRunCancel() {
   activeJobId = "";
   const cancel = byId("run-cancel");
   if (cancel) {
@@ -2062,35 +2057,53 @@ function stopJobWatch() {
   }
 }
 
-// watchRun polls the job list while the run request is waiting. It shows the
-// queue position and offers Cancel as soon as the server names the job.
-async function tickJobWatch() {
-  try {
-    const data = await api("/api/jobs");
-    const jobs = data.jobs || [];
-    const mine = jobs.find((job) => job.kind === "run" &&
-      (job.state === "queued" || job.state === "running" || job.state === "cancelling"));
-    if (!mine) return;
-    activeJobId = mine.id;
-    const cancel = byId("run-cancel");
-    if (cancel) cancel.classList.remove("hidden");
-    if (mine.state === "queued") {
-      const place = mine.queue_position > 0 ? " (position " + mine.queue_position + ")" : "";
-      setStatus(byId("run-status"), "Queued" + place + "…");
-    } else if (mine.state === "cancelling") {
-      setStatus(byId("run-status"), "Cancelling the run…");
-    } else {
-      setStatus(byId("run-status"), "Running the script…");
-    }
-  } catch (error) {
-    // A failed poll changes nothing; the run answer still arrives.
+function showRunCancel(id) {
+  activeJobId = id;
+  const cancel = byId("run-cancel");
+  if (cancel) {
+    cancel.classList.remove("hidden");
+    cancel.disabled = false;
   }
 }
 
-function startJobWatch() {
-  stopJobWatch();
-  tickJobWatch();
-  jobWatch = setInterval(tickJobWatch, 1000);
+function describeJob(job) {
+  if (!job) return "Running the script…";
+  if (job.state === "queued") {
+    const place = job.queue_position > 0 ? " (position " + job.queue_position + ")" : "";
+    return "Queued" + place + "…";
+  }
+  if (job.state === "cancelling") return "Cancelling the run…";
+  if (job.phase === "building") {
+    return "Building the file" + (job.rows ? " (" + job.rows + " rows)" : "") + "…";
+  }
+  if (job.phase === "saving") return "Saving the file…";
+  return "Running the script…";
+}
+
+// waitForJobResult polls one async job. It shows the queue position and phase,
+// offers Cancel as soon as the job id is known, and returns the saved result
+// when the job reaches a final state.
+async function waitForJobResult(jobId) {
+  showRunCancel(jobId);
+  for (;;) {
+    const detail = await api("/api/jobs/" + encodeURIComponent(jobId));
+    const job = detail.job || {};
+    setStatus(byId("run-status"), describeJob(job));
+    if (detail.finished) {
+      if (detail.result) {
+        if (!detail.result.job_id) detail.result.job_id = jobId;
+        return detail.result;
+      }
+      const cancelled = job.state === "cancelled";
+      return {
+        ok: false,
+        job_id: jobId,
+        cancelled,
+        error: cancelled ? "The run was cancelled." : "The run ended without a result."
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
 }
 
 byId("run-cancel").addEventListener("click", async () => {
@@ -2128,9 +2141,9 @@ byId("run").addEventListener("click", async () => {
   setStatus(byId("run-status"), "Running the script…");
   clearHelpDetails(byId("run-error-details"), byId("run-error"));
   byId("result").classList.add("hidden");
-  startJobWatch();
+  hideRunCancel();
   try {
-    const result = await api("/api/run", {
+    const first = await api("/api/run", {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
@@ -2138,8 +2151,13 @@ byId("run").addEventListener("click", async () => {
       format: byId("run-format").value,
       // The first printed line names the columns, so the file gets real names
       // and not column_1, column_2.
-      text_header: true
+      text_header: true,
+      // Ask for the job id at once; the page polls the job for progress.
+      async: true
     });
+    const result = first.accepted && first.job_id
+      ? await waitForJobResult(first.job_id)
+      : first;
     if (!result.ok) {
       if (result.cancelled) {
         setStatus(byId("run-status"), "The run was cancelled.");
@@ -2163,7 +2181,7 @@ byId("run").addEventListener("click", async () => {
     showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"),
       data.error ? data : { error: error.message }, error.message);
   } finally {
-    stopJobWatch();
+    hideRunCancel();
     setBusy(false);
   }
 });

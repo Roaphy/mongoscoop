@@ -176,6 +176,8 @@ A run belongs to the server, not to the open page. Closing the page, or an idle 
 
 Jobs wait in a bounded queue when every worker is busy. **Settings** → **Jobs and queue** sets the workers, the queue limit, the queue wait seconds, and the most jobs one account may hold. The wait limit starts when a job is queued; the run time limit starts when it begins to run. A full queue answers with `Retry-After` and a clear message instead of blocking forever.
 
+The page starts a run as an async job and shows queue position and progress: queued, running the script, building the file, then saving it. `POST /api/run` with `"async": true` returns `202` and a job id at once; `GET /api/jobs/<id>` gives the job state and, when finished, the same result as a normal run. Without `async`, the request waits for the finished answer as before.
+
 ## Shape: see what a collection holds
 
 MongoDB has no schema to read, so a person who knows tables opens a collection and finds nothing to look at. The **Shape** card on the Export page reads one collection and writes the definition for you: the objects, the fields, the types, the values, and a search built from them.

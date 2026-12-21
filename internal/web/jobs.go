@@ -50,15 +50,22 @@ type job struct {
 	Label      string
 	Connection string
 	State      string
+	Phase      string
+	Rows       int
 	QueuedAt   time.Time
 	StartedAt  time.Time
 	FinishedAt time.Time
 
-	started     chan struct{}
-	startedOnce bool
-	active      bool
-	cancel      context.CancelFunc
-	cancelAsked bool
+	started      chan struct{}
+	startedOnce  bool
+	finished     chan struct{}
+	finishedOnce bool
+	active       bool
+	cancel       context.CancelFunc
+	cancelAsked  bool
+
+	resultStatus int
+	result       map[string]any
 }
 
 // jobView is the JSON shape of a job in the API.
@@ -69,6 +76,8 @@ type jobView struct {
 	Label      string `json:"label"`
 	Connection string `json:"connection"`
 	State      string `json:"state"`
+	Phase      string `json:"phase,omitempty"`
+	Rows       int    `json:"rows,omitempty"`
 	Position   int    `json:"queue_position"`
 	WaitMS     int64  `json:"wait_ms"`
 	ElapsedMS  int64  `json:"elapsed_ms"`
@@ -137,6 +146,7 @@ func (m *jobManager) submit(owner, kind, label, connection string, lim jobLimits
 		QueuedAt:   now,
 		State:      jobQueued,
 		started:    make(chan struct{}),
+		finished:   make(chan struct{}),
 		active:     true,
 	}
 	if m.running < lim.maxWorkers && len(m.queue) == 0 {
@@ -157,6 +167,7 @@ func (m *jobManager) submit(owner, kind, label, connection string, lim jobLimits
 // startLocked moves a queued job to running and wakes its handler.
 func (m *jobManager) startLocked(j *job, now time.Time) {
 	j.State = jobRunning
+	j.Phase = "running"
 	j.StartedAt = now
 	m.running++
 	closeStarted(j)
@@ -169,6 +180,15 @@ func closeStarted(j *job) {
 	}
 	j.startedOnce = true
 	close(j.started)
+}
+
+// closeFinished wakes a waiter for the final result exactly once.
+func closeFinished(j *job) {
+	if j.finishedOnce {
+		return
+	}
+	j.finishedOnce = true
+	close(j.finished)
 }
 
 // waitForStart waits until the job runs, is cancelled, or waits too long. The
@@ -207,6 +227,11 @@ func (m *jobManager) waitForStart(j *job, maxWait time.Duration) error {
 	return nil
 }
 
+// waitFinished waits until the job has a final state and result.
+func (m *jobManager) waitFinished(j *job) {
+	<-j.finished
+}
+
 // setCancel stores the cancel function of a running job. If a cancel request
 // arrived in the small window before it was stored, the context is cancelled
 // now so the process cannot run on.
@@ -221,9 +246,27 @@ func (m *jobManager) setCancel(j *job, cancel context.CancelFunc) {
 	m.mu.Unlock()
 }
 
+// setPhase records what a running job is doing, so the page can show progress.
+func (m *jobManager) setPhase(j *job, phase string, rows int) {
+	m.mu.Lock()
+	if j.active {
+		j.Phase = phase
+		if rows > 0 {
+			j.Rows = rows
+		}
+	}
+	m.mu.Unlock()
+}
+
 // finish records the last state of a job and lets the next queued job start.
 // It is safe to call after a cancelled or expired wait.
 func (m *jobManager) finish(j *job, state string) {
+	m.finishWithResult(j, state, 0, nil)
+}
+
+// finishWithResult is finish plus the answer the job produced, so an async run
+// can be read later through /api/jobs/<id>.
+func (m *jobManager) finishWithResult(j *job, state string, status int, payload map[string]any) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
@@ -238,11 +281,24 @@ func (m *jobManager) finish(j *job, state string) {
 		m.running--
 	}
 	j.State = state
+	j.Phase = ""
 	j.FinishedAt = now
 	j.cancel = nil
 	j.cancelAsked = false
+	if payload != nil {
+		j.result = payload
+		j.resultStatus = status
+	}
 	closeStarted(j)
+	closeFinished(j)
 	m.dispatchLocked(now)
+}
+
+// resultOf reads the answer a finished or running job has produced so far.
+func (m *jobManager) resultOf(j *job) (int, map[string]any, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return j.resultStatus, j.result, j.State
 }
 
 // dispatchLocked starts queued jobs while a worker is free.
@@ -292,6 +348,7 @@ func (m *jobManager) cancel(id, requester string, admin bool) (string, *job, err
 	case jobQueued:
 		m.removeQueuedLocked(j)
 		j.State = jobCancelled
+		j.Phase = ""
 		j.FinishedAt = m.now()
 		m.releaseActiveLocked(j)
 		closeStarted(j)
@@ -315,6 +372,31 @@ func (m *jobManager) cancel(id, requester string, admin bool) (string, *job, err
 	}
 }
 
+// detail returns one job the viewer may see and, when it has finished, its
+// saved result payload and HTTP status.
+func (m *jobManager) detail(id, requester string, admin bool) (jobView, int, map[string]any, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[id]
+	if !ok {
+		return jobView{}, 0, nil, false, errJobNotFound
+	}
+	if !admin && !strings.EqualFold(j.Owner, requester) {
+		return jobView{}, 0, nil, false, errJobForbidden
+	}
+	positions := map[string]int{}
+	for i, q := range m.queue {
+		positions[q.ID] = i + 1
+	}
+	now := m.now()
+	view := m.viewLocked(j, now, positions)
+	finished := !isActiveJobState(j.State)
+	if !finished {
+		return view, 0, nil, false, nil
+	}
+	return view, j.resultStatus, j.result, true, nil
+}
+
 // list returns the jobs the viewer may see: administrators see all, others
 // see their own. Active jobs come first, then the newest finished ones.
 func (m *jobManager) list(requester string, admin bool) []jobView {
@@ -330,30 +412,7 @@ func (m *jobManager) list(requester string, admin bool) []jobView {
 		if !admin && !strings.EqualFold(j.Owner, requester) {
 			continue
 		}
-		view := jobView{
-			ID:         j.ID,
-			Owner:      j.Owner,
-			Kind:       j.Kind,
-			Label:      j.Label,
-			Connection: j.Connection,
-			State:      j.State,
-			Position:   positions[j.ID],
-			QueuedAt:   j.QueuedAt.UTC().Format(time.RFC3339),
-		}
-		if !j.StartedAt.IsZero() {
-			view.StartedAt = j.StartedAt.UTC().Format(time.RFC3339)
-			view.WaitMS = j.StartedAt.Sub(j.QueuedAt).Milliseconds()
-		} else {
-			view.WaitMS = now.Sub(j.QueuedAt).Milliseconds()
-		}
-		end := now
-		if !j.FinishedAt.IsZero() {
-			end = j.FinishedAt
-		}
-		if !j.StartedAt.IsZero() {
-			view.ElapsedMS = end.Sub(j.StartedAt).Milliseconds()
-		}
-		views = append(views, view)
+		views = append(views, m.viewLocked(j, now, positions))
 	}
 	sort.Slice(views, func(i, a int) bool {
 		liveA := isActiveJobState(views[a].State)
@@ -372,6 +431,36 @@ func (m *jobManager) list(requester string, admin bool) []jobView {
 		return views[a].QueuedAt > views[i].QueuedAt
 	})
 	return views
+}
+
+// viewLocked builds the API view of one job. The caller holds m.mu.
+func (m *jobManager) viewLocked(j *job, now time.Time, positions map[string]int) jobView {
+	view := jobView{
+		ID:         j.ID,
+		Owner:      j.Owner,
+		Kind:       j.Kind,
+		Label:      j.Label,
+		Connection: j.Connection,
+		State:      j.State,
+		Phase:      j.Phase,
+		Rows:       j.Rows,
+		Position:   positions[j.ID],
+		QueuedAt:   j.QueuedAt.UTC().Format(time.RFC3339),
+	}
+	if !j.StartedAt.IsZero() {
+		view.StartedAt = j.StartedAt.UTC().Format(time.RFC3339)
+		view.WaitMS = j.StartedAt.Sub(j.QueuedAt).Milliseconds()
+	} else {
+		view.WaitMS = now.Sub(j.QueuedAt).Milliseconds()
+	}
+	end := now
+	if !j.FinishedAt.IsZero() {
+		end = j.FinishedAt
+	}
+	if !j.StartedAt.IsZero() {
+		view.ElapsedMS = end.Sub(j.StartedAt).Milliseconds()
+	}
+	return view
 }
 
 func isActiveJobState(state string) bool {
