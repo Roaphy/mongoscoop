@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ type Server struct {
 	token    string
 	version  string
 	runs     *runStore
-	busy     chan struct{}
+	jobs     *jobManager
 	audit    *auditLog
 	attempts *attemptLog
 
@@ -98,7 +99,7 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 		token:   strings.TrimSpace(token),
 		version: version,
 		runs:    &runStore{dir: filepath.Join(dir, "runs")},
-		busy:    make(chan struct{}, 1),
+		jobs:    newJobManager(),
 		audit:   &auditLog{path: filepath.Join(dir, "audit.json")},
 		attempts: func() *attemptLog {
 			log := newAttemptLog()
@@ -140,6 +141,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/script/delete", s.handleScriptDelete)
 	mux.HandleFunc("/api/script/share", s.handleScriptShare)
 	mux.HandleFunc("/api/run", s.handleRun)
+	mux.HandleFunc("/api/run/cancel", s.handleRunCancel)
+	mux.HandleFunc("/api/jobs", s.handleJobs)
 	mux.HandleFunc("/api/shape", s.handleShape)
 	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
 	mux.HandleFunc("/api/runs", s.handleRuns)
@@ -412,6 +415,20 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	auditDays := s.cfg.AuditDays
 	maxRows := s.cfg.MaxRows
+	maxWorkers, queueLimit := s.cfg.MaxWorkers, s.cfg.QueueLimit
+	maxQueueWait, maxPerUser := s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
+	if maxWorkers <= 0 {
+		maxWorkers = config.DefaultMaxWorkers
+	}
+	if queueLimit <= 0 {
+		queueLimit = config.DefaultQueueLimit
+	}
+	if maxQueueWait <= 0 {
+		maxQueueWait = config.DefaultMaxQueueWaitSeconds
+	}
+	if maxPerUser <= 0 {
+		maxPerUser = config.DefaultMaxPerUser
+	}
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
 	users := []map[string]any{}
@@ -494,32 +511,36 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":              s.version,
-		"username":             me.Username,
-		"role":                 me.Role,
-		"my_groups":            me.Groups,
-		"is_admin":             me.isAdmin(),
-		"must_change_password": me.MustChange,
-		"created_at":           stamp(me.CreatedAt),
-		"mongosh_bin":          mongoshBin,
-		"timeout_seconds":      timeout,
-		"idle_minutes":         idleMinutes,
-		"keep_days":            keepDays,
-		"keep_runs":            keepRuns,
-		"preview_rows":         previewRows,
-		"signin_attempts":      signinAttempts,
-		"signin_lock_minutes":  signinLockMinutes,
-		"audit_days":           auditDays,
-		"max_rows":             maxRows,
-		"company_name":         companyName,
-		"help_email":           helpEmail,
-		"last_backup":          lastBackup,
-		"backups":              backups,
-		"connections":          connections,
-		"scripts":              scripts,
-		"runs":                 visibleRuns,
-		"users":                users,
-		"groups":               groups,
+		"version":                s.version,
+		"username":               me.Username,
+		"role":                   me.Role,
+		"my_groups":              me.Groups,
+		"is_admin":               me.isAdmin(),
+		"must_change_password":   me.MustChange,
+		"created_at":             stamp(me.CreatedAt),
+		"mongosh_bin":            mongoshBin,
+		"timeout_seconds":        timeout,
+		"idle_minutes":           idleMinutes,
+		"keep_days":              keepDays,
+		"keep_runs":              keepRuns,
+		"preview_rows":           previewRows,
+		"signin_attempts":        signinAttempts,
+		"signin_lock_minutes":    signinLockMinutes,
+		"audit_days":             auditDays,
+		"max_rows":               maxRows,
+		"max_workers":            maxWorkers,
+		"queue_limit":            queueLimit,
+		"max_queue_wait_seconds": maxQueueWait,
+		"max_per_user":           maxPerUser,
+		"company_name":           companyName,
+		"help_email":             helpEmail,
+		"last_backup":            lastBackup,
+		"backups":                backups,
+		"connections":            connections,
+		"scripts":                scripts,
+		"runs":                   visibleRuns,
+		"users":                  users,
+		"groups":                 groups,
 	})
 }
 
@@ -1102,40 +1123,80 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	timeout := s.timeout()
-
-	// One query at a time: a reporting server should not be hit by five
-	// browsers at once because someone double-clicked.
-	select {
-	case s.busy <- struct{}{}:
-		defer func() { <-s.busy }()
-	default:
-		writeError(w, http.StatusConflict, "another query is still running, wait for it to finish")
+	lim := s.jobLimits()
+	jb, err := s.jobs.submit(me.Username, "run", label, conn.Name, lim)
+	if err != nil {
+		writeQueueError(w, err, lim)
 		return
 	}
+	finalState := jobFailed
+	defer func() { s.jobs.finish(jb, finalState) }()
+	if err := s.jobs.waitForStart(jb, lim.maxWait); err != nil {
+		if errors.Is(err, errQueueWait) {
+			finalState = jobExpired
+			writeQueueError(w, err, lim)
+			return
+		}
+		finalState = jobCancelled
+		writeJSON(w, http.StatusOK, withHelp(map[string]any{
+			"ok":          false,
+			"error":       errJobCancelled.Error(),
+			"job_id":      jb.ID,
+			"cancelled":   true,
+			"duration_ms": int64(0),
+		}, errJobCancelled.Error()))
+		return
+	}
+	timeout := s.timeout()
 
 	// The run belongs to the server, not to the open page. A closed page or an
 	// ended session cancels the request, and withoutCancel keeps that away from
 	// mongosh: the query finishes and the CSV is saved, so the run is in the
-	// history at the next sign-in. Only the time limit stops it, and a shutdown
-	// that waits for the handler.
+	// history at the next sign-in. Only the time limit, an explicit cancel, or a
+	// shutdown stops it. The timeout starts when the job starts running, not
+	// while it waits in the queue.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 	defer cancel()
+	s.jobs.setCancel(jb, cancel)
 
 	started := time.Now()
 	out, runErr := mongosh.Runner{Bin: bin, ReadOnly: conn.ReadOnly}.RunText(ctx, uri, code, body.textOption())
 	if runErr != nil {
+		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
+		if cancelled {
+			finalState = jobCancelled
+		}
 		raw := runErr.Error()
+		action := "run failed"
+		if cancelled {
+			action = "run cancelled"
+		}
 		s.audit.add(auditEntry{
 			At: time.Now(), Username: me.Username,
-			Action: "run failed", Detail: auditErrorDetail(conn.Name, raw),
+			Action: action, Detail: auditErrorDetail(conn.Name, raw),
 		})
-		writeJSON(w, http.StatusOK, withHelp(map[string]any{
+		payload := map[string]any{
 			"ok":          false,
 			"error":       raw,
 			"log":         logOf(out),
 			"duration_ms": time.Since(started).Milliseconds(),
-		}, raw))
+			"job_id":      jb.ID,
+		}
+		if cancelled {
+			payload["cancelled"] = true
+		}
+		writeJSON(w, http.StatusOK, withHelp(payload, raw))
+		return
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		finalState = jobCancelled
+		writeJSON(w, http.StatusOK, withHelp(map[string]any{
+			"ok":          false,
+			"error":       errJobCancelled.Error(),
+			"job_id":      jb.ID,
+			"cancelled":   true,
+			"duration_ms": time.Since(started).Milliseconds(),
+		}, errJobCancelled.Error()))
 		return
 	}
 
@@ -1185,8 +1246,10 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	finalState = jobDone
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
+		"job_id":        jb.ID,
 		"run":           record,
 		"columns":       columns,
 		"rows":          export.Records(out.Rows, columns, s.previewRows()),
@@ -1195,6 +1258,114 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		"text_fallback": out.TextFallback,
 		"download":      "/api/runs/" + record.ID + "/csv",
 	})
+}
+
+// jobLimits reads the queue rules from the settings, with the safe default
+// for any value a hand-edited file leaves empty.
+func (s *Server) jobLimits() jobLimits {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lim := jobLimits{
+		maxWorkers: s.cfg.MaxWorkers,
+		queueLimit: s.cfg.QueueLimit,
+		perUser:    s.cfg.MaxPerUser,
+		maxWait:    time.Duration(s.cfg.MaxQueueWaitSeconds) * time.Second,
+	}
+	if lim.maxWorkers <= 0 {
+		lim.maxWorkers = config.DefaultMaxWorkers
+	}
+	if lim.queueLimit <= 0 {
+		lim.queueLimit = config.DefaultQueueLimit
+	}
+	if lim.perUser <= 0 {
+		lim.perUser = config.DefaultMaxPerUser
+	}
+	if lim.maxWait <= 0 {
+		lim.maxWait = time.Duration(config.DefaultMaxQueueWaitSeconds) * time.Second
+	}
+	return lim
+}
+
+// writeQueueError answers a job that cannot enter the queue or waits too long.
+// Retry-After tells automation and the page when to try again; the queue state
+// never blocks the caller forever.
+func writeQueueError(w http.ResponseWriter, err error, lim jobLimits) {
+	retry := int(lim.maxWait.Seconds())
+	if retry < 1 {
+		retry = 5
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(retry))
+	switch {
+	case errors.Is(err, errUserBusy):
+		writeError(w, http.StatusTooManyRequests, "you already have a job queued or running; wait for it to finish or cancel it")
+	case errors.Is(err, errQueueFull):
+		writeError(w, http.StatusTooManyRequests, "the job queue is full; try again in a moment")
+	default:
+		writeError(w, http.StatusServiceUnavailable, "the job waited too long in the queue; try again in a moment")
+	}
+}
+
+// handleJobs lists the queued, running and recent finished jobs the viewer may
+// see. Administrators see every account's jobs; others see their own.
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		getOnly(w)
+		return
+	}
+	me := viewerOf(r)
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.jobs.list(me.Username, me.isAdmin())})
+}
+
+// handleRunCancel stops a queued or running job. The owner or an administrator
+// may cancel; the audit entry records who asked and the outcome.
+func (s *Server) handleRunCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	me := viewerOf(r)
+	outcome, jb, err := s.jobs.cancel(strings.TrimSpace(body.ID), me.Username, me.isAdmin())
+	if err != nil {
+		switch {
+		case errors.Is(err, errJobNotFound):
+			writeError(w, http.StatusNotFound, "no such job; it may have finished")
+		case errors.Is(err, errJobForbidden):
+			writeError(w, http.StatusForbidden, "only the owner or an administrator can cancel this job")
+		default:
+			writeError(w, http.StatusInternalServerError, "cannot cancel the job: "+err.Error())
+		}
+		return
+	}
+	detail := jobAuditDetail(jb)
+	if outcome == "cancelled" {
+		detail += " (cancelled)"
+	} else {
+		detail += " (already finished)"
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "job cancel", Detail: detail})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": outcome, "id": jb.ID})
+}
+
+// jobAuditDetail names a job without secrets or row data.
+func jobAuditDetail(jb *job) string {
+	if jb == nil {
+		return ""
+	}
+	kind := jb.Kind
+	if kind == "" {
+		kind = "job"
+	}
+	label := strings.TrimSpace(jb.Label)
+	if label == "" {
+		label = "query"
+	}
+	return fmt.Sprintf("%s %q on %s by %s", kind, label, jb.Connection, jb.Owner)
 }
 
 func logOf(out *mongosh.Output) []string {
@@ -1350,16 +1521,20 @@ func (record runRecord) contentType() string {
 }
 
 type settingsBody struct {
-	IdleMinutes       int    `json:"idle_minutes"`
-	KeepDays          int    `json:"keep_days"`
-	KeepRuns          int    `json:"keep_runs"`
-	PreviewRows       int    `json:"preview_rows"`
-	SigninAttempts    int    `json:"signin_attempts"`
-	SigninLockMinutes int    `json:"signin_lock_minutes"`
-	AuditDays         int    `json:"audit_days"`
-	MaxRows           int    `json:"max_rows"`
-	CompanyName       string `json:"company_name"`
-	HelpEmail         string `json:"help_email"`
+	IdleMinutes         int    `json:"idle_minutes"`
+	KeepDays            int    `json:"keep_days"`
+	KeepRuns            int    `json:"keep_runs"`
+	PreviewRows         int    `json:"preview_rows"`
+	SigninAttempts      int    `json:"signin_attempts"`
+	SigninLockMinutes   int    `json:"signin_lock_minutes"`
+	AuditDays           int    `json:"audit_days"`
+	MaxRows             int    `json:"max_rows"`
+	MaxWorkers          int    `json:"max_workers"`
+	QueueLimit          int    `json:"queue_limit"`
+	MaxQueueWaitSeconds int    `json:"max_queue_wait_seconds"`
+	MaxPerUser          int    `json:"max_per_user"`
+	CompanyName         string `json:"company_name"`
+	HelpEmail           string `json:"help_email"`
 }
 
 // handleSettingsSave stores the two server-wide settings: how long a browser may
@@ -1409,6 +1584,36 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "allow 0 to 10000000 rows in one run; 0 means no limit")
 		return
 	}
+	maxWorkers, queueLimit := body.MaxWorkers, body.QueueLimit
+	maxQueueWait, maxPerUser := body.MaxQueueWaitSeconds, body.MaxPerUser
+	if maxWorkers == 0 {
+		maxWorkers = config.DefaultMaxWorkers
+	}
+	if queueLimit == 0 {
+		queueLimit = config.DefaultQueueLimit
+	}
+	if maxQueueWait == 0 {
+		maxQueueWait = config.DefaultMaxQueueWaitSeconds
+	}
+	if maxPerUser == 0 {
+		maxPerUser = config.DefaultMaxPerUser
+	}
+	if maxWorkers < 1 || maxWorkers > 16 {
+		writeError(w, http.StatusBadRequest, "allow 1 to 16 workers that run jobs at the same time")
+		return
+	}
+	if queueLimit < 1 || queueLimit > 100 {
+		writeError(w, http.StatusBadRequest, "allow 1 to 100 jobs waiting in the queue")
+		return
+	}
+	if maxQueueWait < 1 || maxQueueWait > 600 {
+		writeError(w, http.StatusBadRequest, "allow a queue wait of 1 to 600 seconds")
+		return
+	}
+	if maxPerUser < 1 || maxPerUser > 16 {
+		writeError(w, http.StatusBadRequest, "allow 1 to 16 queued or running jobs per account")
+		return
+	}
 	companyName := strings.TrimSpace(body.CompanyName)
 	if utf8.RuneCountInString(companyName) > 60 {
 		writeError(w, http.StatusBadRequest, "the company name is at most 60 characters")
@@ -1434,6 +1639,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.SigninLockMinutes = signinLockMinutes
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows
+	s.cfg.MaxWorkers = maxWorkers
+	s.cfg.QueueLimit = queueLimit
+	s.cfg.MaxQueueWaitSeconds = maxQueueWait
+	s.cfg.MaxPerUser = maxPerUser
 	s.cfg.CompanyName = companyName
 	s.cfg.HelpEmail = helpEmail
 	err := s.cfg.Save()
@@ -1441,24 +1650,30 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
 	signinAttempts, signinLockMinutes, auditDays := s.cfg.SigninAttempts, s.cfg.SigninLockMinutes, s.cfg.AuditDays
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
+	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
+	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
 	s.attempts.setWindow(time.Duration(signinLockMinutes) * time.Minute)
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in and history rules"})
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in, history and queue rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                  true,
-		"idle_minutes":        idleMinutes,
-		"keep_days":           keepDays,
-		"keep_runs":           keepRuns,
-		"preview_rows":        previewRows,
-		"signin_attempts":     signinAttempts,
-		"signin_lock_minutes": signinLockMinutes,
-		"audit_days":          auditDays,
-		"max_rows":            maxRows,
-		"company_name":        company,
+		"ok":                     true,
+		"idle_minutes":           idleMinutes,
+		"keep_days":              keepDays,
+		"keep_runs":              keepRuns,
+		"preview_rows":           previewRows,
+		"signin_attempts":        signinAttempts,
+		"signin_lock_minutes":    signinLockMinutes,
+		"audit_days":             auditDays,
+		"max_rows":               maxRows,
+		"max_workers":            maxWorkers,
+		"queue_limit":            queueLimit,
+		"max_queue_wait_seconds": maxQueueWait,
+		"max_per_user":           maxPerUser,
+		"company_name":           company,
 	})
 }
 

@@ -17,6 +17,7 @@ const (
 	KindNetwork           = "network_unreachable"
 	KindTLS               = "tls_failure"
 	KindReadOnly          = "read_only"
+	KindCancelled         = "cancelled"
 	KindUnknown           = "unknown"
 )
 
@@ -63,6 +64,11 @@ var catalog = map[string]Help{
 		Title:  "This data source is read only",
 		Remedy: "Change the script to a read query. Writing is not supported.",
 	},
+	KindCancelled: {
+		Kind:   KindCancelled,
+		Title:  "The run was cancelled",
+		Remedy: "Run it again when you are ready, or make the script smaller if it takes too long.",
+	},
 	KindUnknown: {
 		Kind:   KindUnknown,
 		Title:  "The command failed",
@@ -82,6 +88,8 @@ func Explain(raw string) Help {
 	case containsAny(text,
 		"this data source is read only", "is a write. ask an administrator", "__mongoscoop_read_only__"):
 		return catalog[KindReadOnly]
+	case containsAny(text, "the run was cancelled"):
+		return catalog[KindCancelled]
 	case containsAny(text,
 		"authentication failed", "authenticationfailed", "bad auth", "auth failed",
 		"invalid credentials", "code 18", "code: 18"):

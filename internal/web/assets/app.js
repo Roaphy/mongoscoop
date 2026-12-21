@@ -31,6 +31,7 @@ const state = {
   settings: {
     idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
     signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
+    maxWorkers: 1, queueLimit: 4, maxQueueWaitSeconds: 60, maxPerUser: 1,
     companyName: "", helpEmail: ""
   },
   audit: [],
@@ -320,6 +321,10 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    maxWorkers: Number.isFinite(data.max_workers) && data.max_workers > 0 ? data.max_workers : 1,
+    queueLimit: Number.isFinite(data.queue_limit) && data.queue_limit > 0 ? data.queue_limit : 4,
+    maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
+    maxPerUser: Number.isFinite(data.max_per_user) && data.max_per_user > 0 ? data.max_per_user : 1,
     companyName: data.company_name || "",
     helpEmail: data.help_email || ""
   };
@@ -1568,6 +1573,10 @@ function renderSettings() {
   byId("settings-runs").value = String(settings.keepRuns);
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
+  byId("settings-workers").value = String(settings.maxWorkers || 1);
+  byId("settings-queue").value = String(settings.queueLimit || 4);
+  byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
+  byId("settings-peruser").value = String(settings.maxPerUser || 1);
   byId("settings-audit").value = String(settings.auditDays);
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
@@ -2037,6 +2046,69 @@ byId("history-clear").addEventListener("click", () =>
   pruneHistory("all", "Delete the whole run history and every file? This cannot be undone.")
 );
 
+let jobWatch = null;
+let activeJobId = "";
+
+function stopJobWatch() {
+  if (jobWatch) {
+    clearInterval(jobWatch);
+    jobWatch = null;
+  }
+  activeJobId = "";
+  const cancel = byId("run-cancel");
+  if (cancel) {
+    cancel.classList.add("hidden");
+    cancel.disabled = false;
+  }
+}
+
+// watchRun polls the job list while the run request is waiting. It shows the
+// queue position and offers Cancel as soon as the server names the job.
+async function tickJobWatch() {
+  try {
+    const data = await api("/api/jobs");
+    const jobs = data.jobs || [];
+    const mine = jobs.find((job) => job.kind === "run" &&
+      (job.state === "queued" || job.state === "running" || job.state === "cancelling"));
+    if (!mine) return;
+    activeJobId = mine.id;
+    const cancel = byId("run-cancel");
+    if (cancel) cancel.classList.remove("hidden");
+    if (mine.state === "queued") {
+      const place = mine.queue_position > 0 ? " (position " + mine.queue_position + ")" : "";
+      setStatus(byId("run-status"), "Queued" + place + "…");
+    } else if (mine.state === "cancelling") {
+      setStatus(byId("run-status"), "Cancelling the run…");
+    } else {
+      setStatus(byId("run-status"), "Running the script…");
+    }
+  } catch (error) {
+    // A failed poll changes nothing; the run answer still arrives.
+  }
+}
+
+function startJobWatch() {
+  stopJobWatch();
+  tickJobWatch();
+  jobWatch = setInterval(tickJobWatch, 1000);
+}
+
+byId("run-cancel").addEventListener("click", async () => {
+  if (!activeJobId) return;
+  const cancel = byId("run-cancel");
+  cancel.disabled = true;
+  try {
+    const answer = await api("/api/run/cancel", { id: activeJobId });
+    setStatus(byId("run-status"), answer.state === "cancelled"
+      ? "Cancelling the run…"
+      : "The run already finished.");
+    if (answer.state !== "cancelled") cancel.disabled = false;
+  } catch (error) {
+    cancel.disabled = false;
+    setStatus(byId("run-status"), error.message, "bad");
+  }
+});
+
 byId("run").addEventListener("click", async () => {
   const code = byId("script-code").value;
   if (!code.trim()) {
@@ -2056,6 +2128,7 @@ byId("run").addEventListener("click", async () => {
   setStatus(byId("run-status"), "Running the script…");
   clearHelpDetails(byId("run-error-details"), byId("run-error"));
   byId("result").classList.add("hidden");
+  startJobWatch();
   try {
     const result = await api("/api/run", {
       connection_id: editing.connectionId,
@@ -2068,7 +2141,12 @@ byId("run").addEventListener("click", async () => {
       text_header: true
     });
     if (!result.ok) {
-      showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"), result, "The script failed.");
+      if (result.cancelled) {
+        setStatus(byId("run-status"), "The run was cancelled.");
+        clearHelpDetails(byId("run-error-details"), byId("run-error"));
+      } else {
+        showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"), result, "The script failed.");
+      }
       renderLog(result.log);
       byId("result").classList.remove("hidden");
       byId("download").classList.add("hidden");
@@ -2085,6 +2163,7 @@ byId("run").addEventListener("click", async () => {
     showHelpAnswer(byId("run-status"), byId("run-error-details"), byId("run-error"),
       data.error ? data : { error: error.message }, error.message);
   } finally {
+    stopJobWatch();
     setBusy(false);
   }
 });
@@ -2108,6 +2187,10 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-runs", 0, 1000, "The runs kept"),
     wholeNumber("settings-preview", 0, 5000, "The preview rows"),
     wholeNumber("settings-maxrows", 0, 10000000, "The row limit"),
+    wholeNumber("settings-workers", 1, 16, "The workers"),
+    wholeNumber("settings-queue", 1, 100, "The queue limit"),
+    wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
+    wholeNumber("settings-peruser", 1, 16, "The jobs per account"),
     wholeNumber("settings-audit", 0, 3650, "The activity log days")
   ];
   for (const box of boxes) {
@@ -2116,7 +2199,7 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, perUser, audit] = boxes.map((box) => box.value);
   try {
     await api("/api/settings", {
       idle_minutes: idle,
@@ -2126,6 +2209,10 @@ byId("settings-save").addEventListener("click", async () => {
       keep_runs: runs,
       preview_rows: preview,
       max_rows: maxRows,
+      max_workers: workers,
+      queue_limit: queueLimit,
+      max_queue_wait_seconds: queueWait,
+      max_per_user: perUser,
       audit_days: audit,
       company_name: byId("settings-company").value.trim(),
       help_email: byId("settings-help").value.trim()

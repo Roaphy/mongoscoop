@@ -1,0 +1,148 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestJobQueueRunsFIFOAndCapsOneUser(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 3, perUser: 1, maxWait: time.Second}
+
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.State != jobRunning {
+		t.Fatalf("the first job is %s, want running", a.State)
+	}
+	if _, err := m.submit("ana", "run", "two", "Reporting", lim); !errors.Is(err, errUserBusy) {
+		t.Fatalf("a second job by the same account = %v, want errUserBusy", err)
+	}
+	b, err := m.submit("bo", "run", "two", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.State != jobQueued {
+		t.Fatalf("the second account's job is %s, want queued", b.State)
+	}
+	c, err := m.submit("cid", "run", "three", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.list("bo", false); len(got) != 1 || got[0].Position != 1 || got[0].State != jobQueued {
+		t.Fatalf("bo's queue view = %+v", got)
+	}
+
+	m.finish(a, jobDone)
+	if err := m.waitForStart(b, time.Second); err != nil {
+		t.Fatalf("the queued job did not start: %v", err)
+	}
+	if b.State != jobRunning {
+		t.Fatalf("the next job is %s, want running", b.State)
+	}
+	if got := m.list("cid", false); len(got) != 1 || got[0].Position != 1 {
+		t.Fatalf("cid's queue position = %+v", got)
+	}
+
+	m.finish(b, jobDone)
+	if err := m.waitForStart(c, time.Second); err != nil {
+		t.Fatalf("the last queued job did not start: %v", err)
+	}
+	m.finish(c, jobDone)
+}
+
+func TestQueueFullAndQueueWaitExpires(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 1, perUser: 5, maxWait: 30 * time.Millisecond}
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := m.submit("ana", "run", "two", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.submit("ana", "run", "three", "Reporting", lim); !errors.Is(err, errQueueFull) {
+		t.Fatalf("a job over the queue limit = %v, want errQueueFull", err)
+	}
+	if err := m.waitForStart(b, 25*time.Millisecond); !errors.Is(err, errQueueWait) {
+		t.Fatalf("a job that waited too long = %v, want errQueueWait", err)
+	}
+	if b.State != jobExpired {
+		t.Fatalf("expired job state = %s", b.State)
+	}
+	// finish after an expired wait must not free a worker twice.
+	m.finish(b, jobExpired)
+	if m.running != 1 {
+		t.Fatalf("running = %d, want 1", m.running)
+	}
+	d, err := m.submit("ana", "run", "four", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.finish(a, jobDone)
+	if err := m.waitForStart(d, time.Second); err != nil {
+		t.Fatalf("the job after the expiry did not start: %v", err)
+	}
+	m.finish(d, jobDone)
+}
+
+func TestCancelQueuedAndRunningJobs(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 2, perUser: 5, maxWait: time.Second}
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.setCancel(a, cancel)
+	b, err := m.submit("bo", "run", "two", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _, err := m.cancel(b.ID, "bo", false); err != nil || state != "cancelled" {
+		t.Fatalf("cancel queued = %q, %v", state, err)
+	}
+	if err := m.waitForStart(b, time.Second); !errors.Is(err, errJobCancelled) {
+		t.Fatalf("wait after cancel = %v, want errJobCancelled", err)
+	}
+	m.finish(b, jobCancelled)
+
+	if _, _, err := m.cancel(a.ID, "bo", false); !errors.Is(err, errJobForbidden) {
+		t.Fatalf("another user cancelling a job = %v, want errJobForbidden", err)
+	}
+	if state, _, err := m.cancel(a.ID, "admin", true); err != nil || state != "cancelled" {
+		t.Fatalf("admin cancel = %q, %v", state, err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("cancel did not stop the running context")
+	}
+	m.finish(a, jobCancelled)
+	if state, _, err := m.cancel(a.ID, "ana", false); err != nil || state != "already finished" {
+		t.Fatalf("cancel after finish = %q, %v", state, err)
+	}
+	if _, _, err := m.cancel("missing", "ana", false); !errors.Is(err, errJobNotFound) {
+		t.Fatalf("cancel missing = %v, want errJobNotFound", err)
+	}
+}
+
+func TestSetCancelAfterCancelRequest(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 1, perUser: 1, maxWait: time.Second}
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.cancel(a.ID, "ana", false); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.setCancel(a, cancel)
+	if ctx.Err() == nil {
+		t.Fatal("a cancel that arrived before setCancel was lost")
+	}
+	m.finish(a, jobCancelled)
+}

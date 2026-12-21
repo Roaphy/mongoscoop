@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -96,24 +97,46 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	// A shape is a query like any other: it takes the one slot, so it cannot
-	// add a second load to a busy reporting server.
-	select {
-	case s.busy <- struct{}{}:
-		defer func() { <-s.busy }()
-	default:
-		writeError(w, http.StatusConflict, "another query is still running, wait for it to finish")
+	me := viewerOf(r)
+	lim := s.jobLimits()
+	label := "Shape " + database + "." + strings.TrimSpace(body.Collection)
+	jb, err := s.jobs.submit(me.Username, "shape", label, conn.Name, lim)
+	if err != nil {
+		writeQueueError(w, err, lim)
+		return
+	}
+	finalState := jobFailed
+	defer func() { s.jobs.finish(jb, finalState) }()
+	if err := s.jobs.waitForStart(jb, lim.maxWait); err != nil {
+		if errors.Is(err, errQueueWait) {
+			finalState = jobExpired
+			writeQueueError(w, err, lim)
+			return
+		}
+		finalState = jobCancelled
+		payload := problemPayload(errJobCancelled.Error())
+		payload["cancelled"] = true
+		writeJSON(w, http.StatusOK, payload)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), probeTimeout)
 	defer cancel()
+	s.jobs.setCancel(jb, cancel)
 
 	shape, err := mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)
 	if err != nil {
-		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
+		cancelled := errors.Is(err, mongosh.ErrCancelled)
+		if cancelled {
+			finalState = jobCancelled
+		}
+		payload := problemPayload(err.Error())
+		if cancelled {
+			payload["cancelled"] = true
+		}
+		writeJSON(w, http.StatusOK, payload)
 		return
 	}
+	finalState = jobDone
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shape": shape})
 }

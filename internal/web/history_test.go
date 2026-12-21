@@ -229,19 +229,29 @@ func TestHistoryCanDeleteEmptyRunsAndBeCleared(t *testing.T) {
 	}
 }
 
-func TestBusyRunIsRefused(t *testing.T) {
+func TestFullQueueIsRefused(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	id := saveConnection(t, handler)
-
-	// pretend the one slot is taken by a query that is still running
-	server.busy <- struct{}{}
-	defer func() { <-server.busy }()
+	server.cfg.MaxWorkers = 1
+	server.cfg.QueueLimit = 1
+	server.cfg.MaxPerUser = 5
+	lim := server.jobLimits()
+	// One job on the worker and one in the queue fill the queue.
+	if _, err := server.jobs.submit("other", "run", "one", "Reporting", lim); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.jobs.submit("other2", "run", "two", "Reporting", lim); err != nil {
+		t.Fatal(err)
+	}
 
 	recorder := post(t, handler, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_ROWS"}`)
-	if recorder.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409 (%s)", recorder.Code, recorder.Body)
+	if recorder.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429 (%s)", recorder.Code, recorder.Body)
 	}
-	if !strings.Contains(recorder.Body.String(), "still running") {
+	if recorder.Header().Get("Retry-After") == "" {
+		t.Error("the full queue answer has no Retry-After")
+	}
+	if !strings.Contains(recorder.Body.String(), "queue is full") {
 		t.Errorf("body = %s", recorder.Body)
 	}
 }
