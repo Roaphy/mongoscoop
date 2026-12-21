@@ -129,6 +129,82 @@ func TestCancelQueuedAndRunningJobs(t *testing.T) {
 	}
 }
 
+func TestWorkerLimitRiseStartsWaitingJobs(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 4, perUser: 5, maxWait: time.Second}
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := m.submit("bo", "run", "two", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.State != jobQueued {
+		t.Fatalf("the second job is %s, want queued", b.State)
+	}
+
+	// A new submission raises the limit. The oldest waiting job takes the new
+	// slot, and the new job waits behind it.
+	lim.maxWorkers = 2
+	c, err := m.submit("cid", "run", "three", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.waitForStart(b, time.Second); err != nil {
+		t.Fatalf("the waiting job did not start: %v", err)
+	}
+	if b.State != jobRunning {
+		t.Fatalf("the waiting job is %s, want running", b.State)
+	}
+	if c.State != jobQueued {
+		t.Fatalf("the new job is %s, want queued behind it", c.State)
+	}
+
+	m.finish(a, jobDone)
+	if err := m.waitForStart(c, time.Second); err != nil {
+		t.Fatalf("the last job did not start: %v", err)
+	}
+	if c.State != jobRunning {
+		t.Fatalf("the last job is %s, want running", c.State)
+	}
+	m.finish(b, jobDone)
+	m.finish(c, jobDone)
+}
+
+func TestCancelQueuedJobFreesUserSlot(t *testing.T) {
+	m := newJobManager()
+	lim := jobLimits{maxWorkers: 1, queueLimit: 2, perUser: 1, maxWait: time.Second}
+	a, err := m.submit("ana", "run", "one", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := m.submit("bo", "run", "two", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.submit("bo", "run", "three", "Reporting", lim); !errors.Is(err, errUserBusy) {
+		t.Fatalf("a second job by bo = %v, want errUserBusy", err)
+	}
+	if state, _, err := m.cancel(b.ID, "bo", false); err != nil || state != "cancelled" {
+		t.Fatalf("cancel queued = %q, %v", state, err)
+	}
+	m.finish(b, jobCancelled)
+
+	c, err := m.submit("bo", "run", "four", "Reporting", lim)
+	if err != nil {
+		t.Fatalf("bo could not submit after cancelling the queued job: %v", err)
+	}
+	if c.State != jobQueued {
+		t.Fatalf("the new job is %s, want queued", c.State)
+	}
+	m.finish(a, jobDone)
+	if err := m.waitForStart(c, time.Second); err != nil {
+		t.Fatalf("the new job did not start: %v", err)
+	}
+	m.finish(c, jobDone)
+}
+
 func TestSetCancelAfterCancelRequest(t *testing.T) {
 	m := newJobManager()
 	lim := jobLimits{maxWorkers: 1, queueLimit: 1, perUser: 1, maxWait: time.Second}

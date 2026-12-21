@@ -348,6 +348,62 @@ func TestAsyncRunWaitsInQueueAndExpires(t *testing.T) {
 	cancelJob(t, boss, first)
 }
 
+func TestAsyncSecondJobForSameUserGetsRetryAfter(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+	server.cfg.MaxWorkers = 1
+	server.cfg.MaxPerUser = 1
+	server.cfg.MaxQueueWaitSeconds = 1
+
+	first := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"one","async":true}`)
+	waitJobDetail(t, boss, first, func(d jobDetailAnswer) bool { return d.Job.State == jobRunning })
+
+	rec := boss.post(t, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"two","async":true}`)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second async job: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("busy account answer has no Retry-After")
+	}
+	if !strings.Contains(rec.Body.String(), "already have a job") {
+		t.Errorf("body = %s", rec.Body)
+	}
+	cancelJob(t, boss, first)
+	waitJobDetail(t, boss, first, func(d jobDetailAnswer) bool { return d.Finished })
+}
+
+func TestShapeUsesSameQueue(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnectionFor(t, boss, "Reporting", "public")
+	server.cfg.MaxWorkers = 1
+	server.cfg.QueueLimit = 2
+	server.cfg.MaxPerUser = 5
+	server.cfg.MaxQueueWaitSeconds = 1
+	sara := savedUser(t, handler, "sara", "public")
+
+	slow := startAsyncRun(t, boss, `{"connection_id":"`+id+`","code":"// FAKE_SLOW","label":"slow","async":true}`)
+	waitJobDetail(t, boss, slow, func(d jobDetailAnswer) bool { return d.Job.State == jobRunning })
+
+	rec := sara.post(t, "/api/shape", `{"connection_id":"`+id+`","database":"sales","collection":"orders","size":10}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("shape in a busy queue: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("shape queue answer has no Retry-After")
+	}
+	if !strings.Contains(rec.Body.String(), "waited too long") {
+		t.Errorf("body = %s", rec.Body)
+	}
+	jobs := listJobs(t, sara).Jobs
+	if len(jobs) != 1 || jobs[0].Kind != "shape" || jobs[0].State != jobExpired {
+		t.Fatalf("shape queue job = %+v", jobs)
+	}
+	cancelJob(t, boss, slow)
+	waitJobDetail(t, boss, slow, func(d jobDetailAnswer) bool { return d.Finished })
+}
+
 func TestOtherUserCannotSeeJobDetail(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	boss := admin(t, handler)

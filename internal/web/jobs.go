@@ -161,6 +161,9 @@ func (m *jobManager) submit(owner, kind, label, connection string, lim jobLimits
 	m.jobs[j.ID] = j
 	m.active[owner]++
 	m.queue = append(m.queue, j)
+	// A new submission may carry a higher worker limit than the last one.
+	// Start waiting jobs at once so the free slots are not left idle.
+	m.dispatchLocked(now)
 	return j, nil
 }
 
