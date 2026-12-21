@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.3
+Version:        3.1.4
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,30 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Mon Dec 21 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.4-1
+- New: a failed run or connection test shows an error kind, a short title and a
+  remedy. Technical details and the Activity log keep the raw error, with
+  passwords hidden (#32).
+- New: data sources are checked before they are saved. Each problem names the
+  box and the failing part, and a save tests the connection first unless mongosh
+  is missing (#34).
+- New: runs and Shape reads share a bounded job queue with workers, queue limit,
+  queue wait and jobs per account settings. A full queue answers with Retry-After
+  (#62).
+- New: the owner or an administrator can cancel a queued or running job. Cancel
+  stops the mongosh process tree, frees the worker, and leaves no export file or
+  history record (#62).
+- New: async runs return a job id at once. The page shows the queue position and
+  progress through running, building and saving, and GET /api/jobs/<id> returns
+  the job result when it finishes (#63).
+- Fixed: raising the worker limit starts jobs already waiting in the queue.
+- Changed: the page and its files are named 3.1.4, so a browser cannot mix old and
+  new files.
+- Docs: SECURITY.md documents the Protect main ruleset and reviewer runbook.
+  README covers error remedies, connection checks, queue settings and Cancel run.
+- CI: new tests cover error remedies, connection validation, queue limits, cancel,
+  async progress, Shape queueing and queue settings.
+
 * Tue Dec 15 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.3-1
 - Security: a sign-in or API request must be labelled Content-Type: application/json,
   so a form from another site that sends text/plain is refused with 415. A broken
