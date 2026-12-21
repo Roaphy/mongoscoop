@@ -113,7 +113,12 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
 - **Secret scanning and push protection** are on for the repository.
 - **Private vulnerability reporting** is on. Use the link in [Reporting a vulnerability](#reporting-a-vulnerability).
 - **Code scanning** uses CodeQL and OSV-Scanner. CodeQL default setup is off because `codeql.yml` replaces it.
-- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes. It has no bypass actors. It requires these eight status checks on a commit before a change can land on `main`:
+- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes, and it requires changes to go through a pull request. It requires linear history and has no bypass actors, so the rules apply to administrators. It requires these review rules on every pull request:
+  - at least two approvals from reviewers with write access, other than the pull request author, including at least one from a code owner listed in `.github/CODEOWNERS`;
+  - approval of the most recent reviewable push;
+  - dismissal of stale approvals when a new commit is pushed;
+  - every review conversation resolved.
+  It also requires the branch to be up to date with `main` and these eight status checks on a commit before a change can land on `main`:
   - `go on ubuntu-latest`
   - `go on windows-latest`
   - `govulncheck`
@@ -122,6 +127,26 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   - `rpm on el8`
   - `rpm on el9`
   - `deb on ubuntu-22.04`
+- **Reviewer setup.** Only `Habeeb556` has write access today, and `.github/CODEOWNERS` lists only `@Habeeb556`. A pull request opened by that account cannot get approval from the author. To keep the OpenSSF Scorecard `Branch-Protection` score at 10/10, add two other GitHub accounts with write access and list at least one of them in `.github/CODEOWNERS`. Both accounts must approve each pull request, with at least one approval from a code owner. With only one other reviewer, lower the required approval count to 1; the Scorecard score drops to 8/10 and the code scanning alert reopens. With no other reviewer, self-merge requires disabling the review rules, and the alert also reopens.
+
+### Adding a second reviewer and a code owner
+
+Use these steps to move from the one-maintainer setup to the two-reviewer setup that keeps the ruleset and the OpenSSF Scorecard `Branch-Protection` score at 10/10. These are repository settings; they are not a code change except step 3.
+
+1. **Give two other accounts write access.** In GitHub, open the repository **Settings** → **Collaborators and teams** → **Add people** (or add them to an organization team with write access) and give each account the **Write** role. Record their exact GitHub usernames. The repository owner and anyone with write access can review, but only reviewers other than the pull request author count.
+2. **Check the ruleset.** Open **Settings** → **Rules** → **Rulesets** → **Protect main**. Keep **Require a pull request before merging** on, **Required approvals** at **2**, **Require review from Code Owners** on, **Dismiss stale pull request approvals when new commits are pushed** on, **Require approval of the most recent reviewable push** on, and **Require conversation resolution before merging** on. Keep **Bypass list** empty. Keep the eight required status checks and **Require branches to be up to date before merging** as listed above.
+3. **List a new account in `.github/CODEOWNERS`.** Open a branch and change the owner line from `* @Habeeb556` to list the existing owner and at least one new reviewer, for example:
+
+   ```text
+   * @Habeeb556 @reviewer-one @reviewer-two
+   ```
+
+   Replace the example names with the real usernames from step 1. Open a pull request for this one-line change. The pull request itself needs the approvals it introduces. After it merges, the new accounts are code owners.
+4. **Review and merge each pull request.** On every pull request, both required reviewers approve from their own accounts, and at least one of them is a code owner. Resolve every review conversation. If anyone pushes a new commit, the old approvals are dismissed: ask both reviewers to approve again. Keep the branch up to date with `main`, wait for all eight checks, and merge with **Squash and merge**.
+5. **Unblock the open pull requests.** After steps 1 to 3, ask the two new reviewers to approve PR #66 and PR #68. Merge PR #66 first. PR #69 is stacked on PR #66: after #66 merges, change PR #69's base branch to `main`, then get its approvals and merge it. Merge PR #68 like any other change.
+
+If only one new reviewer can be added, set **Required approvals** to **1**; the Scorecard score drops to 8/10 and the code scanning alert reopens. If no second reviewer can be added, merging your own pull request requires turning the review rules off, and the alert also reopens. Do not add a reviewer who cannot approve from their own account.
+
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability. A problem can stay unknown until a scanner or a person finds it.
 
 ## Deployment and compliance
