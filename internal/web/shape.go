@@ -56,7 +56,7 @@ func (s *Server) handleShapeBrowse(w http.ResponseWriter, r *http.Request) {
 
 	databases, collections, err := mongosh.Runner{Bin: bin}.Names(ctx, uri, body.Database)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
 		return
 	}
 	if databases == nil {
@@ -112,7 +112,7 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 
 	shape, err := mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shape": shape})

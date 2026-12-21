@@ -297,7 +297,11 @@ Without `--out` the CSV goes to stdout and the row count to stderr. Add `--excel
 | `mongosh did not finish before the time limit` | Check the host, port and network, narrow the query, or raise `timeout_seconds`. |
 | `another query is still running` | Wait for the current export or **Read shape** to finish. Only one query runs at a time. |
 | `refusing to listen on ... default admin / admin login` | Set the admin password first with `mongoscoop passwd`, or start with `--token` or `MONGOSCOOP_TOKEN`. |
+| `Connection refused`, `No such host` or `Server selection timed out` | Check the host, port and network path. Make sure the MongoDB server is running and accepts connections from this machine (check its `bindIp` and firewall). |
+| `SSL`, `TLS` or `certificate` error | Enable TLS with the right connection option (`tls=true` or `ssl=true`), use the host name in the server certificate, and set `tlsCAFile` for a private CA. Do not turn off certificate checks. |
 | The page does not load | Run `journalctl -u mongoscoop -n 30 --no-pager` and check `bind` and `port`. |
+
+When a run or a connection test fails, the page shows a short title and a "what to do" line. Open **Technical details** under the message to see the raw error. Failed runs and failed connection tests keep the raw error in the Activity log. Saving a data source tests the connection first; a save is refused when the host, login, TLS or network check fails.
 
 ## Licence
 

@@ -376,6 +376,10 @@ func isMongoshPreamble(line string) bool {
 	return strings.HasPrefix(line, "Current Mongosh Log ID:") || strings.HasPrefix(line, "Connecting to:")
 }
 
+// Redact hides a password if a line happens to echo a connection string.
+// Callers that store or show error text outside this package use it too.
+func Redact(line string) string { return redactCredentials(line) }
+
 // redactCredentials hides a password if an error line happens to echo a
 // connection string.
 func redactCredentials(line string) string {

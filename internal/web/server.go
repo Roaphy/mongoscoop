@@ -28,6 +28,7 @@ import (
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/errhelp"
 	"github.com/Roaphy/mongoscoop/internal/export"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
@@ -645,31 +646,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uriMode := strings.TrimSpace(body.Mode) == "uri"
-	if !uriMode && strings.TrimSpace(body.Host) == "" {
-		writeError(w, http.StatusBadRequest, "host is required")
-		return
-	}
-	// A new data source saved by fields must say where it is: database and
-	// login, not a name alone. An edit may leave a box empty only to keep
-	// the saved value, so the checks for a new source use the saved values
-	// filled in below. The URI form carries all of this in one string, so
-	// it is asked for once it is read.
 	savedID := strings.TrimSpace(body.ID)
-	isNew := savedID == ""
-	if isNew && !uriMode {
-		if strings.TrimSpace(body.Database) == "" {
-			writeError(w, http.StatusBadRequest, "database is required for a new data source")
-			return
-		}
-		if strings.TrimSpace(body.Username) == "" {
-			writeError(w, http.StatusBadRequest, "user is required for a new data source")
-			return
-		}
-		if body.Password == "" {
-			writeError(w, http.StatusBadRequest, "password is required for a new data source")
-			return
-		}
-	}
 
 	s.mu.Lock()
 	conn := config.Connection{
@@ -726,16 +703,6 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		if conn.URIString == "" && exists {
 			conn.URIString = saved.URIString
 		}
-		if conn.URIString == "" {
-			s.mu.Unlock()
-			writeError(w, http.StatusBadRequest, "paste the connection string")
-			return
-		}
-		if _, err := conn.URI(); err != nil {
-			s.mu.Unlock()
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
 	}
 	// An empty password field means "leave the saved one alone", so the form
 	// never has to show a password back to the browser. The same rule keeps
@@ -754,17 +721,52 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if conn.Password == "" && exists {
 		conn.Password = saved.Password
 	}
-	// A fields source is checked the same way as a pasted string: a bad port
-	// or a host with a space must not be saved only to fail at Test time.
-	if !uriMode {
-		if _, err := conn.URI(); err != nil {
-			s.mu.Unlock()
-			writeError(w, http.StatusBadRequest, err.Error())
+	// Check the fields before any connection is tried. Each problem names the
+	// box and the part of the connection that is wrong.
+	if problem := config.ValidateConnection(conn, uriMode); problem != nil {
+		s.mu.Unlock()
+		writeFieldProblem(w, problem)
+		return
+	}
+	uri, err := conn.URI()
+	if err != nil {
+		s.mu.Unlock()
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	bin := s.cfg.MongoshBin
+	s.mu.Unlock()
+
+	// Test the connection before saving it, when possible. A connection that
+	// cannot be reached, logged in or secured is not saved. If mongosh is not
+	// installed there is nothing to test with, so the save still goes ahead
+	// and says so.
+	warning := ""
+	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
+	_, testErr := mongosh.Runner{Bin: bin}.Ping(ctx, uri)
+	cancel()
+	if testErr != nil {
+		raw := testErr.Error()
+		help := errhelp.Explain(raw)
+		if help.Kind == errhelp.KindDependencyMissing {
+			warning = "the connection was not tested because " + strings.ToLower(help.Title) + ". " + help.Remedy
+		} else {
+			s.audit.add(auditEntry{
+				At: time.Now(), Username: viewerOf(r).Username,
+				Action: "data source save refused", Detail: auditErrorDetail(conn.Name, raw),
+			})
+			field, part := saveTestProblem(help.Kind, uriMode)
+			payload := withHelp(map[string]any{
+				"ok": false, "error": raw, "field": field, "part": part,
+			}, raw)
+			writeJSON(w, http.StatusBadRequest, payload)
 			return
 		}
 	}
+
+	s.mu.Lock()
 	id := s.cfg.PutConnection(conn)
-	err := s.cfg.Save()
+	err = s.cfg.Save()
 	s.mu.Unlock()
 
 	if err != nil {
@@ -776,7 +778,11 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		detail += " (read only)"
 	}
 	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: detail})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	answer := map[string]any{"ok": true, "id": id}
+	if warning != "" {
+		answer["warning"] = warning
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) {
@@ -889,7 +895,13 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 		"answer":      answer,
 	}
 	if err != nil {
-		result["error"] = err.Error()
+		raw := err.Error()
+		s.audit.add(auditEntry{
+			At: time.Now(), Username: viewerOf(r).Username,
+			Action: "connection test failed", Detail: auditErrorDetail(conn.Name, raw),
+		})
+		result["error"] = raw
+		result = withHelp(result, raw)
 	}
 	writeJSON(w, http.StatusOK, result)
 }
@@ -914,7 +926,7 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	names, err := mongosh.Runner{Bin: bin}.Databases(ctx, uri)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
 		return
 	}
 	if names == nil {
@@ -1113,12 +1125,17 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	out, runErr := mongosh.Runner{Bin: bin, ReadOnly: conn.ReadOnly}.RunText(ctx, uri, code, body.textOption())
 	if runErr != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		raw := runErr.Error()
+		s.audit.add(auditEntry{
+			At: time.Now(), Username: me.Username,
+			Action: "run failed", Detail: auditErrorDetail(conn.Name, raw),
+		})
+		writeJSON(w, http.StatusOK, withHelp(map[string]any{
 			"ok":          false,
-			"error":       runErr.Error(),
+			"error":       raw,
 			"log":         logOf(out),
 			"duration_ms": time.Since(started).Milliseconds(),
-		})
+		}, raw))
 		return
 	}
 
@@ -2015,6 +2032,68 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]any{"ok": false, "error": message})
+}
+
+// writeFieldProblem answers a connection save that failed a form check. Field
+// tells the page which box to focus; Part names the failing part.
+func writeFieldProblem(w http.ResponseWriter, problem *config.ConnectionProblem) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"ok": false, "error": problem.Message,
+		"field": problem.Field, "part": problem.Part,
+	})
+}
+
+// withHelp adds the abstract error kind, title and remedy to a response that
+// already carries the raw error.
+func withHelp(payload map[string]any, raw string) map[string]any {
+	help := errhelp.Explain(raw)
+	payload["error_kind"] = help.Kind
+	payload["error_title"] = help.Title
+	payload["remedy"] = help.Remedy
+	return payload
+}
+
+func problemPayload(raw string) map[string]any {
+	return withHelp(map[string]any{"ok": false, "error": raw}, raw)
+}
+
+// auditErrorDetail keeps the raw error in the activity log without a password
+// from a connection string.
+func auditErrorDetail(name, raw string) string {
+	raw = mongosh.Redact(raw)
+	if strings.TrimSpace(name) == "" {
+		return raw
+	}
+	return name + ": " + raw
+}
+
+// saveTestProblem maps an error kind from the save-time test back to the form
+// box and the part of the connection the page should point at.
+func saveTestProblem(kind string, uriMode bool) (string, string) {
+	if uriMode {
+		switch kind {
+		case errhelp.KindAuthentication, errhelp.KindNotAuthorized:
+			return "uri", "Connection string (login)"
+		case errhelp.KindTLS:
+			return "uri", "Connection string (TLS)"
+		case errhelp.KindNetwork, errhelp.KindTimeout:
+			return "uri", "Connection string (host/port)"
+		default:
+			return "uri", "Connection string"
+		}
+	}
+	switch kind {
+	case errhelp.KindAuthentication:
+		return "password", "User / password / auth database"
+	case errhelp.KindNotAuthorized:
+		return "username", "User / permissions"
+	case errhelp.KindTLS:
+		return "options", "Extra options (TLS)"
+	case errhelp.KindNetwork, errhelp.KindTimeout:
+		return "host", "Host / port"
+	default:
+		return "host", "Host / port"
+	}
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
