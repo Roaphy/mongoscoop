@@ -1343,13 +1343,21 @@ func (s *Server) jobLimits() jobLimits {
 	return lim
 }
 
+// queueBusyReason tells the page that the account already has a live job, so
+// the page can attach to that job without reading the error text.
+const queueBusyReason = "user_busy"
+
 // writeQueueError answers a job that cannot enter the queue or waits too long.
 // Retry-After tells automation and the page when to try again; the queue state
 // never blocks the caller forever.
 func writeQueueError(w http.ResponseWriter, err error, lim jobLimits) {
 	code, message, retry := queueProblem(err, lim)
 	w.Header().Set("Retry-After", strconv.Itoa(retry))
-	writeError(w, code, message)
+	payload := map[string]any{"ok": false, "error": message}
+	if errors.Is(err, errUserBusy) {
+		payload["reason"] = queueBusyReason
+	}
+	writeJSON(w, code, payload)
 }
 
 // queueProblem maps a queue refusal to its HTTP status, message and retry wait.
@@ -1625,6 +1633,7 @@ type settingsBody struct {
 	SigninLockMinutes   int    `json:"signin_lock_minutes"`
 	AuditDays           int    `json:"audit_days"`
 	MaxRows             int    `json:"max_rows"`
+	TimeoutSeconds      int    `json:"timeout_seconds"`
 	MaxWorkers          int    `json:"max_workers"`
 	QueueLimit          int    `json:"queue_limit"`
 	MaxQueueWaitSeconds int    `json:"max_queue_wait_seconds"`
@@ -1633,8 +1642,8 @@ type settingsBody struct {
 	HelpEmail           string `json:"help_email"`
 }
 
-// handleSettingsSave stores the two server-wide settings: how long a browser may
-// sit unused before it is signed out, and how long the run history is kept.
+// handleSettingsSave stores the server-wide settings: sign-in, history, run
+// limits and queue rules.
 func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -1678,6 +1687,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.MaxRows < 0 || body.MaxRows > 10000000 {
 		writeError(w, http.StatusBadRequest, "allow 0 to 10000000 rows in one run; 0 means no limit")
+		return
+	}
+	timeoutSeconds := body.TimeoutSeconds
+	if timeoutSeconds == 0 {
+		timeoutSeconds = config.DefaultTimeoutSeconds
+	}
+	if timeoutSeconds < 1 || timeoutSeconds > 3600 {
+		writeError(w, http.StatusBadRequest, "allow a run timeout of 1 to 3600 seconds")
 		return
 	}
 	maxWorkers, queueLimit := body.MaxWorkers, body.QueueLimit
@@ -1735,6 +1752,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.SigninLockMinutes = signinLockMinutes
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows
+	s.cfg.TimeoutSeconds = timeoutSeconds
 	s.cfg.MaxWorkers = maxWorkers
 	s.cfg.QueueLimit = queueLimit
 	s.cfg.MaxQueueWaitSeconds = maxQueueWait
@@ -1746,6 +1764,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
 	signinAttempts, signinLockMinutes, auditDays := s.cfg.SigninAttempts, s.cfg.SigninLockMinutes, s.cfg.AuditDays
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
+	timeoutSeconds = s.cfg.TimeoutSeconds
 	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	s.mu.Unlock()
@@ -1765,6 +1784,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"signin_lock_minutes":    signinLockMinutes,
 		"audit_days":             auditDays,
 		"max_rows":               maxRows,
+		"timeout_seconds":        timeoutSeconds,
 		"max_workers":            maxWorkers,
 		"queue_limit":            queueLimit,
 		"max_queue_wait_seconds": maxQueueWait,

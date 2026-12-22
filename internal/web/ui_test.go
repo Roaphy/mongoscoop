@@ -42,6 +42,8 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="audit-export"`,
 		`id="audit-clear"`,
 		`id="settings-lock"`,
+		`id="settings-timeout"`,
+		"Run timeout seconds",
 		`id="backup-last"`,
 		`id="backup-restore-pick"`,
 		`id="settings-restore"`,
@@ -67,6 +69,51 @@ func TestPageServesTheNewControls(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not ask for %s by version", want)
 		}
+	}
+}
+
+// A reload shows a loading state, not Export, and the view switches before the
+// audit log is read.
+func TestPageShowsLoadingInsteadOfExportOnReload(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	if !strings.Contains(page, `id="view-loading"`) {
+		t.Error("the page has no loading state for a reload")
+	}
+	if !strings.Contains(page, `class="view hidden" id="view-export"`) {
+		t.Error("the Export page is visible before the state is loaded")
+	}
+	for _, view := range []string{"sources", "history", "users", "activity", "settings", "profile"} {
+		if !strings.Contains(page, `class="view hidden" id="view-`+view+`"`) {
+			t.Errorf("the %s page is not hidden before the state is loaded", view)
+		}
+	}
+	loadingAt := strings.Index(page, `id="view-loading"`)
+	exportAt := strings.Index(page, `id="view-export"`)
+	if loadingAt < 0 || exportAt < 0 || loadingAt > exportAt {
+		t.Error("the loading state does not come before the Export page")
+	}
+	for _, want := range []string{
+		`const loading = byId("view-loading");`,
+		`loading.classList.add("hidden");`,
+		`const auditReadOnShow = booted && state.view === "activity";`,
+		`if (!auditReadOnShow) loadAudit();`,
+		`showView("export");`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	if strings.Contains(script, "await loadAudit();") {
+		t.Error("loadState still waits for the audit log before switching views")
+	}
+	showAt := strings.Index(script, "showView(state.view);")
+	auditAt := strings.Index(script, "if (!auditReadOnShow) loadAudit();")
+	if showAt < 0 || auditAt < 0 || auditAt < showAt {
+		t.Error("the audit log is still read before the view switches")
 	}
 }
 
@@ -208,6 +255,104 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		t.Error("the row button still sends the flipped value")
 	}
 	for _, want := range []string{`"Locked (timed)"`, `"Computer wait"`, `"cell-status"`, `"cell-actions"`, `"cell-ellipsis"`, `name.title = user.username`, `group.title = group.textContent`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+}
+
+// The page picks up the signed-in account's active job after a reload or a
+// new sign-in, and attaches to that job when a new run is refused as busy.
+func TestScriptResumesMyActiveJob(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	if !strings.Contains(page, `id="run-cancel"`) || !strings.Contains(page, "Cancel run") {
+		t.Error("the Run card has no Cancel run button")
+	}
+	for _, want := range []string{
+		`error.status = response.status;`,
+		`api("/api/jobs")`,
+		`String(job.owner || "").toLowerCase() === me`,
+		`ACTIVE_JOB_STATES.includes(job.state)`,
+		"function attachActiveJob(job)",
+		"async function watchAttachedJob(",
+		"async function finishAttachedJob(",
+		"async function resumeActiveJob(",
+		"resumeActiveJob();",
+		"function isAlreadyBusy(error)",
+		`return data.reason === "user_busy";`,
+		"if (isAlreadyBusy(error)) {",
+		"const job = await findMyActiveJob().catch(() => null);",
+		"attached = true;",
+		"attachActiveJob(job);",
+		"if (!attached) {",
+		`api("/api/jobs/" + encodeURIComponent(jobId))`,
+		`api("/api/run/cancel", { id })`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	// The page asks /api/jobs after /api/state is loaded, so sign-in and a
+	// reload both find the account's active job.
+	stateAt := strings.Index(script, "loadState().then(() => {")
+	resumeAt := strings.Index(script, "resumeActiveJob();")
+	if stateAt < 0 || resumeAt < 0 || resumeAt < stateAt {
+		t.Error("the page does not resume an active job when it loads")
+	}
+	if strings.Contains(script, "/already have a job/i") {
+		t.Error("the page still decides that the account is busy from the error text")
+	}
+	// A busy run attaches before the catch block shows the busy error.
+	runAt := strings.Index(script, `byId("run").addEventListener("click"`)
+	if runAt < 0 {
+		t.Fatal("app.js has no run click handler")
+	}
+	runHandler := script[runAt:]
+	busyAt := strings.Index(runHandler, "if (isAlreadyBusy(error)) {")
+	errorAt := strings.Index(runHandler, "data.error ? data : { error: error.message }")
+	if busyAt < 0 || errorAt < 0 || busyAt > errorAt {
+		t.Error("the busy check does not run before the run error is shown")
+	}
+}
+
+// Settings has a field for the run timeout, sends it in the save, and keeps
+// the Save settings button in the Jobs and queue card after its fields.
+func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	for _, want := range []string{
+		`<label>Run timeout seconds<input id="settings-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Settings page is missing %s", want)
+		}
+	}
+	jobsAt := strings.Index(page, `<h3>Jobs and queue</h3>`)
+	timeoutAt := strings.Index(page, `id="settings-timeout"`)
+	perUserAt := strings.Index(page, `id="settings-peruser"`)
+	saveAt := strings.Index(page, `id="settings-save"`)
+	backupAt := strings.Index(page, `<h3>Backup</h3>`)
+	if jobsAt < 0 || timeoutAt < 0 || perUserAt < 0 || saveAt < 0 || backupAt < 0 {
+		t.Fatal("the Settings page is missing the Jobs and queue card or its controls")
+	}
+	if jobsAt > timeoutAt || timeoutAt > perUserAt || perUserAt > saveAt || saveAt > backupAt {
+		t.Error("Save settings is not after the Jobs and queue fields and before Backup")
+	}
+
+	for _, want := range []string{
+		"timeoutSeconds: 300,",
+		"data.timeout_seconds",
+		`byId("settings-timeout").value = String(settings.timeoutSeconds || 300);`,
+		`wholeNumber("settings-timeout", 1, 3600, "The run timeout")`,
+		"timeout_seconds: timeout,",
+	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
 		}
