@@ -388,6 +388,8 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 		`id="filter-sort-field"`,
 		`id="filter-sort-dir"`,
 		`<option value="">no order</option>`,
+		`id="filter-limit"`,
+		`<option value="">all rows</option>`,
 	} {
 		if !strings.Contains(page, id) {
 			t.Errorf("the page is missing %s", id)
@@ -412,17 +414,23 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 		// The generated query names its database.
 		`db.getSiblingDB(`,
 		`database.getCollection(`,
-		// The optional order goes before the limit.
+		// The optional order goes before the optional limit.
 		"function renderSortChoices(",
 		`shapeState.sort.path`,
 		`.sort({ `,
+		// The limit is a choice, and all rows is the default.
+		`shapeState.limit = event.target.value`,
+		`lines.push("  .limit(" + Number(shapeState.limit) + ")")`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
 		}
 	}
+	if strings.Contains(script, `lines.push("  .limit(1000)")`) {
+		t.Error("the generated query still hardcodes a limit of 1000")
+	}
 	orderAt := strings.Index(script, `.sort({ `)
-	limitAt := strings.Index(script, `lines.push("  .limit(1000)")`)
+	limitAt := strings.Index(script, `lines.push("  .limit(" + Number(shapeState.limit) + ")")`)
 	if orderAt < 0 || limitAt < 0 || orderAt > limitAt {
 		t.Error("the order has to come before the limit in the generated query")
 	}
