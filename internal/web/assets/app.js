@@ -146,6 +146,138 @@ function option(value, label) {
   return node;
 }
 
+// --- searchable dropdowns ----------------------------------------------
+// A native select cannot be filtered by typing anywhere in a name. The helper
+// below keeps the select (so the old code keeps reading .value and listening
+// for change), hides it, and puts a search box over it. Typing filters the
+// options by any part of the name (contains), not only the first letter.
+
+function refreshSearchable(select) {
+  if (!select || select.dataset.searchable !== "1") return;
+  const wrap = select.closest(".searchable");
+  if (!wrap) return;
+  const input = wrap.querySelector(".searchable-input");
+  if (!input) return;
+  const chosen = select.options[select.selectedIndex];
+  const label = chosen ? (chosen.textContent || chosen.value) : "";
+  input.disabled = select.disabled;
+  input.placeholder = select.disabled ? label : (select.dataset.placeholder || "Search…");
+  if (document.activeElement !== input) input.value = label;
+}
+
+function upgradeSearchable(select, placeholder) {
+  if (!select || select.dataset.searchable === "1" || !select.parentNode) return;
+  select.dataset.searchable = "1";
+  if (placeholder) select.dataset.placeholder = placeholder;
+  const wrap = document.createElement("div");
+  wrap.className = "searchable" + (select.classList.contains("grow") ? " grow" : "");
+  select.parentNode.insertBefore(wrap, select);
+  select.classList.add("searchable-native");
+
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "searchable-input";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const aria = select.getAttribute("aria-label");
+  if (aria) input.setAttribute("aria-label", aria);
+
+  const list = document.createElement("div");
+  list.className = "searchable-list hidden";
+  list.setAttribute("role", "listbox");
+  wrap.append(select, input, list);
+
+  let active = -1;
+  const labelNow = () => {
+    const chosen = select.options[select.selectedIndex];
+    return chosen ? (chosen.textContent || chosen.value) : "";
+  };
+  const close = () => {
+    list.classList.add("hidden");
+    list.replaceChildren();
+    active = -1;
+  };
+  const choose = (value) => {
+    select.value = value;
+    input.value = labelNow();
+    close();
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const paint = (needle) => {
+    const all = [...select.options].map((opt, index) => ({
+      index,
+      value: opt.value,
+      label: opt.textContent || opt.value
+    }));
+    const text = needle.trim().toLowerCase();
+    const shown = text === "" ? all : all.filter((item) => item.label.toLowerCase().includes(text));
+    list.replaceChildren();
+    if (!shown.length) {
+      const empty = document.createElement("div");
+      empty.className = "searchable-empty";
+      empty.textContent = "No match";
+      list.append(empty);
+    }
+    for (const item of shown) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "searchable-option" + (item.index === select.selectedIndex ? " selected" : "");
+      row.textContent = item.label;
+      row.dataset.value = item.value;
+      row.addEventListener("mousedown", (event) => event.preventDefault());
+      row.addEventListener("click", () => choose(item.value));
+      list.append(row);
+    }
+    active = -1;
+    list.classList.remove("hidden");
+  };
+  const move = (step) => {
+    const items = [...list.querySelectorAll(".searchable-option")];
+    if (!items.length) return;
+    active = (active + step + items.length) % items.length;
+    items.forEach((item, index) => item.classList.toggle("active", index === active));
+    items[active].scrollIntoView({ block: "nearest" });
+  };
+
+  input.addEventListener("focus", () => {
+    if (select.disabled) return;
+    input.value = "";
+    paint("");
+  });
+  input.addEventListener("input", () => paint(input.value));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (list.classList.contains("hidden")) paint(input.value);
+      move(1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      move(-1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const items = [...list.querySelectorAll(".searchable-option")];
+      const pick = items[active >= 0 ? active : 0];
+      if (pick) choose(pick.dataset.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (!wrap.contains(document.activeElement)) {
+        close();
+        input.value = labelNow();
+      }
+    }, 120);
+  });
+  select.addEventListener("change", () => {
+    if (document.activeElement !== input) input.value = labelNow();
+  });
+  refreshSearchable(select);
+}
+
 function formatMs(ms) {
   if (typeof ms !== "number") return "";
   if (ms < 1000) return ms + " ms";
@@ -2636,11 +2768,13 @@ function fillPicker(node, values, empty, wanted) {
   if (!values.length) {
     node.append(option("", empty));
     node.disabled = true;
+    refreshSearchable(node);
     return;
   }
   node.disabled = false;
   for (const value of values) node.append(option(value, value));
   node.value = wanted && values.includes(wanted) ? wanted : values[0];
+  refreshSearchable(node);
 }
 
 async function loadShapeDatabases() {
@@ -2778,6 +2912,7 @@ function renderSortChoices() {
   const known = fields.some((field) => field.path === shapeState.sort.path);
   if (!known) shapeState.sort.path = "";
   select.value = shapeState.sort.path;
+  refreshSearchable(select);
   byId("filter-sort-dir").value = String(shapeState.sort.dir);
 }
 
@@ -3123,6 +3258,12 @@ byId("filter-sort-dir").addEventListener("change", (event) => {
 });
 byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", loadShapeDatabases);
+
+// Every dropdown in the Shape and Search card can be searched by typing.
+upgradeSearchable(byId("shape-db"), "Search a database");
+upgradeSearchable(byId("shape-coll"), "Search a collection");
+upgradeSearchable(byId("filter-sort-field"), "Search a field");
+upgradeSearchable(byId("filter-limit"), "Rows to export");
 
 loadState().then(() => {
   watchSession();
