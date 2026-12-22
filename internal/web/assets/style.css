@@ -861,6 +861,32 @@ td.cell-actions { white-space: nowrap; vertical-align: middle; }
   color: var(--muted);
 }
 .copy-code.light:hover { background: #eef5f1; color: #14202b; }
+
+/* One Download button that opens the formats the run holds. */
+.download-menu { position: relative; display: inline-flex; }
+.download-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 200px;
+  display: grid;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(16, 34, 28, .16);
+  padding: 4px;
+}
+.download-options a {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.download-options a:hover { background: var(--accent-soft); color: #0f5a43; }
 tr.pick-row { cursor: pointer; }
 tr.pick-row:hover td { background: var(--accent-soft); }
 .filter-card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }

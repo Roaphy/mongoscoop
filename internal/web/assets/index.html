@@ -188,7 +188,14 @@
 
         <div id="result" class="hidden">
           <div class="row wrap">
-            <a id="download" class="button" href="#" download>Download the file</a>
+            <div id="download-menu" class="download-menu">
+              <button id="download" class="button" type="button" aria-haspopup="true" aria-expanded="false">Download <span aria-hidden="true">▾</span></button>
+              <div id="download-options" class="download-options hidden" role="menu">
+                <a id="download-xlsx" href="#" download>Excel file (.xlsx)</a>
+                <a id="download-csv" href="#" download>CSV file (.csv)</a>
+                <a id="download-md" href="#" download>Markdown file (.md)</a>
+              </div>
+            </div>
             <span id="run-summary" class="muted"></span>
           </div>
           <p id="preview-note" class="hint hidden"></p>

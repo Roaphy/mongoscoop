@@ -875,7 +875,7 @@ function renderHistory() {
 
   const labels = ["Script"];
   if (admin) labels.push("Who");
-  labels.push("When", "Rows", "Shared", "File");
+  labels.push("When", "Rows", "Columns", "Duration", "Shared", "File");
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -916,6 +916,15 @@ function renderHistory() {
     const rows = document.createElement("td");
     rows.textContent = String(run.rows);
     row.append(rows);
+
+    const cols = document.createElement("td");
+    cols.textContent = Number.isFinite(run.columns) ? String(run.columns) : "—";
+    row.append(cols);
+
+    const took = document.createElement("td");
+    took.className = "nowrap";
+    took.textContent = Number.isFinite(run.duration_ms) ? formatMs(run.duration_ms) : "—";
+    row.append(took);
 
     row.append(shareCell(run));
 
@@ -1758,9 +1767,20 @@ function renderResult(result) {
   const columns = result.columns || [];
   const rows = result.rows || [];
   byId("result").classList.remove("hidden");
-  byId("download").href = result.download;
-  byId("download").setAttribute("download", "");
-  byId("download").textContent = result.run && result.run.excel ? "Download Excel file" : "Download CSV file";
+  // One Download button holds every format of this run: Excel or CSV, and
+  // the Markdown copy when the run saved one.
+  byId("download-menu").classList.remove("hidden");
+  const excel = Boolean(result.run && result.run.excel);
+  byId("download-xlsx").href = excel ? result.download : "#";
+  byId("download-xlsx").classList.toggle("hidden", !excel);
+  byId("download-csv").href = excel ? "#" : result.download;
+  byId("download-csv").classList.toggle("hidden", excel);
+  const markdown = result.download_md || "";
+  byId("download-md").href = markdown || "#";
+  byId("download-md").classList.toggle("hidden", !markdown);
+  for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
+  byId("download-options").classList.add("hidden");
+  byId("download").setAttribute("aria-expanded", "false");
   byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
@@ -1779,6 +1799,28 @@ function renderResult(result) {
   renderPreview(columns, rows);
   renderLog(result.log);
 }
+
+// One Download button opens the format menu; a click outside closes it.
+byId("download").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const options = byId("download-options");
+  const open = options.classList.contains("hidden");
+  options.classList.toggle("hidden", !open);
+  byId("download").setAttribute("aria-expanded", open ? "true" : "false");
+});
+byId("download-options").addEventListener("click", (event) => event.stopPropagation());
+if (byId("download-md")) {
+  byId("download-md").addEventListener("click", () => {
+    byId("download-options").classList.add("hidden");
+    byId("download").setAttribute("aria-expanded", "false");
+  });
+}
+document.addEventListener("click", () => {
+  const options = byId("download-options");
+  if (options) options.classList.add("hidden");
+  const button = byId("download");
+  if (button) button.setAttribute("aria-expanded", "false");
+});
 
 // --- the controls ------------------------------------------------------
 
@@ -2281,12 +2323,12 @@ byId("run").addEventListener("click", async () => {
       }
       renderLog(result.log);
       byId("result").classList.remove("hidden");
-      byId("download").classList.add("hidden");
+      byId("download-menu").classList.add("hidden");
       renderPreview([], []);
       return;
     }
     clearHelpDetails(byId("run-error-details"), byId("run-error"));
-    byId("download").classList.remove("hidden");
+    byId("download-menu").classList.remove("hidden");
     renderResult(result);
     setStatus(byId("run-status"), "Done in " + formatMs(result.run.duration_ms) + ".", "good");
     await loadState(editing.connectionId, editing.scriptId);
