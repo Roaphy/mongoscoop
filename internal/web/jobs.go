@@ -417,21 +417,21 @@ func (m *jobManager) list(requester string, admin bool) []jobView {
 		}
 		views = append(views, m.viewLocked(j, now, positions))
 	}
-	sort.Slice(views, func(i, a int) bool {
-		liveA := isActiveJobState(views[a].State)
-		liveB := isActiveJobState(views[i].State)
-		if liveA != liveB {
-			return liveA
+	sort.Slice(views, func(i, j int) bool {
+		liveI := isActiveJobState(views[i].State)
+		liveJ := isActiveJobState(views[j].State)
+		if liveI != liveJ {
+			return liveI
 		}
-		if liveA {
-			if views[a].State == jobQueued && views[i].State == jobQueued {
-				return views[a].Position < views[i].Position
+		if liveI {
+			if views[i].State == jobQueued && views[j].State == jobQueued {
+				return views[i].Position < views[j].Position
 			}
-			if (views[a].State == jobQueued) != (views[i].State == jobQueued) {
-				return views[i].State == jobQueued
+			if (views[i].State == jobQueued) != (views[j].State == jobQueued) {
+				return views[j].State == jobQueued
 			}
 		}
-		return views[a].QueuedAt > views[i].QueuedAt
+		return views[i].QueuedAt > views[j].QueuedAt
 	})
 	return views
 }

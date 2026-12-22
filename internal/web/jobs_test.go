@@ -205,6 +205,72 @@ func TestCancelQueuedJobFreesUserSlot(t *testing.T) {
 	m.finish(c, jobDone)
 }
 
+func TestJobListActiveFirstAndQueuedByPosition(t *testing.T) {
+	m := newJobManager()
+	base := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	tick := 0
+	m.now = func() time.Time {
+		tick++
+		return base.Add(time.Duration(tick) * time.Second)
+	}
+	lim := jobLimits{maxWorkers: 1, queueLimit: 4, perUser: 5, maxWait: time.Minute}
+
+	oldDone, err := m.submit("ana", "run", "old done", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.finish(oldDone, jobDone)
+	newDone, err := m.submit("bo", "run", "new done", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.finish(newDone, jobDone)
+
+	running, err := m.submit("ana", "run", "running", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q1, err := m.submit("bo", "run", "q1", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2, err := m.submit("cid", "run", "q2", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q3, err := m.submit("dee", "run", "q3", "Reporting", lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := m.list("admin", true)
+	wantLabels := []string{"running", "q1", "q2", "q3", "new done", "old done"}
+	if len(got) != len(wantLabels) {
+		t.Fatalf("job list = %+v, want %d jobs", got, len(wantLabels))
+	}
+	for i, label := range wantLabels {
+		if got[i].Label != label {
+			gotLabels := make([]string, len(got))
+			for n, view := range got {
+				gotLabels[n] = view.Label
+			}
+			t.Fatalf("job list order = %v, want %v", gotLabels, wantLabels)
+		}
+	}
+	if running.State != jobRunning {
+		t.Fatalf("first job = %q, want running", running.State)
+	}
+	for i, queued := range []*job{q1, q2, q3} {
+		wantPos := i + 1
+		if got[1+i].ID != queued.ID || got[1+i].State != jobQueued || got[1+i].Position != wantPos {
+			t.Fatalf("queued job %q = %+v, want state queued and position %d", got[1+i].Label, got[1+i], wantPos)
+		}
+	}
+	if own := m.list("bo", false); len(own) != 2 || own[0].Label != "q1" || own[1].Label != "new done" {
+		t.Fatalf("bo's job list = %+v, want q1 then new done", own)
+	}
+}
+
 func TestSetCancelAfterCancelRequest(t *testing.T) {
 	m := newJobManager()
 	lim := jobLimits{maxWorkers: 1, queueLimit: 1, perUser: 1, maxWait: time.Second}
