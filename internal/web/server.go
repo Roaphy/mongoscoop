@@ -1994,12 +1994,19 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err.Error())
 		return
 	}
+	// The page gets the file's own time, the same time /api/state reads, so
+	// the answer and the state cannot differ across a second boundary.
+	info, err := os.Stat(target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot read the backup: "+err.Error())
+		return
+	}
 	detail := target
 	if keyPath != "" {
 		detail += " with " + filepath.Base(keyPath)
 	}
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: detail})
-	answer := map[string]any{"ok": true, "path": target, "at": stamp(time.Now())}
+	answer := map[string]any{"ok": true, "path": target, "at": stamp(info.ModTime())}
 	if keyPath != "" {
 		answer["key"] = keyPath
 	}
