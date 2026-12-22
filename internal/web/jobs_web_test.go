@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Roaphy/mongoscoop/internal/config"
 )
 
 type jobListAnswer struct {
@@ -366,8 +368,19 @@ func TestAsyncSecondJobForSameUserGetsRetryAfter(t *testing.T) {
 	if rec.Header().Get("Retry-After") == "" {
 		t.Error("busy account answer has no Retry-After")
 	}
-	if !strings.Contains(rec.Body.String(), "already have a job") {
-		t.Errorf("body = %s", rec.Body)
+	var refusal struct {
+		OK     bool   `json:"ok"`
+		Error  string `json:"error"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
+		t.Fatalf("busy answer is not JSON: %v: %s", err, rec.Body)
+	}
+	if refusal.OK || !strings.Contains(refusal.Error, "already have a job") {
+		t.Errorf("busy answer = %+v", refusal)
+	}
+	if refusal.Reason != queueBusyReason {
+		t.Errorf("busy reason = %q, want %q", refusal.Reason, queueBusyReason)
 	}
 	cancelJob(t, boss, first)
 	waitJobDetail(t, boss, first, func(d jobDetailAnswer) bool { return d.Finished })
@@ -441,6 +454,49 @@ func TestQueueSettingsAreSaved(t *testing.T) {
 	} {
 		if rec := boss.post(t, "/api/settings", bad); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s was accepted: %d", bad, rec.Code)
+		}
+	}
+}
+
+func TestRunTimeoutSettingIsSavedAndValidated(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	body := `{"idle_minutes":5,"keep_days":30,"keep_runs":25,"preview_rows":200,` +
+		`"signin_attempts":10,"audit_days":30,"max_rows":1000000,` +
+		`"max_workers":1,"queue_limit":4,"max_queue_wait_seconds":60,"max_per_user":1,` +
+		`"timeout_seconds":420}`
+	rec := boss.post(t, "/api/settings", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save timeout: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"timeout_seconds":420`) {
+		t.Errorf("save answer lacks timeout_seconds: %s", rec.Body)
+	}
+	if got := server.timeout(); got != 420*time.Second {
+		t.Errorf("run timeout = %v, want 420s", got)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"timeout_seconds":420`) {
+		t.Errorf("state lacks timeout_seconds 420: %s", state)
+	}
+
+	for _, bad := range []string{`{"timeout_seconds":-1}`, `{"timeout_seconds":3601}`} {
+		if rec := boss.post(t, "/api/settings", bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s was accepted: %d", bad, rec.Code)
+		}
+	}
+	for _, want := range []struct {
+		body    string
+		seconds int
+	}{
+		{`{"timeout_seconds":1}`, 1},
+		{`{"timeout_seconds":3600}`, 3600},
+		{`{}`, config.DefaultTimeoutSeconds},
+	} {
+		if rec := boss.post(t, "/api/settings", want.body); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", want.body, rec.Code, rec.Body)
+		}
+		if got := server.timeout(); got != time.Duration(want.seconds)*time.Second {
+			t.Errorf("%s gave timeout %v, want %ds", want.body, got, want.seconds)
 		}
 	}
 }

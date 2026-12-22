@@ -31,6 +31,7 @@ const state = {
   settings: {
     idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
     signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
+    timeoutSeconds: 300,
     maxWorkers: 1, queueLimit: 4, maxQueueWaitSeconds: 60, maxPerUser: 1,
     companyName: "", helpEmail: ""
   },
@@ -324,6 +325,7 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    timeoutSeconds: Number.isFinite(data.timeout_seconds) && data.timeout_seconds > 0 ? data.timeout_seconds : 300,
     maxWorkers: Number.isFinite(data.max_workers) && data.max_workers > 0 ? data.max_workers : 1,
     queueLimit: Number.isFinite(data.queue_limit) && data.queue_limit > 0 ? data.queue_limit : 4,
     maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
@@ -1578,6 +1580,7 @@ function renderSettings() {
   byId("settings-runs").value = String(settings.keepRuns);
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
+  byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
   byId("settings-workers").value = String(settings.maxWorkers || 1);
   byId("settings-queue").value = String(settings.queueLimit || 4);
   byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
@@ -2093,8 +2096,7 @@ async function findMyActiveJob() {
 
 function isAlreadyBusy(error) {
   const data = error && error.data ? error.data : {};
-  const message = String(data.error || (error && error.message) || "");
-  return Boolean(error && error.status === 429) && /already have a job/i.test(message);
+  return data.reason === "user_busy";
 }
 
 function describeJob(job) {
@@ -2334,6 +2336,7 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-workers", 1, 16, "The workers"),
     wholeNumber("settings-queue", 1, 100, "The queue limit"),
     wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
+    wholeNumber("settings-timeout", 1, 3600, "The run timeout"),
     wholeNumber("settings-peruser", 1, 16, "The jobs per account"),
     wholeNumber("settings-audit", 0, 3650, "The activity log days")
   ];
@@ -2343,7 +2346,7 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, perUser, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, perUser, audit] = boxes.map((box) => box.value);
   try {
     await api("/api/settings", {
       idle_minutes: idle,
@@ -2353,6 +2356,7 @@ byId("settings-save").addEventListener("click", async () => {
       keep_runs: runs,
       preview_rows: preview,
       max_rows: maxRows,
+      timeout_seconds: timeout,
       max_workers: workers,
       queue_limit: queueLimit,
       max_queue_wait_seconds: queueWait,
