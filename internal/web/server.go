@@ -56,14 +56,15 @@ const (
 
 // Server holds the state the handlers share.
 type Server struct {
-	mu       sync.Mutex
-	cfg      *config.Config
-	token    string
-	version  string
-	runs     *runStore
-	jobs     *jobManager
-	audit    *auditLog
-	attempts *attemptLog
+	mu        sync.Mutex
+	cfg       *config.Config
+	token     string
+	version   string
+	runs      *runStore
+	jobs      *jobManager
+	schedules *scheduleStore
+	audit     *auditLog
+	attempts  *attemptLog
 
 	// sessionMu guards the signed-in browsers. Sessions live in memory, so
 	// restarting the service signs everyone out.
@@ -95,12 +96,13 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 		}
 	}
 	return &Server{
-		cfg:     cfg,
-		token:   strings.TrimSpace(token),
-		version: version,
-		runs:    &runStore{dir: filepath.Join(dir, "runs")},
-		jobs:    newJobManager(),
-		audit:   &auditLog{path: filepath.Join(dir, "audit.json")},
+		cfg:       cfg,
+		token:     strings.TrimSpace(token),
+		version:   version,
+		runs:      &runStore{dir: filepath.Join(dir, "runs")},
+		jobs:      newJobManager(),
+		schedules: newScheduleStore(dir),
+		audit:     &auditLog{path: filepath.Join(dir, "audit.json")},
 		attempts: func() *attemptLog {
 			log := newAttemptLog()
 			log.setWindow(time.Duration(cfg.SigninLockMinutes) * time.Minute)
@@ -144,6 +146,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/run/cancel", s.handleRunCancel)
 	mux.HandleFunc("/api/jobs", s.handleJobs)
 	mux.HandleFunc("/api/jobs/", s.handleJob)
+	mux.HandleFunc("/api/schedules", s.handleSchedules)
+	mux.HandleFunc("/api/schedule", s.handleScheduleSave)
+	mux.HandleFunc("/api/schedule/cancel", s.handleScheduleCancel)
 	mux.HandleFunc("/api/shape", s.handleShape)
 	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
 	mux.HandleFunc("/api/runs", s.handleRuns)
@@ -511,6 +516,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	schedules := []map[string]any{}
+	for _, record := range s.schedules.listFor(me) {
+		schedules = append(schedules, scheduleView(record))
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":                s.version,
 		"username":               me.Username,
@@ -540,6 +550,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"connections":            connections,
 		"scripts":                scripts,
 		"runs":                   visibleRuns,
+		"schedules":              schedules,
 		"users":                  users,
 		"groups":                 groups,
 	})
@@ -1384,7 +1395,16 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := viewerOf(r)
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.jobs.list(me.Username, me.isAdmin())})
+	answer := map[string]any{"jobs": s.jobs.list(me.Username, me.isAdmin())}
+	if me.isAdmin() {
+		lim := s.jobLimits()
+		stats := s.jobs.stats()
+		stats.MaxWorkers = lim.maxWorkers
+		stats.QueueLimit = lim.queueLimit
+		stats.PerUser = lim.perUser
+		answer["stats"] = stats
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // handleJob returns one job and, when it has finished, its saved result. The

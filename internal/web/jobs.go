@@ -61,6 +61,7 @@ type job struct {
 	finished     chan struct{}
 	finishedOnce bool
 	active       bool
+	waited       bool
 	cancel       context.CancelFunc
 	cancelAsked  bool
 
@@ -95,6 +96,32 @@ type jobManager struct {
 	running    int
 	maxWorkers int
 	now        func() time.Time
+
+	totalSubmitted int
+	totalQueued    int
+	totalWaitMS    int64
+	done           int
+	failed         int
+	cancelled      int
+	expired        int
+}
+
+// jobStats is the queue use an administrator sees on the dashboard.
+type jobStats struct {
+	Running        int   `json:"running"`
+	MaxWorkers     int   `json:"max_workers"`
+	Queued         int   `json:"queued"`
+	QueueLimit     int   `json:"queue_limit"`
+	PerUser        int   `json:"max_per_user"`
+	Utilisation    int   `json:"utilisation_percent"`
+	TotalSubmitted int   `json:"total_submitted"`
+	TotalQueued    int   `json:"total_queued"`
+	TotalWaitMS    int64 `json:"total_wait_ms"`
+	AverageWaitMS  int64 `json:"average_wait_ms"`
+	Done           int   `json:"done"`
+	Failed         int   `json:"failed"`
+	Cancelled      int   `json:"cancelled"`
+	Expired        int   `json:"expired"`
 }
 
 func newJobManager() *jobManager {
@@ -136,6 +163,7 @@ func (m *jobManager) submit(owner, kind, label, connection string, lim jobLimits
 	if m.active[owner] >= lim.perUser {
 		return nil, errUserBusy
 	}
+	m.totalSubmitted++
 
 	j := &job{
 		ID:         newJobID(),
@@ -160,6 +188,8 @@ func (m *jobManager) submit(owner, kind, label, connection string, lim jobLimits
 	}
 	m.jobs[j.ID] = j
 	m.active[owner]++
+	j.waited = true
+	m.totalQueued++
 	m.queue = append(m.queue, j)
 	// A new submission may carry a higher worker limit than the last one.
 	// Start waiting jobs at once so the free slots are not left idle.
@@ -172,6 +202,11 @@ func (m *jobManager) startLocked(j *job, now time.Time) {
 	j.State = jobRunning
 	j.Phase = "running"
 	j.StartedAt = now
+	if j.waited {
+		if wait := now.Sub(j.QueuedAt).Milliseconds(); wait > 0 {
+			m.totalWaitMS += wait
+		}
+	}
 	m.running++
 	closeStarted(j)
 }
@@ -274,6 +309,7 @@ func (m *jobManager) finishWithResult(j *job, state string, status int, payload 
 	defer m.mu.Unlock()
 	now := m.now()
 	wasRunning := j.State == jobRunning || j.State == jobCancelling
+	wasActive := j.active
 	if j.State == jobQueued {
 		m.removeQueuedLocked(j)
 	}
@@ -282,6 +318,18 @@ func (m *jobManager) finishWithResult(j *job, state string, status int, payload 
 	}
 	if wasRunning && m.running > 0 {
 		m.running--
+	}
+	if wasActive {
+		switch state {
+		case jobDone:
+			m.done++
+		case jobFailed:
+			m.failed++
+		case jobCancelled:
+			m.cancelled++
+		case jobExpired:
+			m.expired++
+		}
 	}
 	j.State = state
 	j.Phase = ""
@@ -468,6 +516,31 @@ func (m *jobManager) viewLocked(j *job, now time.Time, positions map[string]int)
 
 func isActiveJobState(state string) bool {
 	return state == jobQueued || state == jobRunning || state == jobCancelling
+}
+
+// stats returns the counter snapshot the administrator dashboard shows.
+func (m *jobManager) stats() jobStats {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stats := jobStats{
+		Running:        m.running,
+		MaxWorkers:     m.maxWorkers,
+		Queued:         len(m.queue),
+		TotalSubmitted: m.totalSubmitted,
+		TotalQueued:    m.totalQueued,
+		TotalWaitMS:    m.totalWaitMS,
+		Done:           m.done,
+		Failed:         m.failed,
+		Cancelled:      m.cancelled,
+		Expired:        m.expired,
+	}
+	if m.maxWorkers > 0 {
+		stats.Utilisation = m.running * 100 / m.maxWorkers
+	}
+	if m.totalQueued > 0 {
+		stats.AverageWaitMS = m.totalWaitMS / int64(m.totalQueued)
+	}
+	return stats
 }
 
 // pruneLocked drops finished jobs after fifteen minutes so a long-running

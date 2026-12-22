@@ -13,7 +13,7 @@ const EXAMPLE = [
   "// and emitRow(doc) works inside a forEach() loop."
 ].join("\n");
 
-const VIEWS = ["export", "sources", "history", "users", "activity", "settings", "profile"];
+const VIEWS = ["export", "dashboard", "sources", "history", "users", "activity", "settings", "profile"];
 
 // booted turns true once the first state has been drawn, so a visit to the
 // Activity page does not read the log a second time on the way in.
@@ -25,6 +25,10 @@ const state = {
   connections: [],
   scripts: [],
   runs: [],
+  schedules: [],
+  dashboardJobs: [],
+  dashboardStats: null,
+  dashboardSchedules: [],
   users: [],
   groups: [],
   version: "",
@@ -278,10 +282,11 @@ function showView(name) {
   if (!VIEWS.includes(name)) name = "export";
     // Data sources, Users, Activity and Settings are the administrator's: a
   // standard user never sees them, even through a pasted link.
-  if ((name === "users" || name === "sources" || name === "settings" || name === "activity") && !state.me.isAdmin) name = "export";
+  if ((name === "users" || name === "sources" || name === "settings" || name === "activity" || name === "dashboard") && !state.me.isAdmin) name = "export";
   state.view = name;
   // The log changes while the page is open, so it is read again on a visit.
   if (booted && name === "activity") loadAudit();
+  if (booted && name === "dashboard") loadDashboard();
   if (booted) armLockRefresh();
 
   for (const view of VIEWS) {
@@ -310,6 +315,7 @@ async function loadState(connectionId, scriptId) {
   state.connections = data.connections || [];
   state.scripts = data.scripts || [];
   state.runs = data.runs || [];
+  state.schedules = data.schedules || [];
   state.users = data.users || [];
   state.groups = data.groups || [];
   state.version = data.version || "";
@@ -366,6 +372,7 @@ async function loadState(connectionId, scriptId) {
   renderConnectionGroups(pickedConnectionGroups());
   renderSources();
   renderHistory();
+  renderSchedules();
   renderUsers();
   renderGroups();
   renderProfile();
@@ -376,6 +383,7 @@ async function loadState(connectionId, scriptId) {
   const auditReadOnShow = booted && state.view === "activity";
   showView(state.view);
   booted = true;
+  if (state.view === "dashboard") loadDashboard();
   armLockRefresh();
   setPasswordGate(state.mustChange, state.mustChange);
   // The audit log is not needed to switch views. Read it in the background,
@@ -389,6 +397,7 @@ function applyRole() {
   byId("nav-users").classList.toggle("hidden", !admin);
   byId("nav-activity").classList.toggle("hidden", !admin);
   byId("nav-sources").classList.toggle("hidden", !admin);
+  byId("nav-dashboard").classList.toggle("hidden", !admin);
   byId("nav-settings").classList.toggle("hidden", !admin);
   byId("source-new").classList.toggle("hidden", !admin);
   byId("sources-hint").textContent = admin
@@ -3123,6 +3132,264 @@ byId("filter-sort-dir").addEventListener("change", (event) => {
 });
 byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", loadShapeDatabases);
+
+// --- scheduled runs and the administrator dashboard --------------------
+
+function renderScheduleTable(table, list) {
+  if (!table) return;
+  table.replaceChildren();
+  const labels = ["Script"];
+  if (state.me.isAdmin) labels.push("Who");
+  labels.push("Connection", "When", "Format", "");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  if (!list.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = labels.length;
+    cell.textContent = "No scheduled run.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const item of list) {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = item.label || "query";
+    row.append(name);
+    if (state.me.isAdmin) {
+      const who = document.createElement("td");
+      who.textContent = item.owner || "—";
+      row.append(who);
+    }
+    const conn = document.createElement("td");
+    conn.textContent = item.connection || "—";
+    row.append(conn);
+    const when = document.createElement("td");
+    when.textContent = formatDate(item.run_at);
+    row.append(when);
+    const format = document.createElement("td");
+    format.textContent = String(item.format || "xlsx").toUpperCase();
+    row.append(format);
+    const action = document.createElement("td");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "mini danger ghost";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => cancelSchedule(item));
+    action.append(cancel);
+    row.append(action);
+    body.append(row);
+  }
+  table.append(body);
+}
+
+function renderSchedules() {
+  renderScheduleTable(byId("schedules"), state.schedules || []);
+}
+
+function renderDashboardSchedules() {
+  renderScheduleTable(byId("dashboard-schedules"), state.dashboardSchedules || []);
+}
+
+async function loadSchedules() {
+  try {
+    const answer = await api("/api/schedules");
+    state.schedules = answer.schedules || [];
+    state.dashboardSchedules = state.schedules;
+    renderSchedules();
+    renderDashboardSchedules();
+  } catch (error) {
+    // The next refresh reads the list again.
+  }
+}
+
+async function cancelSchedule(item) {
+  const status = byId("schedule-status");
+  const question = "Cancel the scheduled run \"" + (item.label || "query") + "\" on " +
+    (item.connection || "this data source") + "?";
+  if (!window.confirm(question)) return;
+  try {
+    await api("/api/schedule/cancel", { id: item.id });
+    await loadSchedules();
+    if (state.view === "dashboard") loadDashboard();
+    setStatus(status, "Cancelled the scheduled run.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+}
+
+function statCard(label, value, note) {
+  const card = document.createElement("div");
+  card.className = "stat-card";
+  const top = document.createElement("span");
+  top.className = "stat-label";
+  top.textContent = label;
+  const big = document.createElement("span");
+  big.className = "stat-value";
+  big.textContent = value;
+  const sub = document.createElement("span");
+  sub.className = "stat-note";
+  sub.textContent = note || "";
+  card.append(top, big, sub);
+  return card;
+}
+
+function renderDashboard() {
+  if (!state.me.isAdmin) return;
+  const stats = state.dashboardStats || {};
+  const host = byId("dashboard-stats");
+  if (host) {
+    host.replaceChildren();
+    const running = Number.isFinite(stats.running) ? stats.running : 0;
+    const workers = Number.isFinite(stats.max_workers) ? stats.max_workers : (state.settings.maxWorkers || 1);
+    const queued = Number.isFinite(stats.queued) ? stats.queued : 0;
+    const queueLimit = Number.isFinite(stats.queue_limit) ? stats.queue_limit : (state.settings.queueLimit || 4);
+    const waits = Number.isFinite(stats.total_queued) ? stats.total_queued : 0;
+    const avg = Number.isFinite(stats.average_wait_ms) ? stats.average_wait_ms : 0;
+    const util = Number.isFinite(stats.utilisation_percent) ? stats.utilisation_percent : 0;
+    host.append(
+      statCard("Workers in use", running + " / " + workers, util + "% of workers busy"),
+      statCard("Waiting in queue", queued + " / " + queueLimit, "queue limit " + queueLimit),
+      statCard("Queue waits", String(waits), waits ? "average " + formatMs(avg) : "no job had to wait yet"),
+      statCard("Completed", String(stats.done || 0), "runs and shape reads"),
+      statCard("Failed", String(stats.failed || 0), (stats.expired || 0) + " expired in the queue"),
+      statCard("Cancelled", String(stats.cancelled || 0), "stopped by a person")
+    );
+  }
+  const note = byId("dashboard-note");
+  if (note) {
+    note.textContent = "Total jobs: " + (stats.total_submitted || 0) + " · updated " + new Date().toLocaleTimeString();
+  }
+
+  const table = byId("dashboard-jobs");
+  if (table) {
+    table.replaceChildren();
+    const labels = ["State", "Script", "Who", "Connection", "Position", "Waited", "Elapsed"];
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of labels) {
+      const cell = document.createElement("th");
+      cell.textContent = label;
+      headRow.append(cell);
+    }
+    head.append(headRow);
+    table.append(head);
+    const body = document.createElement("tbody");
+    if (!state.dashboardJobs.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = labels.length;
+      cell.textContent = "No job yet.";
+      row.append(cell);
+      body.append(row);
+    }
+    for (const job of state.dashboardJobs) {
+      const row = document.createElement("tr");
+      const stateCell = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = job.state || "—";
+      stateCell.append(badge);
+      row.append(stateCell);
+      const values = [
+        job.label || job.kind || "query",
+        job.owner || "—",
+        job.connection || "—",
+        job.queue_position > 0 ? "#" + job.queue_position : "—",
+        Number.isFinite(job.wait_ms) ? formatMs(job.wait_ms) : "—",
+        Number.isFinite(job.elapsed_ms) ? formatMs(job.elapsed_ms) : "—"
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(body);
+  }
+  renderDashboardSchedules();
+}
+
+async function loadDashboard() {
+  if (!state.me.isAdmin) return;
+  try {
+    const [jobsAnswer, schedulesAnswer] = await Promise.all([api("/api/jobs"), api("/api/schedules")]);
+    state.dashboardJobs = jobsAnswer.jobs || [];
+    state.dashboardStats = jobsAnswer.stats || null;
+    state.dashboardSchedules = schedulesAnswer.schedules || [];
+    state.schedules = state.dashboardSchedules;
+    renderDashboard();
+    renderSchedules();
+  } catch (error) {
+    const note = byId("dashboard-note");
+    if (note) note.textContent = "Cannot read the queue: " + error.message;
+  }
+}
+
+byId("dashboard-refresh").addEventListener("click", loadDashboard);
+
+byId("run-schedule").addEventListener("click", async () => {
+  const status = byId("run-status");
+  const code = byId("script-code").value;
+  if (!code.trim()) {
+    setStatus(status, "The script is empty.", "bad");
+    return;
+  }
+  if (!editing.connectionId) {
+    setStatus(status, "Pick a data source first.", "bad");
+    return;
+  }
+  const when = byId("run-schedule-at").value;
+  if (!when) {
+    setStatus(status, "Pick the date and time to run.", "bad");
+    byId("run-schedule-at").focus();
+    return;
+  }
+  const at = new Date(when);
+  if (isNaN(at.getTime())) {
+    setStatus(status, "Pick a valid date and time.", "bad");
+    return;
+  }
+  if (at.getTime() <= Date.now()) {
+    setStatus(status, "Pick a time in the future.", "bad");
+    return;
+  }
+  const label = byId("script-name").value.trim();
+  const connection = currentConnection();
+  const question = "Schedule \"" + (label || "unsaved script") + "\" on " +
+    (connection ? connection.name : "this data source") + " for " + at.toLocaleString() + "?";
+  if (!window.confirm(question)) return;
+  setStatus(status, "Scheduling…");
+  try {
+    await api("/api/schedule", {
+      connection_id: editing.connectionId,
+      code,
+      label,
+      format: byId("run-format").value,
+      run_at: at.toISOString()
+    });
+    byId("run-schedule-at").value = "";
+    setStatus(status, "Scheduled for " + at.toLocaleString() + ". It will land in History when it finishes.", "good");
+    await loadSchedules();
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+// The dashboard keeps itself fresh while it is open.
+setInterval(() => {
+  if (state.me.isAdmin && state.view === "dashboard") loadDashboard();
+}, 4000);
 
 loadState().then(() => {
   watchSession();
