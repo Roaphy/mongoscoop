@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Roaphy/mongoscoop/internal/config"
 )
 
 // TestEndToEndHTTPFlow builds the real mongoscoop binary, starts it on an
@@ -40,10 +42,29 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 
 	home := t.TempDir()
 	configPath := filepath.Join(home, "config.json")
+	// Saving a connection now tests it with mongosh. Some CI runners have a
+	// real mongosh on PATH, so pin the server to a path inside the test folder
+	// that does not exist and give it an empty PATH. The test must never touch
+	// the host binary.
+	guardedMongosh := filepath.Join(home, "mongosh-must-not-run")
+	if _, err := os.Stat(guardedMongosh); !os.IsNotExist(err) {
+		t.Fatalf("the guarded mongosh path already exists: %v", err)
+	}
+	cfg := config.Default()
+	cfg.SetPath(configPath)
+	cfg.MongoshBin = guardedMongosh
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("write the test config: %v", err)
+	}
+	emptyPath := filepath.Join(home, "empty-path")
+	if err := os.MkdirAll(emptyPath, 0o700); err != nil {
+		t.Fatalf("make the empty PATH folder: %v", err)
+	}
 	token := "e2e-token-password-1"
 	cmd := exec.Command(bin, "gui", "--open=false", "--port", fmt.Sprint(port),
 		"--token", token, "--config", configPath)
-	cmd.Env = append(os.Environ(), "MONGOSCOOP_HOME="+home)
+	cmd.Env = withEnv(withEnv(os.Environ(), "PATH", emptyPath), "MONGOSCOOP_HOME", home)
+	cmd.Dir = home
 	var logs bytes.Buffer
 	cmd.Stdout = &logs
 	cmd.Stderr = &logs
@@ -148,6 +169,17 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `"is_admin":true`) || !strings.Contains(body, `"version"`) {
 		t.Fatalf("GET /api/state after sign-in: %d %s", response.StatusCode, body)
 	}
+	// Guard: stop before the save call if the server would use any mongosh
+	// other than the test's missing path (for example a real host binary).
+	var state struct {
+		MongoshBin string `json:"mongosh_bin"`
+	}
+	if err := json.Unmarshal([]byte(body), &state); err != nil {
+		t.Fatalf("decode the sign-in state: %v", err)
+	}
+	if state.MongoshBin != guardedMongosh {
+		t.Fatalf("the server would use mongosh %q, want the guarded path %q", state.MongoshBin, guardedMongosh)
+	}
 
 	// Bad input at the API edge gets a 400 or a 404 instead of a saved source.
 	response, body = do(browser, http.MethodPost, "/api/connection",
@@ -169,10 +201,15 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		t.Fatalf("a good save: %d %s", response.StatusCode, body)
 	}
 	var saved struct {
-		ID string `json:"id"`
+		ID      string `json:"id"`
+		OK      bool   `json:"ok"`
+		Warning string `json:"warning"`
 	}
-	if err := json.Unmarshal([]byte(body), &saved); err != nil || saved.ID == "" {
+	if err := json.Unmarshal([]byte(body), &saved); err != nil || !saved.OK || saved.ID == "" {
 		t.Fatalf("the save answer = %s, %v", body, err)
+	}
+	if !strings.Contains(saved.Warning, "not tested") || !strings.Contains(saved.Warning, "mongosh") {
+		t.Fatalf("the save did not skip the connection test: %s", body)
 	}
 	response, body = do(browser, http.MethodGet, "/api/state", "", "")
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "E2E Source") {
@@ -200,4 +237,18 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /api/state after sign-out: %d, want 401", response.StatusCode)
 	}
+}
+
+// withEnv returns env with key set to value. It replaces an existing key,
+// including a different case, because Windows treats Path and PATH as one name.
+func withEnv(env []string, key, value string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, item := range env {
+		name, _, ok := strings.Cut(item, "=")
+		if ok && strings.EqualFold(name, key) {
+			continue
+		}
+		out = append(out, item)
+	}
+	return append(out, key+"="+value)
 }
