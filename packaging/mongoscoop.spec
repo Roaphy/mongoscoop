@@ -95,7 +95,7 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
-* Mon Dec 21 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.4-1
+* Tue Dec 22 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.4-1
 - New: a failed run or connection test shows an error kind, a short title and a
   remedy. Technical details and the Activity log keep the raw error, with
   passwords hidden (#32).
@@ -111,11 +111,25 @@ exit 0
 - New: async runs return a job id at once. The page shows the queue position and
   progress through running, building and saving, and GET /api/jobs/<id> returns
   the job result when it finishes (#63).
+- New: Settings has a Run timeout seconds box (default 300, from 1 to 3600). The
+  value is saved with /api/settings and shown in /api/state (#74).
+- New: the page finds your active job after a reload or sign-in, shows its progress
+  and Cancel run, and attaches to it when a new run is refused as busy (#74).
 - Changed: the page and its files are named 3.1.4, so a browser cannot mix old and
   new files.
+- Changed: Save settings now sits under Jobs and queue. A reload shows Loading...
+  until the first state answer, instead of flashing Export, and the Activity log
+  loads after the view switches (#74).
+- Changed: a run refused because the account already has an active job answers
+  with reason user_busy, so the page attaches to that job (#74).
 - Fixed: raising the worker limit starts jobs already waiting in the queue.
+- Fixed: GET /api/jobs lists active jobs first and waiting jobs in queue order,
+  then finished jobs newest first (#73).
+- CI: the end-to-end test pins mongosh to a missing test path and uses an empty
+  PATH, so a host mongosh on the Windows runner cannot change the result (#72).
 - CI: new tests cover error remedies, connection validation, queue limits, cancel,
-  async progress, Shape queueing and queue settings.
+  async progress, Shape queueing, queue settings, job order, active-job resume,
+  loading state, Save settings placement and run timeout validation.
 - Docs: SECURITY.md documents the Protect main ruleset and reviewer runbook.
   README covers error remedies, connection checks, queue settings and Cancel run.
 
