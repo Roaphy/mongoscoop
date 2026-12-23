@@ -331,7 +331,8 @@ async function loadState(connectionId, scriptId) {
     maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
     maxPerUser: Number.isFinite(data.max_per_user) && data.max_per_user > 0 ? data.max_per_user : 1,
     companyName: data.company_name || "",
-    helpEmail: data.help_email || ""
+    helpEmail: data.help_email || "",
+    weekStart: ["monday", "sunday", "saturday"].includes(data.week_start) ? data.week_start : "monday"
   };
   applyCompanyName();
   state.me = {
@@ -1585,6 +1586,7 @@ function renderSettings() {
   byId("settings-queue").value = String(settings.queueLimit || 4);
   byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
   byId("settings-peruser").value = String(settings.maxPerUser || 1);
+  byId("settings-week-start").value = settings.weekStart || "monday";
   byId("settings-audit").value = String(settings.auditDays);
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
@@ -2347,6 +2349,7 @@ byId("settings-save").addEventListener("click", async () => {
     }
   }
   const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, perUser, audit] = boxes.map((box) => box.value);
+  const previousWeekStart = state.settings.weekStart;
   try {
     await api("/api/settings", {
       idle_minutes: idle,
@@ -2363,9 +2366,14 @@ byId("settings-save").addEventListener("click", async () => {
       max_per_user: perUser,
       audit_days: audit,
       company_name: byId("settings-company").value.trim(),
-      help_email: byId("settings-help").value.trim()
+      help_email: byId("settings-help").value.trim(),
+      week_start: byId("settings-week-start").value
     });
     await loadState(editing.connectionId, editing.scriptId);
+    if (state.settings.weekStart !== previousWeekStart) {
+      renderSummary();
+      summaryChanged();
+    }
     setStatus(status, "Saved. " + (idle > 0
       ? "A browser is signed out after " + idle + " minutes without use."
       : "Automatic sign-out is off."), "good");
@@ -3206,7 +3214,16 @@ function summarySetActions() {
   byId("summary-preview").disabled = !summaryState.groups.length || !summaryState.metrics.length;
 }
 
+function weekStartLabel(value) {
+  return value === "sunday" ? "Sunday" : value === "saturday" ? "Saturday" : "Monday";
+}
+
 function renderSummary() {
+  const weekHint = byId("summary-week-hint");
+  if (weekHint) {
+    weekHint.textContent = "Date groups use UTC boundaries. A week starts on " +
+      weekStartLabel(state.settings.weekStart) + " at 00:00 UTC.";
+  }
   summaryUpdateFilterCount();
   renderSummaryGroups();
   renderSummaryMetrics();
@@ -3244,7 +3261,7 @@ function renderSummaryGroups() {
 
     const bucket = document.createElement("select");
     bucket.setAttribute("aria-label", "Date bucket in UTC");
-    bucket.append(option("day", "UTC day"), option("week", "UTC week (Monday)"), option("month", "UTC month"));
+    bucket.append(option("day", "UTC day"), option("week", "UTC week (" + weekStartLabel(state.settings.weekStart) + ")"), option("month", "UTC month"));
     bucket.value = group.bucket || "day";
     bucket.classList.toggle("hidden", !field || field.kind !== "date");
 

@@ -273,3 +273,49 @@ func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
 		t.Errorf("the saved file does not carry read_only: %s", raw)
 	}
 }
+
+// The admin chooses the first day of a UTC week for summaries. Old configs
+// without the key keep Monday, and an unknown value falls back to Monday.
+func TestWeekStartDefaultsAndSave(t *testing.T) {
+	if got := Default().WeekStart; got != "monday" {
+		t.Fatalf("default week_start = %q, want monday", got)
+	}
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"", "monday"},
+		{"Saturday", "saturday"},
+		{" sunday ", "sunday"},
+		{"friday", "monday"},
+		{"mon", "monday"},
+	} {
+		cfg := &Config{WeekStart: tc.in}
+		cfg.normalize()
+		if cfg.WeekStart != tc.want {
+			t.Errorf("week_start %q normalized to %q, want %q", tc.in, cfg.WeekStart, tc.want)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.WeekStart != "monday" {
+		t.Errorf("old config week_start = %q, want monday", old.WeekStart)
+	}
+	old.WeekStart = "saturday"
+	if err := old.Save(); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.WeekStart != "saturday" {
+		t.Errorf("saved week_start = %q, want saturday", back.WeekStart)
+	}
+}

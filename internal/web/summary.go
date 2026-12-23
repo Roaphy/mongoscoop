@@ -80,6 +80,17 @@ type summaryBody struct {
 	Summary      summarySpec `json:"summary"`
 }
 
+func weekStartName(value string) string {
+	switch config.NormalizeWeekStart(value) {
+	case config.WeekStartSunday:
+		return "Sunday"
+	case config.WeekStartSaturday:
+		return "Saturday"
+	default:
+		return "Monday"
+	}
+}
+
 // summaryColumn tells the page the output key, its readable label and what
 // kind of column it is (group or metric).
 type summaryColumn struct {
@@ -111,6 +122,13 @@ type jsRaw string
 
 // buildSummary checks the request and writes the read-only pipeline script.
 func buildSummary(spec summarySpec) (*summaryPlan, error) {
+	return buildSummaryWithWeekStart(spec, config.DefaultWeekStart)
+}
+
+// buildSummaryWithWeekStart is buildSummary with the administrator's chosen
+// first day of a UTC week (monday, sunday, or saturday).
+func buildSummaryWithWeekStart(spec summarySpec, weekStart string) (*summaryPlan, error) {
+	weekStart = config.NormalizeWeekStart(weekStart)
 	spec.Database = strings.TrimSpace(spec.Database)
 	spec.Collection = strings.TrimSpace(spec.Collection)
 	if spec.Database == "" {
@@ -202,9 +220,9 @@ func buildSummary(spec summarySpec) (*summaryPlan, error) {
 				{Key: "timezone", Value: "UTC"},
 			}
 			if bucket == "week" {
-				// Be explicit: $dateTrunc defaults to Sunday, and this builder
-				// labels weeks as Monday-based UTC weeks.
-				truncArgs = append(truncArgs, jsPair{Key: "startOfWeek", Value: "monday"})
+				// $dateTrunc needs an explicit start day; use the administrator's
+				// setting so every summary groups weeks the same way.
+				truncArgs = append(truncArgs, jsPair{Key: "startOfWeek", Value: weekStart})
 			}
 			trunc := jsObj{{Key: "$dateTrunc", Value: truncArgs}}
 			expr = jsObj{{Key: "$cond", Value: jsObj{
@@ -213,7 +231,11 @@ func buildSummary(spec summarySpec) (*summaryPlan, error) {
 				{Key: "else", Value: trunc},
 			}}}
 			base = summaryKeyBase(group.Path) + "_" + bucket
-			label = group.Path + " (" + bucket + ", UTC)"
+			if bucket == "week" {
+				label = group.Path + " (week from " + weekStartName(weekStart) + ", UTC)"
+			} else {
+				label = group.Path + " (" + bucket + ", UTC)"
+			}
 		case "list", "object":
 			return nil, fmt.Errorf("cannot group on %q because it is an array or object; pick a scalar field", group.Path)
 		case "number":
@@ -632,7 +654,7 @@ func (s *Server) summaryPlanForRequest(w http.ResponseWriter, r *http.Request) (
 	if strings.TrimSpace(body.Summary.Database) == "" {
 		body.Summary.Database = conn.DatabaseName()
 	}
-	plan, err := buildSummary(body.Summary)
+	plan, err := buildSummaryWithWeekStart(body.Summary, s.weekStart())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return summaryRequest{}, false

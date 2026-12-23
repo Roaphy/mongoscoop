@@ -434,6 +434,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
+	weekStart := config.NormalizeWeekStart(s.cfg.WeekStart)
 	users := []map[string]any{}
 	groups := []string{}
 	if me.isAdmin() {
@@ -537,6 +538,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"max_per_user":           maxPerUser,
 		"company_name":           companyName,
 		"help_email":             helpEmail,
+		"week_start":             weekStart,
 		"last_backup":            lastBackup,
 		"backups":                backups,
 		"connections":            connections,
@@ -1642,6 +1644,7 @@ type settingsBody struct {
 	MaxPerUser          int    `json:"max_per_user"`
 	CompanyName         string `json:"company_name"`
 	HelpEmail           string `json:"help_email"`
+	WeekStart           string `json:"week_start"`
 }
 
 // handleSettingsSave stores the server-wide settings: sign-in, history, run
@@ -1739,6 +1742,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "give a help address with an @ in it, or leave it empty")
 		return
 	}
+	weekStart := strings.ToLower(strings.TrimSpace(body.WeekStart))
+	if weekStart == "" {
+		weekStart = config.DefaultWeekStart
+	}
+	if !config.ValidWeekStart(weekStart) {
+		writeError(w, http.StatusBadRequest, "pick Monday, Sunday, or Saturday as the start of the week")
+		return
+	}
 	me := viewerOf(r)
 
 	s.mu.Lock()
@@ -1761,6 +1772,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.MaxPerUser = maxPerUser
 	s.cfg.CompanyName = companyName
 	s.cfg.HelpEmail = helpEmail
+	s.cfg.WeekStart = weekStart
 	err := s.cfg.Save()
 	idleMinutes, keepDays := s.cfg.IdleMinutes, s.cfg.KeepDays
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
@@ -1769,13 +1781,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	timeoutSeconds = s.cfg.TimeoutSeconds
 	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
+	weekStart = config.NormalizeWeekStart(s.cfg.WeekStart)
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
 	s.attempts.setWindow(time.Duration(signinLockMinutes) * time.Minute)
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in, history and queue rules"})
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in, history, queue and date rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                     true,
 		"idle_minutes":           idleMinutes,
@@ -1792,6 +1805,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"max_queue_wait_seconds": maxQueueWait,
 		"max_per_user":           maxPerUser,
 		"company_name":           company,
+		"week_start":             weekStart,
 	})
 }
 
@@ -2305,6 +2319,13 @@ func (s *Server) timeout() time.Duration {
 		seconds = config.DefaultTimeoutSeconds
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// weekStart is the first day of a UTC week in Shape summary date groups.
+func (s *Server) weekStart() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return config.NormalizeWeekStart(s.cfg.WeekStart)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
