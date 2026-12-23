@@ -2614,7 +2614,7 @@ byId("password-form").addEventListener("submit", async (event) => {
 // every line comes from the documents that were read.
 // sort holds the optional order by: a field path, and 1 for A to Z or -1 for
 // Z to A. An empty path means no order.
-const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 } };
+const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "" };
 
 // The operators of a row depend on the type of its field.
 const SHAPE_OPERATORS = {
@@ -2723,6 +2723,8 @@ async function readShape() {
     shapeState.data = answer.shape;
     shapeState.rows = [];
     shapeState.sort = { path: "", dir: 1 };
+    shapeState.limit = "";
+    byId("filter-limit").value = "";
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
@@ -3073,12 +3075,15 @@ function filterScript() {
   }
   lines.push("const rows = database.getCollection(" + JSON.stringify(shape.collection) + ")");
   lines.push("  .find(" + target + ", { _id: 0 })");
-  // The order comes before the limit, so the limit keeps the first rows of the
-  // order and not a random 1,000.
+  // The order comes before the optional limit, so a chosen limit keeps the
+  // first rows of the order. With no limit chosen, the export has every row;
+  // the preview row count is a setting and does not belong in the script.
   if (shapeState.sort.path) {
     lines.push("  .sort({ " + JSON.stringify(shapeState.sort.path) + ": " + shapeState.sort.dir + " })");
   }
-  lines.push("  .limit(1000)");
+  if (shapeState.limit) {
+    lines.push("  .limit(" + Number(shapeState.limit) + ")");
+  }
   lines.push("  .toArray();");
   lines.push("");
   lines.push("emit(rows);");
@@ -3116,6 +3121,10 @@ byId("filter-copy").addEventListener("click", () => {
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
 byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-limit").addEventListener("change", (event) => {
+  shapeState.limit = event.target.value;
+  updateFilterCode();
+});
 byId("filter-sort-field").addEventListener("change", (event) => {
   shapeState.sort.path = event.target.value;
   updateFilterCode();
