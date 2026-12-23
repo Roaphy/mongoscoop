@@ -12,11 +12,9 @@
 
 Export MongoDB query results to an Excel file from a browser page instead of a shell: pick a saved data source, run a `mongosh` script, and download the rows as an `.xlsx` file. One static Go binary: no Node, no driver, no Python.
 
-
-
 https://github.com/user-attachments/assets/c2ded179-dd36-43c8-a40d-88be82e95c0a
 
- — a live recording of the 3.2.1 page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the users and groups, and the settings.
+*A 32-second tour of the 3.2.1 page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the users and groups, and the settings.*
 
 Install it once on the database host with one command. After that, data sources, scripts and exported files live in the browser. The command line is optional.
 
