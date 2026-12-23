@@ -34,9 +34,6 @@ type runRecord struct {
 	// page always wrote one holds a CSV instead.
 	Excel bool `json:"excel,omitempty"`
 
-	// Markdown says a Markdown copy of the table is saved beside the file.
-	Markdown bool `json:"markdown,omitempty"`
-
 	// Status is "running" while the files are being written and "failed" when
 	// the export failed or was interrupted. Empty means a normal finished run.
 	Status        string `json:"status,omitempty"`
@@ -100,7 +97,6 @@ func (rs *runStore) trim(limit int) (int, error) {
 
 func (rs *runStore) csvPath(id string) string  { return filepath.Join(rs.dir, id+".csv") }
 func (rs *runStore) xlsxPath(id string) string { return filepath.Join(rs.dir, id+".xlsx") }
-func (rs *runStore) mdPath(id string) string   { return filepath.Join(rs.dir, id+".md") }
 func (rs *runStore) rowsPath(id string) string {
 	return filepath.Join(rs.dir, id+".rows.json")
 }
@@ -114,11 +110,12 @@ func (rs *runStore) path(record runRecord) string {
 	return rs.csvPath(record.ID)
 }
 
-// removeRun deletes the file of a run, in either form, and its private rows.
+// removeRun deletes the file of a run, in either form, its private rows and
+// any old Markdown copy.
 func (rs *runStore) removeRun(id string) {
 	_ = os.Remove(rs.xlsxPath(id))
 	_ = os.Remove(rs.csvPath(id))
-	_ = os.Remove(rs.mdPath(id))
+	_ = os.Remove(filepath.Join(rs.dir, id+".md"))
 	_ = os.Remove(rs.rowsPath(id))
 }
 
@@ -157,17 +154,12 @@ func (rs *runStore) saveIndex(runs []runRecord) error {
 }
 
 func (rs *runStore) add(record runRecord, file []byte) error {
-	return rs.addWithMarkdown(record, file, nil)
+	return rs.addWithRows(record, file, nil)
 }
 
-// addWithMarkdown stores the run file and, when given, its Markdown copy.
-func (rs *runStore) addWithMarkdown(record runRecord, file, markdown []byte) error {
-	return rs.addWithRows(record, file, markdown, nil)
-}
-
-// addWithRows stores the run file, its Markdown copy and its private canonical
-// rows. Each file is mode 0600 inside the private runs folder.
-func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) error {
+// addWithRows stores the run file and its private canonical rows. Each file is
+// mode 0600 inside the private runs folder.
+func (rs *runStore) addWithRows(record runRecord, file, rows []byte) error {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
@@ -179,14 +171,7 @@ func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) e
 	}
 	cleanup := func() {
 		_ = os.Remove(rs.path(record))
-		_ = os.Remove(rs.mdPath(record.ID))
 		_ = os.Remove(rs.rowsPath(record.ID))
-	}
-	if len(markdown) > 0 {
-		if err := writeAtomic(rs.mdPath(record.ID), markdown, 0o600); err != nil {
-			cleanup()
-			return err
-		}
 	}
 	if len(rows) > 0 {
 		if err := writeAtomic(rs.rowsPath(record.ID), rows, 0o600); err != nil {

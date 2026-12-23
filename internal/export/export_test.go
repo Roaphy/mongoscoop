@@ -324,25 +324,3 @@ func FuzzCSVSafe(f *testing.F) {
 		}
 	})
 }
-
-// Markdown writes every row as a table and escapes pipes and new lines.
-func TestMarkdown(t *testing.T) {
-	rows := []map[string]any{
-		{"name": "a|b", "note": "line1\nline2", "n": 7},
-		{"name": "plain", "note": "", "n": 8},
-	}
-	got := Markdown([]string{"name", "note", "n"}, rows)
-	for _, want := range []string{
-		"| name | note | n |",
-		"| --- | --- | --- |",
-		`| a\|b | line1<br>line2 | 7 |`,
-		"| plain |  | 8 |",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("Markdown() lacks %q:\n%s", want, got)
-		}
-	}
-	if got := Markdown(nil, rows); got != "" {
-		t.Errorf("Markdown with no columns = %q, want empty", got)
-	}
-}

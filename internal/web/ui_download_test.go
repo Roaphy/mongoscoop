@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The Run result has one Download button with Excel/CSV and Markdown inside,
-// and the History table shows the column count and the duration.
+// The Run result has one Download button with Excel/CSV inside and no
+// Markdown option, and the History table shows the column count and duration.
 func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 	handler := newServer(t, "")
 	boss := admin(t, handler)
@@ -16,18 +16,33 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 		`id="download-menu"`,
 		`id="download"`,
 		`id="download-options"`,
-		`id="download-md"`,
 		"Download",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page is missing %s", want)
 		}
 	}
+	for _, unwanted := range []string{
+		`id="download-md"`,
+		"Markdown file",
+		"download_md",
+	} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the page still holds %s", unwanted)
+		}
+	}
+	for _, unwanted := range []string{
+		`download-md`,
+		"download_md",
+		"result.markdown",
+	} {
+		if strings.Contains(script, unwanted) {
+			t.Errorf("app.js still holds %s", unwanted)
+		}
+	}
 	for _, want := range []string{
-		`byId("download-md").href = markdown || "#";`,
 		`labels.push("When", "Rows", "Columns", "Duration", "Shared", "File")`,
 		`formatMs(run.duration_ms)`,
-		`result.download_md`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)

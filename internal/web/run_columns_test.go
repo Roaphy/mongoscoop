@@ -151,10 +151,6 @@ func TestRunColumnLayoutRebuildsExcelFromSavedRows(t *testing.T) {
 	if strings.Contains(sheet, `r="F3"`) {
 		t.Errorf("a missing field made a cell instead of a blank: %s", sheet)
 	}
-	md := boss.get(t, "/api/runs/"+runID+"/md")
-	if md.Code != http.StatusOK || !strings.Contains(md.Body.String(), "| Invoice ID | Created | Total | Code | Tags | Memo |") {
-		t.Errorf("the Markdown copy does not use the layout: %d %s", md.Code, md.Body)
-	}
 }
 
 func TestRunColumnLayoutRebuildsCSVAndProtectsRenamedHeaders(t *testing.T) {
@@ -341,7 +337,7 @@ func TestRunCanonicalRowsAreRemovedWithTheRun(t *testing.T) {
 	}
 
 	old := runRecord{ID: "20250101-000000-old1", StartedAt: time.Now().UTC().AddDate(0, 0, -40), Rows: 1, Excel: true}
-	if err := server.runs.addWithRows(old, []byte("old"), nil, []byte(`{"columns":["a"],"rows":[{"a":"x"}]}`)); err != nil {
+	if err := server.runs.addWithRows(old, []byte("old"), []byte(`{"columns":["a"],"rows":[{"a":"x"}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	oldPath := server.runs.rowsPath(old.ID)
@@ -355,10 +351,10 @@ func TestRunCanonicalRowsAreRemovedWithTheRun(t *testing.T) {
 	server.runs.setKeep(1)
 	first := runRecord{ID: "20260101-000000-one1", StartedAt: time.Now().UTC(), Rows: 1, Excel: true}
 	second := runRecord{ID: "20260101-000001-two2", StartedAt: time.Now().UTC(), Rows: 1, Excel: true}
-	if err := server.runs.addWithRows(first, []byte("one"), nil, []byte(`{"columns":["a"],"rows":[{"a":"1"}]}`)); err != nil {
+	if err := server.runs.addWithRows(first, []byte("one"), []byte(`{"columns":["a"],"rows":[{"a":"1"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.runs.addWithRows(second, []byte("two"), nil, []byte(`{"columns":["a"],"rows":[{"a":"2"}]}`)); err != nil {
+	if err := server.runs.addWithRows(second, []byte("two"), []byte(`{"columns":["a"],"rows":[{"a":"2"}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(server.runs.rowsPath(first.ID)); !errors.Is(err, os.ErrNotExist) {

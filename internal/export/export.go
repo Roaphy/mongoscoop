@@ -186,40 +186,6 @@ func Records(rows []map[string]any, columns []string, limit int) [][]string {
 	return out
 }
 
-// Markdown writes the table as a Markdown table, every row included. It is the
-// same data as the Excel and CSV files, ready to paste into a document or chat.
-func Markdown(columns []string, rows []map[string]any) string {
-	if len(columns) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	escape := func(cell string) string {
-		cell = strings.ReplaceAll(cell, "\\", "\\\\")
-		cell = strings.ReplaceAll(cell, "|", "\\|")
-		cell = strings.ReplaceAll(cell, "\r\n", "<br>")
-		cell = strings.ReplaceAll(cell, "\n", "<br>")
-		cell = strings.ReplaceAll(cell, "\r", "<br>")
-		return cell
-	}
-	line := func(cells []string) {
-		b.WriteString("|")
-		for _, cell := range cells {
-			b.WriteString(" " + escape(cell) + " |")
-		}
-		b.WriteString("\n")
-	}
-	line(columns)
-	rule := make([]string, len(columns))
-	for i := range rule {
-		rule[i] = "---"
-	}
-	line(rule)
-	for _, record := range Records(rows, columns, 0) {
-		line(record)
-	}
-	return b.String()
-}
-
 // Write writes the whole CSV. excel puts a UTF-8 byte order mark in front, which
 // is what makes Excel open accented text correctly on Windows, and keeps a code
 // like 007 from becoming the number 7.

@@ -1432,7 +1432,6 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		Owner:            p.me.Username,
 		Visibility:       config.SharePrivate,
 		Excel:            !csvFile,
-		Markdown:         true,
 		ColumnLayout:     layout,
 		AvailableColumns: available,
 	}
@@ -1444,8 +1443,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		payload = map[string]any{"ok": false, "error": "cannot save the rows for this run: " + err.Error()}
 		return
 	}
-	markdown := []byte(export.Markdown(columns, out.Rows))
-	need := uint64(buffer.Len() + len(markdown) + len(canonical) + 4096)
+	need := uint64(buffer.Len() + len(canonical) + 4096)
 	if err := s.checkDiskSpace(need); err != nil {
 		_ = s.runs.addFailed(record, err.Error())
 		status = http.StatusInsufficientStorage
@@ -1457,7 +1455,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		payload = map[string]any{"ok": false, "error": "cannot save the file: " + err.Error()}
 		return
 	}
-	if err := s.runs.addWithRows(record, buffer.Bytes(), markdown, canonical); err != nil {
+	if err := s.runs.addWithRows(record, buffer.Bytes(), canonical); err != nil {
 		reason := "cannot save the file: " + err.Error()
 		_ = s.runs.failRun(record.ID, reason)
 		status = http.StatusInternalServerError
@@ -1494,7 +1492,6 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		"retry_count":   retryCount,
 		"text_fallback": out.TextFallback,
 		"download":      "/api/runs/" + record.ID + "/csv",
-		"download_md":   "/api/runs/" + record.ID + "/md",
 	}
 }
 
@@ -1752,7 +1749,8 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": removed})
 }
 
-// handleRunFile serves /api/runs/<id>/csv and /api/runs/<id>/md.
+// handleRunFile serves /api/runs/<id>/csv: the Excel file or the CSV file of
+// the run, rebuilt from the saved rows when it has a column layout.
 func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		getOnly(w)
@@ -1760,7 +1758,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/runs/")
 	parts := strings.Split(rest, "/")
-	if len(parts) != 2 || (parts[1] != "csv" && parts[1] != "md") {
+	if len(parts) != 2 || parts[1] != "csv" {
 		http.NotFound(w, r)
 		return
 	}
@@ -1772,31 +1770,6 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 	record, ok := s.runs.get(id)
 	if !ok || !canSeeRun(viewerOf(r), record) {
 		http.NotFound(w, r)
-		return
-	}
-	if parts[1] == "md" {
-		if !record.Markdown {
-			http.NotFound(w, r)
-			return
-		}
-		if headers, rows, ok := s.rebuiltRunTable(record); ok {
-			body := []byte(export.Markdown(headers, rows))
-			s.auditDownload(r, record, "markdown")
-			serveRunDownload(w, r, record, markdownDownloadName(record), "text/markdown; charset=utf-8", body)
-			return
-		}
-		file, err := os.Open(s.runs.mdPath(record.ID))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer file.Close()
-		s.auditDownload(r, record, "markdown")
-		name := markdownDownloadName(record)
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, name, record.StartedAt, file)
 		return
 	}
 	if headers, rows, ok := s.rebuiltRunTable(record); ok {
@@ -1859,10 +1832,6 @@ func downloadBase(record runRecord) string {
 
 func downloadName(record runRecord) string {
 	return downloadBase(record) + record.extension()
-}
-
-func markdownDownloadName(record runRecord) string {
-	return downloadBase(record) + ".md"
 }
 
 // extension and contentType describe the file of a run: the Excel file, or the
