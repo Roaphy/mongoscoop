@@ -763,6 +763,27 @@
       </header>
 
       <section class="card">
+        <div class="users-toolbar groups-toolbar" role="search" aria-label="Find groups">
+          <label class="users-search">
+            <span class="sr-only">Search groups</span>
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </span>
+            <input id="groups-search" type="search" placeholder="Search groups or accounts" autocomplete="off" />
+          </label>
+          <label class="users-filter">
+            <span class="sr-only">Filter groups</span>
+            <select id="groups-filter">
+              <option value="all">All groups</option>
+              <option value="used">With accounts</option>
+              <option value="empty">No accounts</option>
+            </select>
+          </label>
+          <span id="groups-count" class="hint users-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap"><table id="groups"></table></div>
         <p id="group-status" class="status"></p>
       </section>

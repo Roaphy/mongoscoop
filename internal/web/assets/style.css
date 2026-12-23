@@ -1020,6 +1020,20 @@ input.readonly {
   white-space: nowrap;
 }
 #users .cell-password .plain-value { color: var(--muted); font-size: 12.5px; }
+/* Groups table: the same fixed layout and quiet actions menu as Users. */
+#groups { table-layout: fixed; width: 100%; min-width: 0; }
+#groups th:nth-child(1) { width: 26%; }
+#groups th:nth-child(2) { width: 10%; }
+#groups th:nth-child(3) { width: 56%; }
+#groups th:nth-child(4) { width: 8%; }
+#groups th, #groups td { white-space: nowrap; vertical-align: middle; padding: 6px 8px; }
+#groups td.cell-ellipsis { overflow: hidden; text-overflow: ellipsis; }
+#groups td.cell-count {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  color: var(--muted);
+  font-size: 12.5px;
+}
 td.cell-status { vertical-align: middle; }
 .status-badges {
   display: inline-flex;
