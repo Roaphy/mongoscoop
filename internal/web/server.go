@@ -60,11 +60,13 @@ type Server struct {
 	cfg       *config.Config
 	token     string
 	version   string
+	dataDir   string
 	runs      *runStore
 	jobs      *jobManager
 	schedules *scheduleStore
 	audit     *auditLog
 	attempts  *attemptLog
+	metrics   *metricsState
 
 	// sessionMu guards the signed-in browsers. Sessions live in memory, so
 	// restarting the service signs everyone out.
@@ -99,10 +101,12 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 		cfg:       cfg,
 		token:     strings.TrimSpace(token),
 		version:   version,
+		dataDir:   dir,
 		runs:      &runStore{dir: filepath.Join(dir, "runs")},
 		jobs:      newJobManager(),
 		schedules: newScheduleStore(dir),
 		audit:     &auditLog{path: filepath.Join(dir, "audit.json")},
+		metrics:   newMetricsState(),
 		attempts: func() *attemptLog {
 			log := newAttemptLog()
 			log.setWindow(time.Duration(cfg.SigninLockMinutes) * time.Minute)
@@ -192,6 +196,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 		path := r.URL.Path
 		switch {
+		case path == "/healthz" || path == "/readyz" || path == "/metrics":
+			// The operations routes live on their own loopback listener, never
+			// on the public UI handler.
+			http.NotFound(w, r)
+			return
 		case strings.HasPrefix(path, "/assets/") || path == "/assets":
 			// A folder path serves nothing, and the panel shell is not for a
 			// stranger: the browser loads it only after sign-in, so it stays
@@ -1218,6 +1227,8 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	s.jobs.setPhase(jb, "running", 0)
 
 	started := time.Now()
+	exportedRows := 0
+	defer func() { s.metrics.recordExportRun(time.Since(started), exportedRows) }()
 	out, runErr := mongosh.Runner{Bin: p.bin, ReadOnly: p.conn.ReadOnly}.RunText(ctx, p.uri, p.code, p.textOption)
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
@@ -1325,6 +1336,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		payload = map[string]any{"ok": false, "error": "cannot save the file: " + err.Error()}
 		return
 	}
+	exportedRows = len(out.Rows)
 
 	finalState = jobDone
 	status = http.StatusOK

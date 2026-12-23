@@ -70,7 +70,7 @@ func TestGUIFirstStartWritesTheConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`} {
+	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`, `"ops_addr": "127.0.0.1:9090"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("%s does not contain %s", path, want)
 		}
@@ -100,7 +100,7 @@ func TestStartAddsBindAndPortToAnOlderConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`} {
+	for _, want := range []string{`"bind": "127.0.0.1"`, `"port": 8787`, `"ops_addr": "127.0.0.1:9090"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("%s does not contain %s", path, want)
 		}
@@ -129,6 +129,50 @@ func TestStartAddsBindAndPortToAnOlderConfig(t *testing.T) {
 	}
 	if loaded, err := config.Load(path); err != nil || loaded.Bind != "0.0.0.0" {
 		t.Fatalf("bind after reload = %q, %v", loaded.Bind, err)
+	}
+}
+
+func TestOpsListenAddress(t *testing.T) {
+	cfg := config.Default()
+	if got := opsListenAddress("", cfg); got != "127.0.0.1:9090" {
+		t.Fatalf("default ops address = %q", got)
+	}
+	cfg.OpsAddr = "[::1]:9191"
+	if got := opsListenAddress("", cfg); got != "[::1]:9191" {
+		t.Fatalf("config ops address = %q", got)
+	}
+	if got := opsListenAddress("127.0.0.1:9292", cfg); got != "127.0.0.1:9292" {
+		t.Fatalf("flag ops address = %q", got)
+	}
+	if got := opsListenAddress("", nil); got != "127.0.0.1:9090" {
+		t.Fatalf("nil config ops address = %q", got)
+	}
+}
+
+func TestLoopbackOpsAddr(t *testing.T) {
+	valid := map[string]string{
+		"127.0.0.1:9090":   "127.0.0.1:9090",
+		"localhost:9090":   "127.0.0.1:9090",
+		"LOCALHOST:9091":   "127.0.0.1:9091",
+		"[::1]:9090":       "[::1]:9090",
+		"127.0.0.1:0":      "127.0.0.1:0",
+		" 127.0.0.1:9092 ": "127.0.0.1:9092",
+		"127.1.2.3:65535":  "127.1.2.3:65535",
+	}
+	for input, want := range valid {
+		got, err := loopbackOpsAddr(input)
+		if err != nil || got != want {
+			t.Errorf("loopbackOpsAddr(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+	invalid := []string{
+		"", "0.0.0.0:9090", "10.0.0.5:9090", ":9090", "db.example.com:9090",
+		"127.0.0.1", "127.0.0.1:notaport", "127.0.0.1:65536", "127.0.0.1:-1",
+	}
+	for _, input := range invalid {
+		if got, err := loopbackOpsAddr(input); err == nil {
+			t.Errorf("loopbackOpsAddr(%q) = %q, want an error", input, got)
+		}
 	}
 }
 

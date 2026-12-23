@@ -32,6 +32,7 @@ const (
 	DefaultTimeoutSeconds = 300
 	DefaultBind           = "127.0.0.1"
 	DefaultPort           = 8787
+	DefaultOpsAddr        = "127.0.0.1:9090"
 
 	// DefaultIdleMinutes signs a browser out after this long without a request.
 	DefaultIdleMinutes = 5
@@ -208,6 +209,10 @@ type Config struct {
 	Bind string `json:"bind"`
 	Port int    `json:"port"`
 
+	// OpsAddr is where the loopback-only operations listener answers /healthz,
+	// /readyz and /metrics. It must be a loopback host and port.
+	OpsAddr string `json:"ops_addr"`
+
 	// PasswordHash is the login password as a salted PBKDF2-SHA256 hash, set
 	// with `mongoscoop passwd`. It is never sent to the browser.
 	PasswordHash string `json:"password_hash,omitempty"`
@@ -279,6 +284,7 @@ func Default() *Config {
 		Users:               []User{},
 		Bind:                DefaultBind,
 		Port:                DefaultPort,
+		OpsAddr:             DefaultOpsAddr,
 		IdleMinutes:         DefaultIdleMinutes,
 		KeepDays:            DefaultKeepDays,
 		KeepRuns:            DefaultKeepRuns,
@@ -371,6 +377,9 @@ func (c *Config) normalize() {
 	}
 	if c.Port == 0 {
 		c.Port = DefaultPort
+	}
+	if strings.TrimSpace(c.OpsAddr) == "" {
+		c.OpsAddr = DefaultOpsAddr
 	}
 	if c.IdleMinutes < 0 {
 		c.IdleMinutes = 0
