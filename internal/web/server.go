@@ -154,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
 	mux.HandleFunc("/api/runs/share", s.handleRunShare)
+	mux.HandleFunc("/api/runs/columns", s.handleRunColumns)
 	mux.HandleFunc("/api/runs/", s.handleRunFile)
 	mux.HandleFunc("/api/user", s.handleUserSave)
 	mux.HandleFunc("/api/user/delete", s.handleUserDelete)
@@ -1293,23 +1294,33 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	if label == "" {
 		label = p.conn.Name
 	}
+	layout := defaultColumnLayout(columns)
+	available := append([]string(nil), columns...)
 	record := runRecord{
-		ID:         newRunID(),
-		Label:      label,
-		Connection: p.conn.Name,
-		StartedAt:  started.UTC(),
-		DurationMS: time.Since(started).Milliseconds(),
-		Rows:       len(out.Rows),
-		Columns:    len(columns),
-		Owner:      p.me.Username,
-		Visibility: config.SharePrivate,
-		Excel:      !csvFile,
-		Markdown:   true,
+		ID:               newRunID(),
+		Label:            label,
+		Connection:       p.conn.Name,
+		StartedAt:        started.UTC(),
+		DurationMS:       time.Since(started).Milliseconds(),
+		Rows:             len(out.Rows),
+		Columns:          len(columns),
+		Owner:            p.me.Username,
+		Visibility:       config.SharePrivate,
+		Excel:            !csvFile,
+		Markdown:         true,
+		ColumnLayout:     layout,
+		AvailableColumns: available,
 	}
 	s.jobs.setPhase(jb, "saving", len(out.Rows))
 	s.runs.setKeep(s.keepRuns())
+	canonical, err := encodeRunRows(columns, out.Rows)
+	if err != nil {
+		status = http.StatusInternalServerError
+		payload = map[string]any{"ok": false, "error": "cannot save the rows for this run: " + err.Error()}
+		return
+	}
 	markdown := []byte(export.Markdown(columns, out.Rows))
-	if err := s.runs.addWithMarkdown(record, buffer.Bytes(), markdown); err != nil {
+	if err := s.runs.addWithRows(record, buffer.Bytes(), markdown, canonical); err != nil {
 		status = http.StatusInternalServerError
 		payload = map[string]any{"ok": false, "error": "cannot save the file: " + err.Error()}
 		return
@@ -1612,6 +1623,11 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if headers, rows, ok := s.rebuiltRunTable(record); ok {
+			body := []byte(export.Markdown(headers, rows))
+			serveRunDownload(w, r, record, markdownDownloadName(record), "text/markdown; charset=utf-8", body)
+			return
+		}
 		file, err := os.Open(s.runs.mdPath(record.ID))
 		if err != nil {
 			http.NotFound(w, r)
@@ -1621,8 +1637,23 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		name := markdownDownloadName(record)
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+		w.Header().Set("Cache-Control", "no-store")
 		http.ServeContent(w, r, name, record.StartedAt, file)
 		return
+	}
+	if headers, rows, ok := s.rebuiltRunTable(record); ok {
+		var buffer bytes.Buffer
+		var err error
+		if record.Excel {
+			err = export.WriteXLSX(&buffer, headers, rows)
+		} else {
+			err = export.Write(&buffer, headers, rows, false)
+		}
+		if err == nil {
+			serveRunDownload(w, r, record, downloadName(record), record.contentType(), buffer.Bytes())
+			return
+		}
+		// Keep the previous download working when the rebuild fails.
 	}
 	file, err := os.Open(s.runs.path(record))
 	if err != nil {
@@ -1633,6 +1664,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", record.contentType())
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName(record)))
+	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, downloadName(record), record.StartedAt, file)
 }
 

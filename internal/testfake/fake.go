@@ -124,6 +124,10 @@ func Main() int {
 		fmt.Println(columns + `["invoice","amount"]`)
 		fmt.Println(rows + `[{"invoice":"007","amount":12.5},{"invoice":"0042","amount":7}]`)
 		return 0
+	case strings.Contains(script, "FAKE_TYPED"):
+		fmt.Println(columns + `["code","long_id","amount","when","tags","note"]`)
+		fmt.Println(rows + `[{"code":"007","long_id":"13200001620261100021","amount":12.5,"when":{"$date":"2026-11-10T10:00:00.000Z"},"tags":["a","b"],"note":"first"},{"code":"0042","long_id":"13200001620261100022","amount":7,"when":{"$date":"2026-11-11T10:00:00.000Z"},"tags":["c"]}]`)
+		return 0
 	// The guard fronts every script now, so its marker is in every file. Only
 	// a script that asks for the guard's answer by name gets it; the marker
 	// alone must not shadow the FAKE_ROWS answer below.
