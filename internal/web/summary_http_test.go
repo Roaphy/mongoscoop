@@ -57,6 +57,50 @@ func TestSummaryScriptEndpoint(t *testing.T) {
 	}
 }
 
+func TestSummaryWeekStartUsesAdminSetting(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	id := saveConnection(t, handler)
+	for _, tc := range []struct {
+		day, label string
+	}{
+		{"saturday", "Saturday"},
+		{"sunday", "Sunday"},
+		{"monday", "Monday"},
+	} {
+		t.Run(tc.day, func(t *testing.T) {
+			rec := boss.post(t, "/api/settings", `{"week_start":"`+tc.day+`"}`)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"week_start":"`+tc.day+`"`) {
+				t.Fatalf("save week_start: %d %s", rec.Code, rec.Body)
+			}
+			if got := server.weekStart(); got != tc.day {
+				t.Errorf("server weekStart = %q, want %q", got, tc.day)
+			}
+			state := boss.get(t, "/api/state").Body.String()
+			if !strings.Contains(state, `"week_start":"`+tc.day+`"`) {
+				t.Errorf("state lacks week_start %q: %s", tc.day, state)
+			}
+			spec := previewSummarySpec()
+			spec.Groups = []summaryGroup{{Path: "created_at", Kind: "date", Bucket: "week"}}
+			rec = boss.post(t, "/api/shape/summary/script", summaryRequestJSON(t, id, spec))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("script endpoint: %d %s", rec.Code, rec.Body)
+			}
+			var answer summaryScriptAnswer
+			if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(answer.Script, `"startOfWeek": "`+tc.day+`"`) {
+				t.Errorf("script does not use startOfWeek %q:\n%s", tc.day, answer.Script)
+			}
+			wantColumn := "created_at (week from " + tc.label + ", UTC)"
+			if len(answer.Columns) != 2 || answer.Columns[0].Label != wantColumn {
+				t.Errorf("columns = %+v, want %q", answer.Columns, wantColumn)
+			}
+		})
+	}
+}
+
 func TestSummaryScriptValidationErrors(t *testing.T) {
 	handler := newServer(t, "")
 	id := saveConnection(t, handler)

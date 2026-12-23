@@ -107,7 +107,7 @@ func TestSummaryMultipleGroupsAndDateBuckets(t *testing.T) {
 				}
 			}
 			if bucket == "week" && !strings.Contains(script, `"startOfWeek": "monday"`) {
-				t.Errorf("weekly buckets must say they start on Monday:\n%s", script)
+				t.Errorf("weekly buckets must say they start on Monday by default:\n%s", script)
 			}
 			if bucket != "week" && strings.Contains(script, `"startOfWeek"`) {
 				t.Errorf("startOfWeek must only be written for week buckets:\n%s", script)
@@ -116,8 +116,40 @@ func TestSummaryMultipleGroupsAndDateBuckets(t *testing.T) {
 				t.Fatalf("columns = %+v", plan.Columns)
 			}
 			dateCol := plan.Columns[1]
-			if dateCol.Key != "created_at_"+bucket || dateCol.Label != "created_at ("+bucket+", UTC)" {
-				t.Errorf("date column = %+v", dateCol)
+			wantLabel := "created_at (" + bucket + ", UTC)"
+			if bucket == "week" {
+				wantLabel = "created_at (week from Monday, UTC)"
+			}
+			if dateCol.Key != "created_at_"+bucket || dateCol.Label != wantLabel {
+				t.Errorf("date column = %+v, want label %q", dateCol, wantLabel)
+			}
+		})
+	}
+}
+
+func TestSummaryWeekStartOptions(t *testing.T) {
+	for _, tc := range []struct {
+		value, name, start string
+	}{
+		{"monday", "Monday", "monday"},
+		{"sunday", "Sunday", "sunday"},
+		{"saturday", "Saturday", "saturday"},
+		{"friday", "Monday", "monday"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			spec := baseSummarySpec()
+			spec.Groups = []summaryGroup{{Path: "created_at", Kind: "date", Bucket: "week"}}
+			spec.Metrics = []summaryMetric{{Op: "count"}}
+			plan, err := buildSummaryWithWeekStart(spec, tc.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(plan.Script, `"startOfWeek": "`+tc.start+`"`) {
+				t.Errorf("script does not use startOfWeek %q:\n%s", tc.start, plan.Script)
+			}
+			wantLabel := "created_at (week from " + tc.name + ", UTC)"
+			if len(plan.Columns) == 0 || plan.Columns[0].Label != wantLabel {
+				t.Errorf("columns = %+v, want label %q", plan.Columns, wantLabel)
 			}
 		})
 	}

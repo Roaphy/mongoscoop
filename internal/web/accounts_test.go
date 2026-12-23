@@ -402,6 +402,40 @@ func TestMoreSettingsAreSaved(t *testing.T) {
 	}
 }
 
+// The start of week is an administrator setting with three allowed values.
+func TestWeekStartSettingIsSavedAndValidated(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	state := boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"week_start":"monday"`) {
+		t.Errorf("state lacks default week_start monday: %s", state)
+	}
+	for _, day := range []string{"saturday", "sunday", "monday"} {
+		rec := boss.post(t, "/api/settings", `{"week_start":"`+day+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("save week_start %s: %d %s", day, rec.Code, rec.Body)
+		}
+		if got := server.weekStart(); got != day {
+			t.Errorf("server weekStart = %q, want %q", got, day)
+		}
+		if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"week_start":"`+day+`"`) {
+			t.Errorf("state lacks week_start %q: %s", day, state)
+		}
+	}
+	for _, bad := range []string{
+		`{"week_start":"friday"}`, `{"week_start":"mon"}`, `{"week_start":"monday<script>"}`,
+	} {
+		rec := boss.post(t, "/api/settings", bad)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("bad week_start was accepted: %s gave %d", bad, rec.Code)
+		}
+	}
+	sara := savedUser(t, handler, "sara", "sales")
+	if rec := sara.post(t, "/api/settings", `{"week_start":"saturday"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("a standard user changing week_start: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // The sign-in page wears the administrator's company name and help address,
 // and the product name stays the same whatever the settings say.
 func TestLoginPageUsesTheCompanyNameAndHelp(t *testing.T) {

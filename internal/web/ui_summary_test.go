@@ -26,6 +26,11 @@ func TestShapeSummaryUI(t *testing.T) {
 		`id="summary-preview-table"`,
 		`id="summary-sort-key"`,
 		`id="summary-limit"`,
+		`id="summary-week-hint"`,
+		`id="settings-week-start"`,
+		`<option value="monday">Monday</option>`,
+		`<option value="sunday">Sunday</option>`,
+		`<option value="saturday">Saturday</option>`,
 		`Use in Export`,
 		`Preview summary`,
 	} {
@@ -45,7 +50,10 @@ func TestShapeSummaryUI(t *testing.T) {
 		`function useSummaryInExport()`,
 		`byId("script-code").value = summaryState.script;`,
 		`No documents matched this summary`,
-		`UTC week (Monday)`,
+		`"UTC week (" + weekStartLabel(state.settings.weekStart) + ")"`,
+		`weekStart: ["monday", "sunday", "saturday"].includes(data.week_start) ? data.week_start : "monday"`,
+		`byId("settings-week-start").value = settings.weekStart || "monday";`,
+		`week_start: byId("settings-week-start").value`,
 		`function setShapeMode(mode)`,
 		`if (shapeState.data && !summaryState.script) refreshSummaryScript();`,
 	} {

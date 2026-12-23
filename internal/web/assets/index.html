@@ -191,7 +191,7 @@
                 <option value="100000">100,000</option>
               </select>
             </div>
-            <p class="hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
+            <p class="hint" id="summary-week-hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
             <div class="row wrap">
               <button id="summary-preview" class="primary" type="button">Preview summary</button>
               <button id="summary-use" class="ghost" type="button" disabled>Use in Export</button>
@@ -504,6 +504,21 @@
           <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
         </div>
         <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
+          <h3>Dates and reports</h3>
+          <span class="hint">week start in UTC summaries</span>
+        </header>
+        <div class="fields">
+          <label>Start of week<select id="settings-week-start">
+            <option value="monday">Monday</option>
+            <option value="sunday">Sunday</option>
+            <option value="saturday">Saturday</option>
+          </select></label>
+        </div>
+        <p class="hint form-hint">Summary date groups use UTC boundaries. The week bucket starts at 00:00 UTC on the chosen day.</p>
       </section>
 
       <section class="card">

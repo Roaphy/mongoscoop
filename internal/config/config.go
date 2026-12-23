@@ -76,6 +76,15 @@ const (
 	// DefaultMaxPerUser is how many queued and running jobs one account may
 	// hold at once, so one person cannot fill the queue.
 	DefaultMaxPerUser = 1
+
+	// WeekStartMonday, WeekStartSunday and WeekStartSaturday are the days
+	// MongoDB $dateTrunc accepts for startOfWeek in UTC week buckets.
+	WeekStartMonday   = "monday"
+	WeekStartSunday   = "sunday"
+	WeekStartSaturday = "saturday"
+
+	// DefaultWeekStart keeps the old Monday boundary for existing configs.
+	DefaultWeekStart = WeekStartMonday
 )
 
 // DefaultUsername is the built-in administrator's name.
@@ -270,6 +279,10 @@ type Config struct {
 	// it shows nothing.
 	HelpEmail string `json:"help_email"`
 
+	// WeekStart is the first day of a UTC week in Shape summary date groups:
+	// monday, sunday, or saturday. An old config without the key loads Monday.
+	WeekStart string `json:"week_start"`
+
 	path string
 }
 
@@ -297,7 +310,28 @@ func Default() *Config {
 		QueueLimit:          DefaultQueueLimit,
 		MaxQueueWaitSeconds: DefaultMaxQueueWaitSeconds,
 		MaxPerUser:          DefaultMaxPerUser,
+		WeekStart:           DefaultWeekStart,
 	}
+}
+
+// ValidWeekStart reports whether value is a UTC week start that MongoDB accepts
+// for $dateTrunc.
+func ValidWeekStart(value string) bool {
+	switch value {
+	case WeekStartMonday, WeekStartSunday, WeekStartSaturday:
+		return true
+	}
+	return false
+}
+
+// NormalizeWeekStart trims and lowercases value. Unknown values fall back to
+// Monday, so an old config without the key loads with the old week boundary.
+func NormalizeWeekStart(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if ValidWeekStart(value) {
+		return value
+	}
+	return DefaultWeekStart
 }
 
 // Dir is where the config, the run history and the CSVs live.
@@ -418,6 +452,7 @@ func (c *Config) normalize() {
 		c.MaxPerUser = DefaultMaxPerUser
 	}
 	c.CompanyName = strings.TrimSpace(c.CompanyName)
+	c.WeekStart = NormalizeWeekStart(c.WeekStart)
 	if c.Connections == nil {
 		c.Connections = []Connection{}
 	}
