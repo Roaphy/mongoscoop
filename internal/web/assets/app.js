@@ -3252,7 +3252,13 @@ byId("password-form").addEventListener("submit", async (event) => {
 // every line comes from the documents that were read.
 // sort holds the optional order by: a field path, and 1 for A to Z or -1 for
 // Z to A. An empty path means no order.
-const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "" };
+const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "", mode: "search" };
+const summaryState = {
+  groups: [], metrics: [], columns: [], script: "",
+  sortKey: "", sortDir: -1, limit: 1000, useFilters: true,
+  seq: 0, timer: null, configError: false, previewed: false
+};
+const SUMMARY_METRICS = [["count", "Count rows"], ["sum", "Sum"], ["avg", "Average"], ["min", "Minimum"], ["max", "Maximum"]];
 
 // The operators of a row depend on the type of its field.
 const SHAPE_OPERATORS = {
@@ -3365,6 +3371,7 @@ async function readShape() {
     shapeState.sort = { path: "", dir: 1 };
     shapeState.limit = "";
     byId("filter-limit").value = "";
+    resetSummaryState();
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
@@ -3410,6 +3417,9 @@ function renderShape() {
   renderShapeFields();
   renderSortChoices();
   renderFilterRows();
+  renderSummary();
+  setShapeMode("search");
+  refreshSummaryScript();
 }
 
 // renderSortChoices gives the order by menu the fields of this collection, so
@@ -3564,6 +3574,7 @@ function addFilterRow(path) {
   const wanted = fields.find((f) => f.path === path) || fields[0];
   shapeState.rows.push({ path: wanted.path, operator: "is", value: "" });
   renderFilterRows();
+  summaryConditionsChanged();
   const inputs = byId("filter-rows").querySelectorAll("input");
   if (inputs.length) inputs[inputs.length - 1].focus();
 }
@@ -3620,18 +3631,22 @@ function renderFilterRows() {
       row.value = "";
       row.operator = "is";
       renderFilterRows();
+      summaryConditionsChanged();
     });
     operatorSelect.addEventListener("change", () => {
       row.operator = operatorSelect.value;
       renderFilterRows();
+      summaryConditionsChanged();
     });
     value.addEventListener("input", () => {
       row.value = value.value;
       updateFilterCode();
+      summaryConditionsChanged();
     });
     remove.addEventListener("click", () => {
       shapeState.rows.splice(index, 1);
       renderFilterRows();
+      summaryConditionsChanged();
     });
 
     line.append(fieldSelect, operatorSelect, value, remove);
@@ -3641,6 +3656,7 @@ function renderFilterRows() {
   });
 
   updateFilterCode();
+  summaryUpdateFilterCount();
 }
 
 function escapeRegex(text) {
@@ -3749,7 +3765,551 @@ function useFilterInExport() {
   setShapeStatus("The search is in the Script box. Press Run and make the Excel file, and save the script to use it again.", "good");
 }
 
+// --- Summarize mode ---------------------------------------------------
+
+function shapeFieldInArray(path) {
+  if (!shapeState.data) return false;
+  return shapeState.data.fields.some((field) => field.kind === "list" &&
+    (path === field.path || path.startsWith(field.path + ".")));
+}
+
+function summaryGroupFields() {
+  if (!shapeState.data) return [];
+  return shapeState.data.fields.filter((field) =>
+    ["text", "choice", "boolean", "date"].includes(field.kind) &&
+    !shapeFieldInArray(field.path));
+}
+
+function summaryNumericFields() {
+  if (!shapeState.data) return [];
+  return shapeState.data.fields.filter((field) =>
+    field.kind === "number" && !shapeFieldInArray(field.path));
+}
+
+function resetSummaryState() {
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  summaryState.seq++;
+  summaryState.columns = [];
+  summaryState.script = "";
+  summaryState.sortKey = "";
+  summaryState.sortDir = -1;
+  summaryState.limit = 1000;
+  summaryState.useFilters = true;
+  summaryState.configError = false;
+  summaryState.previewed = false;
+  const fields = summaryGroupFields();
+  const preferred = fields.find((field) => field.path !== "_id" && field.kind === "choice") ||
+    fields.find((field) => field.path !== "_id" && field.kind === "text") ||
+    fields.find((field) => field.kind === "date") ||
+    fields.find((field) => field.kind === "boolean") ||
+    fields[0] || null;
+  summaryState.groups = preferred
+    ? [{ path: preferred.path, bucket: preferred.kind === "date" ? "day" : "" }]
+    : [];
+  summaryState.metrics = [{ op: "count", path: "" }];
+  const useFilters = byId("summary-use-filters");
+  if (useFilters) useFilters.checked = true;
+  const limit = byId("summary-limit");
+  if (limit) limit.value = "1000";
+  const dir = byId("summary-sort-dir");
+  if (dir) dir.value = "-1";
+  const status = byId("summary-status");
+  if (status) setStatus(status, "");
+  const details = byId("summary-error-details");
+  if (details) clearHelpDetails(details, byId("summary-error"));
+  const note = byId("summary-note");
+  if (note) {
+    note.classList.add("hidden");
+    note.textContent = "";
+  }
+  const table = byId("summary-preview-table");
+  if (table) table.replaceChildren();
+  const code = byId("summary-code");
+  if (code) code.textContent = "";
+}
+
+function summaryUpdateFilterCount() {
+  const node = byId("summary-filter-count");
+  if (!node) return;
+  if (!shapeState.data) {
+    node.textContent = "";
+    return;
+  }
+  const active = shapeState.rows.filter((row) => {
+    const field = shapeField(row.path);
+    if (!field || field.kind === "object") return false;
+    return row.operator === "empty" || row.operator === "not" || row.value !== "";
+  });
+  node.textContent = active.length
+    ? active.length + " Search condition" + (active.length === 1 ? "" : "s") + " ready."
+    : "No Search conditions set.";
+}
+
+function summaryConditionsChanged() {
+  summaryUpdateFilterCount();
+  if (!shapeState.data || !summaryState.useFilters) return;
+  summaryChanged();
+}
+
+function summarySetActions() {
+  byId("summary-use").disabled = !summaryState.script;
+  byId("summary-preview").disabled = !summaryState.groups.length || !summaryState.metrics.length;
+}
+
+function renderSummary() {
+  summaryUpdateFilterCount();
+  renderSummaryGroups();
+  renderSummaryMetrics();
+  renderSummarySort();
+  summarySetActions();
+}
+
+function renderSummaryGroups() {
+  const host = byId("summary-groups");
+  host.replaceChildren();
+  const fields = summaryGroupFields();
+  if (!fields.length) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "This sample has no text, choice, boolean or date field outside an array to group by.";
+    host.append(hint);
+  }
+  summaryState.groups.forEach((group, index) => {
+    let field = fields.find((item) => item.path === group.path) || null;
+    if (!field && fields.length) {
+      field = fields[0];
+      group.path = field.path;
+      group.bucket = field.kind === "date" ? "day" : "";
+    }
+    if (field && field.kind === "date" && !["day", "week", "month"].includes(group.bucket)) group.bucket = "day";
+    if (!field || field.kind !== "date") group.bucket = "";
+
+    const line = document.createElement("div");
+    line.className = "summary-row";
+    const fieldSelect = document.createElement("select");
+    fieldSelect.setAttribute("aria-label", "Group field");
+    for (const item of fields) fieldSelect.append(option(item.path, item.path + "  ·  " + item.type));
+    fieldSelect.value = group.path;
+    fieldSelect.disabled = !fields.length;
+
+    const bucket = document.createElement("select");
+    bucket.setAttribute("aria-label", "Date bucket in UTC");
+    bucket.append(option("day", "UTC day"), option("week", "UTC week (Monday)"), option("month", "UTC month"));
+    bucket.value = group.bucket || "day";
+    bucket.classList.toggle("hidden", !field || field.kind !== "date");
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini ghost";
+    remove.textContent = "Remove";
+    remove.disabled = summaryState.groups.length <= 1;
+
+    fieldSelect.addEventListener("change", () => {
+      group.path = fieldSelect.value;
+      const next = summaryGroupFields().find((item) => item.path === group.path);
+      group.bucket = next && next.kind === "date" ? "day" : "";
+      renderSummaryGroups();
+      summaryChanged();
+    });
+    bucket.addEventListener("change", () => {
+      group.bucket = bucket.value;
+      summaryChanged();
+    });
+    remove.addEventListener("click", () => {
+      if (summaryState.groups.length <= 1) return;
+      summaryState.groups.splice(index, 1);
+      renderSummaryGroups();
+      summaryChanged();
+    });
+
+    line.append(fieldSelect, bucket, remove);
+    host.append(line);
+    upgradeSearchable(fieldSelect, "Search a group field");
+    refreshSearchable(fieldSelect);
+  });
+  byId("summary-group-add").disabled = !fields.length || summaryState.groups.length >= 3;
+}
+
+function addSummaryGroup() {
+  if (summaryState.groups.length >= 3) return;
+  const fields = summaryGroupFields();
+  if (!fields.length) return;
+  const used = new Set(summaryState.groups.map((group) => group.path));
+  const next = fields.find((field) => !used.has(field.path)) || fields[0];
+  summaryState.groups.push({ path: next.path, bucket: next.kind === "date" ? "day" : "" });
+  renderSummaryGroups();
+  summaryChanged();
+}
+
+function renderSummaryMetrics() {
+  const host = byId("summary-metrics");
+  host.replaceChildren();
+  const numeric = summaryNumericFields();
+  summaryState.metrics.forEach((metric, index) => {
+    if (!SUMMARY_METRICS.some((pair) => pair[0] === metric.op)) metric.op = "count";
+    if (metric.op === "count") metric.path = "";
+    else if (!numeric.some((field) => field.path === metric.path)) metric.path = numeric.length ? numeric[0].path : "";
+
+    const line = document.createElement("div");
+    line.className = "summary-row";
+    const opSelect = document.createElement("select");
+    opSelect.setAttribute("aria-label", "Metric");
+    for (const pair of SUMMARY_METRICS) opSelect.append(option(pair[0], pair[1]));
+    opSelect.value = metric.op;
+
+    const fieldSelect = document.createElement("select");
+    fieldSelect.setAttribute("aria-label", "Metric field");
+    if (metric.op === "count") {
+      fieldSelect.append(option("", "all rows"));
+      fieldSelect.disabled = true;
+    } else if (!numeric.length) {
+      fieldSelect.append(option("", "no numeric field in this sample"));
+      fieldSelect.disabled = true;
+    } else {
+      for (const field of numeric) fieldSelect.append(option(field.path, field.path + "  ·  " + field.type));
+      fieldSelect.value = metric.path;
+    }
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini ghost";
+    remove.textContent = "Remove";
+    remove.disabled = summaryState.metrics.length <= 1;
+
+    opSelect.addEventListener("change", () => {
+      metric.op = opSelect.value;
+      if (metric.op === "count") metric.path = "";
+      else if (!numeric.some((field) => field.path === metric.path)) metric.path = numeric.length ? numeric[0].path : "";
+      renderSummaryMetrics();
+      summaryChanged();
+    });
+    fieldSelect.addEventListener("change", () => {
+      metric.path = fieldSelect.value;
+      summaryChanged();
+    });
+    remove.addEventListener("click", () => {
+      if (summaryState.metrics.length <= 1) return;
+      summaryState.metrics.splice(index, 1);
+      renderSummaryMetrics();
+      summaryChanged();
+    });
+
+    line.append(opSelect, fieldSelect, remove);
+    host.append(line);
+    if (!fieldSelect.disabled) {
+      upgradeSearchable(fieldSelect, "Search a numeric field");
+      refreshSearchable(fieldSelect);
+    }
+  });
+  byId("summary-metric-add").disabled = summaryState.metrics.length >= 8;
+}
+
+function addSummaryMetric() {
+  if (summaryState.metrics.length >= 8) return;
+  summaryState.metrics.push({ op: "count", path: "" });
+  renderSummaryMetrics();
+  summaryChanged();
+}
+
+function renderSummarySort() {
+  const select = byId("summary-sort-key");
+  const dir = byId("summary-sort-dir");
+  select.replaceChildren();
+  const columns = summaryState.columns || [];
+  if (!columns.length) {
+    select.append(option("", "no sort"));
+    select.disabled = true;
+    dir.disabled = true;
+    refreshSearchable(select);
+    return;
+  }
+  select.disabled = false;
+  dir.disabled = false;
+  for (const column of columns) {
+    const role = column.role === "metric" ? "metric" : "group";
+    select.append(option(column.key, (column.label || column.key) + "  ·  " + role));
+  }
+  if (!columns.some((column) => column.key === summaryState.sortKey)) {
+    const metric = columns.find((column) => column.role === "metric");
+    summaryState.sortKey = metric ? metric.key : columns[0].key;
+    summaryState.sortDir = metric ? -1 : 1;
+  }
+  select.value = summaryState.sortKey;
+  dir.value = String(summaryState.sortDir);
+  refreshSearchable(select);
+}
+
+function summarySpecForRequest() {
+  const shape = shapeState.data;
+  const filters = [];
+  if (summaryState.useFilters) {
+    for (const row of shapeState.rows) {
+      const field = shapeField(row.path);
+      if (!field || field.kind === "object") continue;
+      filters.push({ path: row.path, kind: field.kind, operator: row.operator, value: row.value || "" });
+    }
+  }
+  return {
+    database: shape.database,
+    collection: shape.collection,
+    groups: summaryState.groups.map((group) => {
+      const field = shapeField(group.path);
+      return {
+        path: group.path,
+        kind: field ? field.kind : "",
+        bucket: group.bucket || "",
+        in_array: shapeFieldInArray(group.path)
+      };
+    }),
+    metrics: summaryState.metrics.map((metric) => {
+      if (metric.op === "count") return { op: "count", path: "", kind: "", in_array: false };
+      const field = shapeField(metric.path);
+      return {
+        op: metric.op,
+        path: metric.path,
+        kind: field ? field.kind : "",
+        in_array: shapeFieldInArray(metric.path)
+      };
+    }),
+    filters,
+    join: byId("filter-join").value || "$and",
+    sort: summaryState.sortKey ? [{ key: summaryState.sortKey, dir: summaryState.sortDir }] : [],
+    limit: Number(summaryState.limit) || 1000
+  };
+}
+
+function summaryChanged() {
+  if (!shapeState.data) return;
+  summaryState.previewed = false;
+  const note = byId("summary-note");
+  note.classList.add("hidden");
+  note.textContent = "";
+  byId("summary-preview-table").replaceChildren();
+  setStatus(byId("summary-status"), "");
+  clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+  summaryState.configError = false;
+  summaryUpdateFilterCount();
+  scheduleSummaryScript();
+}
+
+function scheduleSummaryScript() {
+  clearTimeout(summaryState.timer);
+  summaryState.timer = setTimeout(() => {
+    summaryState.timer = null;
+    refreshSummaryScript();
+  }, 120);
+}
+
+async function refreshSummaryScript() {
+  if (!shapeState.data) return false;
+  const seq = ++summaryState.seq;
+  if (!summaryState.groups.length || !summaryState.metrics.length) {
+    summaryState.script = "";
+    summaryState.columns = [];
+    byId("summary-code").textContent = "// Pick a group field and a metric to build a summary.";
+    renderSummarySort();
+    summarySetActions();
+    return false;
+  }
+  try {
+    const connection = currentConnection();
+    if (!connection) return false;
+    const answer = await api("/api/shape/summary/script", {
+      connection_id: connection.id,
+      summary: summarySpecForRequest()
+    });
+    if (seq !== summaryState.seq) return false;
+    summaryState.script = answer.script || "";
+    summaryState.columns = answer.columns || [];
+    byId("summary-code").textContent = summaryState.script;
+    clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+    if (summaryState.configError) {
+      summaryState.configError = false;
+      setStatus(byId("summary-status"), "");
+    }
+    renderSummarySort();
+    summarySetActions();
+    return Boolean(summaryState.script);
+  } catch (error) {
+    if (seq !== summaryState.seq) return false;
+    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
+    summaryState.script = "";
+    summaryState.columns = [];
+    summaryState.configError = true;
+    byId("summary-code").textContent = "// " + (data.error || "Cannot build this summary.");
+    renderSummarySort();
+    summarySetActions();
+    showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), data, "Cannot build this summary.");
+    return false;
+  }
+}
+
+function renderSummaryTable(labels, rows, emptyNote) {
+  const table = byId("summary-preview-table");
+  table.replaceChildren();
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+  const body = document.createElement("tbody");
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = Math.max(labels.length, 1);
+    cell.textContent = emptyNote || "No rows matched this summary.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const values of rows) {
+    const row = document.createElement("tr");
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value === null || value === undefined ? "" : String(value);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+}
+
+async function previewSummary() {
+  if (!shapeState.data) return;
+  const connection = currentConnection();
+  if (!connection) {
+    setStatus(byId("summary-status"), "Pick a data source first.", "bad");
+    return;
+  }
+  if (!summaryState.groups.length) {
+    setStatus(byId("summary-status"), "Pick at least one group field first.", "bad");
+    return;
+  }
+  if (!summaryState.metrics.length) {
+    setStatus(byId("summary-status"), "Pick at least one metric first.", "bad");
+    return;
+  }
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  // Make sure the script, column keys and default sort match the current
+  // choices before the preview request. This call reads no data.
+  const ready = await refreshSummaryScript();
+  if (!ready) {
+    summarySetActions();
+    return;
+  }
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  summaryState.seq++;
+  byId("summary-preview").disabled = true;
+  setStatus(byId("summary-status"), "Running the summary preview…");
+  clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+  try {
+    const answer = await api("/api/shape/summary/preview", {
+      connection_id: connection.id,
+      summary: summarySpecForRequest()
+    });
+    if (!answer.ok) {
+      byId("summary-preview-table").replaceChildren();
+      byId("summary-note").classList.add("hidden");
+      showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), answer, "Cannot preview this summary.");
+      return;
+    }
+    clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+    summaryState.script = answer.script || summaryState.script;
+    summaryState.columns = answer.columns || summaryState.columns;
+    byId("summary-code").textContent = summaryState.script;
+    summaryState.configError = false;
+    summaryState.previewed = true;
+    renderSummarySort();
+    const labels = summaryState.columns.map((column) => column.label || column.key);
+    const rows = answer.rows || [];
+    const count = Number(answer.row_count || 0);
+    const emptyNote = answer.empty_note || "No documents matched this summary. Change the Search conditions or pick another group field.";
+    renderSummaryTable(labels, rows, emptyNote);
+    const note = byId("summary-note");
+    if (count === 0) {
+      setStatus(byId("summary-status"), emptyNote, "");
+      note.textContent = emptyNote;
+      note.classList.remove("hidden");
+    } else {
+      const duration = formatMs(answer.duration_ms);
+      setStatus(byId("summary-status"), "Previewed " + count.toLocaleString() + " row" + (count === 1 ? "" : "s") + (duration ? " in " + duration : "") + ".", "good");
+      if (count > rows.length) {
+        note.textContent = "The table shows the first " + rows.length.toLocaleString() + " rows; the summary has " + count.toLocaleString() + " in total.";
+        note.classList.remove("hidden");
+      } else {
+        note.textContent = "";
+        note.classList.add("hidden");
+      }
+    }
+  } catch (error) {
+    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
+    byId("summary-preview-table").replaceChildren();
+    byId("summary-note").classList.add("hidden");
+    showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), data, "Cannot preview this summary.");
+  } finally {
+    summarySetActions();
+  }
+}
+
+function useSummaryInExport() {
+  if (!shapeState.data || !summaryState.script) return;
+  byId("script-code").value = summaryState.script;
+  editing.scriptId = "";
+  byId("script-select").value = "";
+  byId("script-name").value = shapeState.data.collection + " — summary";
+  syncScriptShare();
+  updateTarget();
+  byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
+  setStatus(byId("summary-status"), "The summary script is in the Script box. Edit it if you like, press Run and make the file, and save the script to use it again.", "good");
+}
+
+function setShapeMode(mode) {
+  shapeState.mode = mode === "summary" ? "summary" : "search";
+  const summarize = shapeState.mode === "summary";
+  byId("shape-mode-search").classList.toggle("active", !summarize);
+  byId("shape-mode-search").setAttribute("aria-selected", String(!summarize));
+  byId("shape-mode-summary").classList.toggle("active", summarize);
+  byId("shape-mode-summary").setAttribute("aria-selected", String(summarize));
+  byId("search-panel").classList.toggle("hidden", summarize);
+  byId("summary-panel").classList.toggle("hidden", !summarize);
+  if (summarize) {
+    summaryUpdateFilterCount();
+    if (shapeState.data && !summaryState.script) refreshSummaryScript();
+  }
+}
+
 byId("shape-read").addEventListener("click", readShape);
+byId("shape-mode-search").addEventListener("click", () => setShapeMode("search"));
+byId("shape-mode-summary").addEventListener("click", () => setShapeMode("summary"));
+byId("summary-use-filters").addEventListener("change", (event) => {
+  summaryState.useFilters = event.target.checked;
+  summaryChanged();
+});
+byId("summary-group-add").addEventListener("click", addSummaryGroup);
+byId("summary-metric-add").addEventListener("click", addSummaryMetric);
+byId("summary-sort-key").addEventListener("change", (event) => {
+  summaryState.sortKey = event.target.value;
+  summaryChanged();
+});
+byId("summary-sort-dir").addEventListener("change", (event) => {
+  summaryState.sortDir = event.target.value === "-1" ? -1 : 1;
+  summaryChanged();
+});
+byId("summary-limit").addEventListener("change", (event) => {
+  summaryState.limit = Number(event.target.value) || 1000;
+  summaryChanged();
+});
+byId("summary-preview").addEventListener("click", previewSummary);
+byId("summary-use").addEventListener("click", useSummaryInExport);
+byId("summary-copy").addEventListener("click", () => {
+  copyText(byId("summary-code").textContent, byId("summary-copy"), byId("summary-code"));
+});
 byId("shape-map-toggle").addEventListener("click", toggleMap);
 byId("shape-copy").addEventListener("click", () => {
   if (!shapeState.data) return;
@@ -3763,7 +4323,10 @@ byId("filter-copy").addEventListener("click", () => {
 });
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
-byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-join").addEventListener("change", () => {
+  updateFilterCode();
+  summaryConditionsChanged();
+});
 byId("filter-limit").addEventListener("change", (event) => {
   shapeState.limit = event.target.value;
   updateFilterCode();
@@ -4059,7 +4622,8 @@ upgradeSearchable(byId("shape-db"), "Search a database");
 upgradeSearchable(byId("shape-coll"), "Search a collection");
 upgradeSearchable(byId("filter-sort-field"), "Search a field");
 upgradeSearchable(byId("filter-limit"), "Rows to export");
-
+upgradeSearchable(byId("summary-sort-key"), "Search a column");
+upgradeSearchable(byId("summary-limit"), "Rows to show");
 loadState().then(() => {
   watchSession();
   loadShapeDatabases();

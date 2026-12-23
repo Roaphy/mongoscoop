@@ -99,7 +99,12 @@
           </div>
           <div class="table-wrap"><table id="shape-fields"></table></div>
 
-          <div class="filter-card">
+          <div class="row wrap shape-modes" role="tablist" aria-label="Shape mode">
+            <button id="shape-mode-search" class="mode-button active" type="button" role="tab" aria-selected="true" aria-controls="search-panel">Search</button>
+            <button id="shape-mode-summary" class="mode-button" type="button" role="tab" aria-selected="false" aria-controls="summary-panel">Summarize</button>
+          </div>
+
+          <div id="search-panel" class="filter-card">
             <header class="card-head">
               <h3>Search by value</h3>
               <span class="hint">click a field above, or add one here</span>
@@ -141,6 +146,67 @@
             <div class="row wrap">
               <button id="filter-use" class="primary" type="button">Use in Export</button>
             </div>
+          </div>
+
+          <div id="summary-panel" class="filter-card hidden">
+            <header class="card-head">
+              <h3>Summarize</h3>
+              <span class="hint">group rows and calculate numbers without aggregation syntax</span>
+            </header>
+            <div class="row wrap summary-filter-row">
+              <label class="checkbox"><input id="summary-use-filters" type="checkbox" checked /> Use Search conditions as a filter</label>
+              <span id="summary-filter-count" class="hint"></span>
+            </div>
+            <div class="summary-block">
+              <div class="row wrap summary-head">
+                <span class="hint">Group by (1 to 3 fields)</span>
+                <button id="summary-group-add" class="ghost mini" type="button">Add group field</button>
+              </div>
+              <div id="summary-groups"></div>
+            </div>
+            <div class="summary-block">
+              <div class="row wrap summary-head">
+                <span class="hint">Metrics</span>
+                <button id="summary-metric-add" class="ghost mini" type="button">Add metric</button>
+              </div>
+              <div id="summary-metrics"></div>
+            </div>
+            <div class="row wrap filter-sort">
+              <span class="hint">Sort by</span>
+              <select id="summary-sort-key" aria-label="Sort summary by column"></select>
+              <select id="summary-sort-dir" aria-label="Summary sort direction">
+                <option value="1">Small to big, A to Z</option>
+                <option value="-1" selected>Big to small, Z to A</option>
+              </select>
+            </div>
+            <div class="row wrap filter-limit-row">
+              <span class="hint">Rows to show</span>
+              <select id="summary-limit" aria-label="Summary row limit">
+                <option value="100">100</option>
+                <option value="500">500</option>
+                <option value="1000" selected>1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+                <option value="50000">50,000</option>
+                <option value="100000">100,000</option>
+              </select>
+            </div>
+            <p class="hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
+            <div class="row wrap">
+              <button id="summary-preview" class="primary" type="button">Preview summary</button>
+              <button id="summary-use" class="ghost" type="button" disabled>Use in Export</button>
+            </div>
+            <p id="summary-status" class="status" role="status"></p>
+            <details id="summary-error-details" class="details hidden">
+              <summary>Technical details</summary>
+              <pre id="summary-error" class="error-detail"></pre>
+            </details>
+            <div class="code-wrap">
+              <pre id="summary-code" class="code"></pre>
+              <button id="summary-copy" class="copy-code" type="button" title="Copy the summary code">Copy</button>
+            </div>
+            <p id="summary-note" class="hint hidden"></p>
+            <div class="table-wrap summary-table-wrap"><table id="summary-preview-table"></table></div>
           </div>
         </div>
       </section>
