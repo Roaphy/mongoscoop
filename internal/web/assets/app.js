@@ -141,6 +141,9 @@ function focusConnectionField(field) {
 function setBusy(busy) {
   byId("busy").classList.toggle("hidden", !busy);
   byId("run").disabled = busy;
+  // The file type is fixed for the run in flight, so lock it until the run
+  // ends or is cancelled.
+  byId("run-format").disabled = busy;
 }
 
 function option(value, label) {
@@ -148,6 +151,138 @@ function option(value, label) {
   node.value = value;
   node.textContent = label;
   return node;
+}
+
+// --- searchable dropdowns ----------------------------------------------
+// A native select cannot be filtered by typing anywhere in a name. The helper
+// below keeps the select (so the old code keeps reading .value and listening
+// for change), hides it, and puts a search box over it. Typing filters the
+// options by any part of the name (contains), not only the first letter.
+
+function refreshSearchable(select) {
+  if (!select || select.dataset.searchable !== "1") return;
+  const wrap = select.closest(".searchable");
+  if (!wrap) return;
+  const input = wrap.querySelector(".searchable-input");
+  if (!input) return;
+  const chosen = select.options[select.selectedIndex];
+  const label = chosen ? (chosen.textContent || chosen.value) : "";
+  input.disabled = select.disabled;
+  input.placeholder = select.disabled ? label : (select.dataset.placeholder || "Search…");
+  if (document.activeElement !== input) input.value = label;
+}
+
+function upgradeSearchable(select, placeholder) {
+  if (!select || select.dataset.searchable === "1" || !select.parentNode) return;
+  select.dataset.searchable = "1";
+  if (placeholder) select.dataset.placeholder = placeholder;
+  const wrap = document.createElement("div");
+  wrap.className = "searchable" + (select.classList.contains("grow") ? " grow" : "");
+  select.parentNode.insertBefore(wrap, select);
+  select.classList.add("searchable-native");
+
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "searchable-input";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const aria = select.getAttribute("aria-label");
+  if (aria) input.setAttribute("aria-label", aria);
+
+  const list = document.createElement("div");
+  list.className = "searchable-list hidden";
+  list.setAttribute("role", "listbox");
+  wrap.append(select, input, list);
+
+  let active = -1;
+  const labelNow = () => {
+    const chosen = select.options[select.selectedIndex];
+    return chosen ? (chosen.textContent || chosen.value) : "";
+  };
+  const close = () => {
+    list.classList.add("hidden");
+    list.replaceChildren();
+    active = -1;
+  };
+  const choose = (value) => {
+    select.value = value;
+    input.value = labelNow();
+    close();
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const paint = (needle) => {
+    const all = [...select.options].map((opt, index) => ({
+      index,
+      value: opt.value,
+      label: opt.textContent || opt.value
+    }));
+    const text = needle.trim().toLowerCase();
+    const shown = text === "" ? all : all.filter((item) => item.label.toLowerCase().includes(text));
+    list.replaceChildren();
+    if (!shown.length) {
+      const empty = document.createElement("div");
+      empty.className = "searchable-empty";
+      empty.textContent = "No match";
+      list.append(empty);
+    }
+    for (const item of shown) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "searchable-option" + (item.index === select.selectedIndex ? " selected" : "");
+      row.textContent = item.label;
+      row.dataset.value = item.value;
+      row.addEventListener("mousedown", (event) => event.preventDefault());
+      row.addEventListener("click", () => choose(item.value));
+      list.append(row);
+    }
+    active = -1;
+    list.classList.remove("hidden");
+  };
+  const move = (step) => {
+    const items = [...list.querySelectorAll(".searchable-option")];
+    if (!items.length) return;
+    active = (active + step + items.length) % items.length;
+    items.forEach((item, index) => item.classList.toggle("active", index === active));
+    items[active].scrollIntoView({ block: "nearest" });
+  };
+
+  input.addEventListener("focus", () => {
+    if (select.disabled) return;
+    input.value = "";
+    paint("");
+  });
+  input.addEventListener("input", () => paint(input.value));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (list.classList.contains("hidden")) paint(input.value);
+      move(1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      move(-1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const items = [...list.querySelectorAll(".searchable-option")];
+      const pick = items[active >= 0 ? active : 0];
+      if (pick) choose(pick.dataset.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (!wrap.contains(document.activeElement)) {
+        close();
+        input.value = labelNow();
+      }
+    }, 120);
+  });
+  select.addEventListener("change", () => {
+    if (document.activeElement !== input) input.value = labelNow();
+  });
+  refreshSearchable(select);
 }
 
 function formatMs(ms) {
@@ -874,6 +1009,75 @@ function groupsOf(run) {
   return owner && owner.groups ? owner.groups : [];
 }
 
+const DOWNLOAD_ARROW_SVG =
+  '<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3v12" />' +
+  '<path d="m7 10 5 5 5-5" />' +
+  '<path d="M5 21h14" />' +
+  '</svg>';
+const FILE_SPREADSHEET_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M8 13h2" />' +
+  '<path d="M14 13h2" />' +
+  '<path d="M8 17h2" />' +
+  '<path d="M14 17h2" />' +
+  '</svg>';
+const FILE_TEXT_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M10 9H8" />' +
+  '<path d="M16 13H8" />' +
+  '<path d="M16 17H8" />' +
+  '</svg>';
+
+// fileDownloadControl combines the file type and the download action in one
+// quiet control. The whole pill is the link, so there are no nested buttons.
+function fileDownloadControl(run) {
+  const excel = Boolean(run.excel);
+  const format = excel ? "Excel" : "CSV";
+  const link = document.createElement("a");
+  link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
+  link.className = "file-download " + (excel ? "file-download--excel" : "file-download--csv");
+  link.setAttribute("download", "");
+  link.setAttribute("aria-label", "Download " + format + " file");
+  link.title = excel
+    ? "Download Excel file — every value keeps its type"
+    : "Download CSV file — from an older run";
+
+  const typeIcon = document.createElement("span");
+  typeIcon.className = "file-type-icon-wrap";
+  typeIcon.setAttribute("aria-hidden", "true");
+  typeIcon.innerHTML = excel ? FILE_SPREADSHEET_SVG : FILE_TEXT_SVG;
+
+  const label = document.createElement("span");
+  label.className = "file-download-label";
+  label.textContent = format;
+
+  const arrow = document.createElement("span");
+  arrow.className = "file-download-action";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.innerHTML = DOWNLOAD_ARROW_SVG;
+
+  const spinner = document.createElement("span");
+  spinner.className = "file-download-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+
+  link.append(typeIcon, label, arrow, spinner);
+  link.addEventListener("click", () => {
+    if (link.classList.contains("is-loading")) return;
+    link.classList.add("is-loading");
+    link.setAttribute("aria-busy", "true");
+    window.setTimeout(() => {
+      link.classList.remove("is-loading");
+      link.removeAttribute("aria-busy");
+    }, 1200);
+  });
+  return link;
+}
+
 function renderHistory() {
   const table = byId("history");
   const admin = state.me.isAdmin;
@@ -884,7 +1088,7 @@ function renderHistory() {
 
   const labels = ["Script"];
   if (admin) labels.push("Who");
-  labels.push("When", "Rows", "Shared", "File");
+  labels.push("When", "Rows", "Columns", "Duration", "Shared", "File");
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -926,6 +1130,15 @@ function renderHistory() {
     rows.textContent = String(run.rows);
     row.append(rows);
 
+    const cols = document.createElement("td");
+    cols.textContent = Number.isFinite(run.columns) ? String(run.columns) : "—";
+    row.append(cols);
+
+    const took = document.createElement("td");
+    took.className = "nowrap";
+    took.textContent = Number.isFinite(run.duration_ms) ? formatMs(run.duration_ms) : "—";
+    row.append(took);
+
     row.append(shareCell(run));
 
     const linkCell = document.createElement("td");
@@ -933,35 +1146,12 @@ function renderHistory() {
     const fileBox = document.createElement("div");
     fileBox.className = "file-cell";
 
-    // The tag that says what the file is comes first, then the two buttons on
-    // one line, the same way Edit and Delete sit in the data source table.
-    // Keep this order: the tag stays the first thing in the cell.
+    // The format and the download action are one compact control. Delete
+    // stays separate, as the row action beside it.
+    const link = fileDownloadControl(run);
+    fileBox.append(link);
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
-    // The download is an icon only: the tag beside it already says Excel or
-    // CSV, and the hover text says what the click downloads. The icon is
-    // hidden from screen readers and the link keeps its name for them.
-    const link = document.createElement("a");
-    link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    const downloadName = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
-    link.setAttribute("aria-label", downloadName);
-    const icon = document.createElement("span");
-    icon.className = "download-icon";
-    icon.setAttribute("aria-hidden", "true");
-    // The standard download icon: a downward arrow in the top half, over a
-    // clear line at the bottom. The line is a tray base, so the arrow points
-    // into it.
-    icon.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 3v10" />' +
-      '<path d="M6.5 8.5 12 14l5.5-5.5" />' +
-      '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />' +
-      "</svg>";
-    link.append(icon);
-    link.className = "mini ghost download";
-    link.title = downloadName;
-    link.setAttribute("download", "");
-    buttons.append(link);
     if (canManage(run)) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -970,17 +1160,7 @@ function renderHistory() {
       remove.addEventListener("click", () => deleteHistoryRun(run));
       buttons.append(remove);
     }
-
-    // Every new run holds an Excel file, and the tag says so before the buttons.
-    // A run from before that change still holds a CSV.
-    const mark = document.createElement("span");
-    mark.className = "badge";
-    mark.textContent = run.excel ? "Excel" : "CSV";
-    mark.title = run.excel
-      ? "An Excel file: every value keeps its type, so a code and a long number keep every digit"
-      : "A CSV file from an older run";
-
-    fileBox.append(mark, buttons);
+    if (buttons.childElementCount) fileBox.append(buttons);
     linkCell.append(fileBox);
     row.append(linkCell);
 
@@ -1038,24 +1218,239 @@ async function setShare(run, value, select) {
 
 // --- users and groups --------------------------------------------------
 
+// The Users row actions live in one menu per row. The menu is fixed to the
+// page body so the table box cannot clip it, and it closes on Escape, a click
+// outside, or a scroll.
+let userMenu = null;
+let userMenuSeq = 0;
+
+function closeUserMenu(restoreFocus) {
+  if (!userMenu) return;
+  const { menu, toggle } = userMenu;
+  userMenu = null;
+  menu.remove();
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.removeAttribute("aria-controls");
+    if (restoreFocus && toggle.isConnected) toggle.focus();
+  }
+}
+
+function positionUserMenu(menu, toggle) {
+  const anchor = toggle.getBoundingClientRect();
+  const box = menu.getBoundingClientRect();
+  const gap = 6;
+  const margin = 8;
+  let left = anchor.right - box.width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - box.width - margin));
+  let top = anchor.bottom + gap;
+  if (top + box.height > window.innerHeight - margin) top = anchor.top - box.height - gap;
+  top = Math.max(margin, Math.min(top, window.innerHeight - box.height - margin));
+  menu.style.left = Math.round(left) + "px";
+  menu.style.top = Math.round(top) + "px";
+}
+
+function openUserActionsMenu(toggle, user) {
+  closeUserMenu(false);
+  const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
+  const inactive = user.active === false;
+  const admins = state.users.filter((u) => u.role === "admin");
+  const activeAdmins = admins.filter((u) => u.active !== false);
+  const lastAdmin = user.role === "admin" && admins.length <= 1;
+  const lastActiveAdmin = user.role === "admin" && !inactive && activeAdmins.length <= 1;
+
+  const menu = document.createElement("div");
+  menu.className = "row-menu";
+  menu.id = "user-menu-" + (++userMenuSeq);
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Actions for " + user.username);
+
+  const addItem = (label, options = {}) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "row-menu-item" + (options.danger ? " danger" : "");
+    item.setAttribute("role", "menuitem");
+    item.textContent = label;
+    if (options.title) item.title = options.title;
+    if (options.disabled) {
+      item.disabled = true;
+      item.setAttribute("aria-disabled", "true");
+    } else {
+      item.addEventListener("click", () => {
+        closeUserMenu(true);
+        options.run();
+      });
+    }
+    menu.append(item);
+  };
+
+  // The account you are signed in with has no Deactivate or Delete action.
+  // The server refuses both; the menu does not offer them.
+  if (!isMe) {
+    const nextActive = inactive;
+    let title = nextActive
+      ? "Let " + user.username + " sign in again"
+      : "Stop " + user.username + " from signing in, even with the right password";
+    let disabled = false;
+    if (!nextActive && lastActiveAdmin) {
+      disabled = true;
+      title = "This is the last administrator who can sign in; make another account an administrator first.";
+    }
+    addItem(nextActive ? "Activate" : "Deactivate", {
+      danger: !nextActive,
+      disabled,
+      title,
+      run: () => setUserActive(user, nextActive, null)
+    });
+  }
+
+  if (user.locked || user.waits_from) {
+    const until = formatStamp(user.locked_until);
+    addItem("Unlock now", {
+      title: until
+        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in."
+        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.",
+      run: () => unlockUser(user)
+    });
+  }
+
+  addItem("Edit", {
+    title: "Edit " + user.username,
+    run: () => openUserForm(user)
+  });
+
+  if (!isMe) {
+    const sep = document.createElement("div");
+    sep.className = "row-menu-sep";
+    sep.setAttribute("role", "separator");
+    menu.append(sep);
+    let disabled = false;
+    let title = "Delete " + user.username;
+    if (lastAdmin) {
+      disabled = true;
+      title = "This is the last administrator account; make another account an administrator first.";
+    }
+    addItem("Delete", {
+      danger: true,
+      disabled,
+      title,
+      run: () => deleteUser(user)
+    });
+  }
+
+  document.body.append(menu);
+  toggle.setAttribute("aria-controls", menu.id);
+  toggle.setAttribute("aria-expanded", "true");
+  userMenu = { menu, toggle };
+  positionUserMenu(menu, toggle);
+  const items = [...menu.querySelectorAll(".row-menu-item:not(:disabled)")];
+  if (items.length) items[0].focus();
+
+  menu.addEventListener("keydown", (event) => {
+    const enabled = [...menu.querySelectorAll(".row-menu-item:not(:disabled)")];
+    if (!enabled.length) return;
+    const index = enabled.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      enabled[(index + 1 + enabled.length) % enabled.length].focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      enabled[(index - 1 + enabled.length) % enabled.length].focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      enabled[0].focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      enabled[enabled.length - 1].focus();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      closeUserMenu(true);
+    }
+  });
+}
+
+document.addEventListener("click", (event) => {
+  if (!userMenu) return;
+  if (userMenu.menu.contains(event.target) || userMenu.toggle.contains(event.target)) return;
+  closeUserMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && userMenu) {
+    event.preventDefault();
+    closeUserMenu(true);
+  }
+});
+window.addEventListener("resize", () => closeUserMenu(false));
+document.addEventListener("scroll", (event) => {
+  if (userMenu && !userMenu.menu.contains(event.target)) closeUserMenu(false);
+}, true);
+
+function usersSearchText(user) {
+  const role = user.role === "admin" ? "administrator admin" : "standard user";
+  const status = user.active === false ? "not active inactive" : "active";
+  const lock = user.locked ? "locked timed" : (user.waits_from ? "computer wait" : "");
+  const password = user.must_change_password ? "must be changed must change" : "set";
+  return [user.username, role, (user.groups || []).join(" "), status, lock, password]
+    .join(" ")
+    .toLowerCase();
+}
+
+function userMatchesFilter(user, query, filter) {
+  if (filter === "admins" && user.role !== "admin") return false;
+  if (filter === "standard" && user.role === "admin") return false;
+  if (filter === "inactive" && user.active !== false) return false;
+  if (filter === "locked" && !(user.locked || user.waits_from)) return false;
+  if (filter === "must_change" && !user.must_change_password) return false;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const text = usersSearchText(user);
+  return terms.every((term) => text.includes(term));
+}
+
 function renderUsers() {
   if (!state.me.isAdmin) return;
+  closeUserMenu(false);
   const table = byId("users");
   table.replaceChildren();
-  table.classList.toggle("empty", state.users.length === 0);
+  const search = byId("users-search");
+  const filterSelect = byId("users-filter");
+  const query = search ? search.value : "";
+  const filter = filterSelect ? filterSelect.value : "all";
+  const users = state.users.filter((user) => userMatchesFilter(user, query, filter));
+  table.classList.toggle("empty", users.length === 0);
+  const count = byId("users-count");
+  if (count) {
+    const total = state.users.length;
+    count.textContent = users.length === total
+      ? total + (total === 1 ? " user" : " users")
+      : users.length + " of " + total + " users";
+  }
 
+  const labels = ["User", "Type", "Group", "Created", "Password", "Status", "Actions"];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["User", "Type", "Group", "Created", "Password", "Status", ""]) {
+  for (const label of labels) {
     const cell = document.createElement("th");
+    cell.setAttribute("scope", "col");
     cell.textContent = label;
+    if (label === "Actions") cell.className = "cell-actions-head";
     headRow.append(cell);
   }
   head.append(headRow);
   table.append(head);
 
   const body = document.createElement("tbody");
-  for (const user of state.users) {
+  if (!users.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = labels.length;
+    cell.textContent = state.users.length
+      ? "No users match this search or filter."
+      : "No users yet.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const user of users) {
     const row = document.createElement("tr");
 
     const name = document.createElement("td");
@@ -1065,10 +1460,10 @@ function renderUsers() {
     row.append(name);
 
     const role = document.createElement("td");
-    const badge = document.createElement("span");
-    badge.className = "badge" + (user.role === "admin" ? " admin" : "");
-    badge.textContent = user.role === "admin" ? "Administrator" : "Standard user";
-    role.append(badge);
+    const roleLabel = document.createElement("span");
+    roleLabel.className = "role-label" + (user.role === "admin" ? " admin" : "");
+    roleLabel.textContent = user.role === "admin" ? "Administrator" : "Standard user";
+    role.append(roleLabel);
     row.append(role);
 
     const group = document.createElement("td");
@@ -1079,17 +1474,28 @@ function renderUsers() {
 
     // When the account was made, so an old account is told from a new one.
     const created = document.createElement("td");
-    created.className = "nowrap";
+    created.className = "cell-created nowrap";
     created.textContent = formatStamp(user.created_at) || "—";
     row.append(created);
 
     const password = document.createElement("td");
-    password.textContent = user.must_change_password ? "must be changed" : "set";
+    password.className = "cell-password";
+    if (user.must_change_password) {
+      const warning = document.createElement("span");
+      warning.className = "badge warn password-warning";
+      warning.textContent = "must be changed";
+      warning.title = "The user has a temporary password and must choose a new one at the next sign-in.";
+      password.append(warning);
+    } else {
+      const value = document.createElement("span");
+      value.className = "plain-value";
+      value.textContent = "set";
+      password.append(value);
+    }
     row.append(password);
 
     // Two different stops, with two different locks under them:
-    // - Not active: an administrator turned the account off. The button
-    //   here turns it on again; Edit has the same tick box.
+    // - Not active: an administrator turned the account off.
     // - Locked (timed): too many wrong passwords for the account. It
     //   opens by itself when the tries leave the lock window;
     //   the tag shows the time.
@@ -1097,8 +1503,6 @@ function renderUsers() {
     //   that computer in its wait. Sign-in asks the computer first, so
     //   Unlock now must clear both locks or the person still cannot sign
     //   in. The tag says so, for an administrator only.
-    // An active account gets a Deactivate button, so turning it off is one
-    // click in the row, not a hunt through the form.
     const inactive = user.active === false;
     const statusCell = document.createElement("td");
     statusCell.className = "cell-status";
@@ -1106,10 +1510,9 @@ function renderUsers() {
     badges.className = "status-badges";
     const stateBadge = document.createElement("span");
     stateBadge.className = "badge " + (inactive ? "inactive" : "active");
-    // The tag must agree with the row button. Only a missing active key is
-    // treated as active, which is also what the server sends for old rows.
-    // Tags stay short and one line high (see style.css): the full time is in
-    // the hover text, so a locked row cannot stretch the table.
+    // Only a missing active key is treated as active, which is also what the
+    // server sends for old rows. Tags stay short and one line high (see
+    // style.css): the full time is in the hover text.
     stateBadge.textContent = inactive ? "Not active" : "Active";
     badges.append(stateBadge);
     if (user.locked || user.waits_from) {
@@ -1130,63 +1533,38 @@ function renderUsers() {
 
     const action = document.createElement("td");
     action.className = "cell-actions";
-    const buttons = document.createElement("div");
-    buttons.className = "row-actions";
-
-    // Turn on / turn off, in the row. Your own account has no button: the
-    // server refuses to turn off the account you are signed in with, and
-    // the form says the same. The last working administrator is refused
-    // there too, and the answer is shown under the table.
-    const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
-    if (!isMe) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = inactive ? "mini primary" : "mini danger ghost";
-      // The button says what the click will do, and the click sends that
-      // same change. nextActive is the value after the click: on for an
-      // account that is off, off for an account that is on. The words,
-      // the colour and the value all read this one variable, so they
-      // cannot turn against each other.
-      const nextActive = inactive;
-      toggle.textContent = nextActive ? "Activate" : "Deactivate";
-      toggle.title = nextActive
-        ? "Let " + user.username + " sign in again"
-        : "Stop " + user.username + " from signing in, even with the right password";
-      toggle.addEventListener("click", () => setUserActive(user, nextActive, toggle));
-      buttons.append(toggle);
-    }
-
-    if (user.locked || user.waits_from) {
-      const unlock = document.createElement("button");
-      unlock.type = "button";
-      unlock.className = "mini primary";
-      const until = formatStamp(user.locked_until);
-      unlock.textContent = "Unlock now";
-      unlock.title = until
-        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in. The lock also opens by itself then. Only an administrator can do this."
-        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.";
-      unlock.addEventListener("click", () => unlockUser(user));
-      buttons.append(unlock);
-    }
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "mini ghost";
-    edit.textContent = "Edit";
-    edit.addEventListener("click", () => openUserForm(user));
-    buttons.append(edit);
-
-    // You cannot delete the account you are signed in with, so it has no button.
-    if (user.username.toLowerCase() !== state.me.username.toLowerCase()) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "mini danger ghost";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", () => deleteUser(user));
-      buttons.append(remove);
-    }
-
-    action.append(buttons);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "row-menu-toggle";
+    toggle.setAttribute("aria-label", "Actions for " + user.username);
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.title = "Actions for " + user.username;
+    const dots = document.createElement("span");
+    dots.className = "row-menu-dots";
+    dots.setAttribute("aria-hidden", "true");
+    dots.innerHTML =
+      '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5" cy="12" r="1.7" />' +
+      '<circle cx="12" cy="12" r="1.7" />' +
+      '<circle cx="19" cy="12" r="1.7" />' +
+      "</svg>";
+    toggle.append(dots);
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (userMenu && userMenu.toggle === toggle) {
+        closeUserMenu(false);
+        return;
+      }
+      openUserActionsMenu(toggle, user);
+    });
+    toggle.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openUserActionsMenu(toggle, user);
+      }
+    });
+    action.append(toggle);
     row.append(action);
 
     body.append(row);
@@ -1767,9 +2145,20 @@ function renderResult(result) {
   const columns = result.columns || [];
   const rows = result.rows || [];
   byId("result").classList.remove("hidden");
-  byId("download").href = result.download;
-  byId("download").setAttribute("download", "");
-  byId("download").textContent = result.run && result.run.excel ? "Download Excel file" : "Download CSV file";
+  // One Download button holds every format of this run: Excel or CSV, and
+  // the Markdown copy when the run saved one.
+  byId("download-menu").classList.remove("hidden");
+  const excel = Boolean(result.run && result.run.excel);
+  byId("download-xlsx").href = excel ? result.download : "#";
+  byId("download-xlsx").classList.toggle("hidden", !excel);
+  byId("download-csv").href = excel ? "#" : result.download;
+  byId("download-csv").classList.toggle("hidden", excel);
+  const markdown = result.download_md || "";
+  byId("download-md").href = markdown || "#";
+  byId("download-md").classList.toggle("hidden", !markdown);
+  for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
+  byId("download-options").classList.add("hidden");
+  byId("download").setAttribute("aria-expanded", "false");
   byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
@@ -1788,6 +2177,28 @@ function renderResult(result) {
   renderPreview(columns, rows);
   renderLog(result.log);
 }
+
+// One Download button opens the format menu; a click outside closes it.
+byId("download").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const options = byId("download-options");
+  const open = options.classList.contains("hidden");
+  options.classList.toggle("hidden", !open);
+  byId("download").setAttribute("aria-expanded", open ? "true" : "false");
+});
+byId("download-options").addEventListener("click", (event) => event.stopPropagation());
+if (byId("download-md")) {
+  byId("download-md").addEventListener("click", () => {
+    byId("download-options").classList.add("hidden");
+    byId("download").setAttribute("aria-expanded", "false");
+  });
+}
+document.addEventListener("click", () => {
+  const options = byId("download-options");
+  if (options) options.classList.add("hidden");
+  const button = byId("download");
+  if (button) button.setAttribute("aria-expanded", "false");
+});
 
 // --- the controls ------------------------------------------------------
 
@@ -2290,12 +2701,12 @@ byId("run").addEventListener("click", async () => {
       }
       renderLog(result.log);
       byId("result").classList.remove("hidden");
-      byId("download").classList.add("hidden");
+      byId("download-menu").classList.add("hidden");
       renderPreview([], []);
       return;
     }
     clearHelpDetails(byId("run-error-details"), byId("run-error"));
-    byId("download").classList.remove("hidden");
+    byId("download-menu").classList.remove("hidden");
     renderResult(result);
     setStatus(byId("run-status"), "Done in " + formatMs(result.run.duration_ms) + ".", "good");
     await loadState(editing.connectionId, editing.scriptId);
@@ -2437,6 +2848,8 @@ byId("settings-restore").addEventListener("click", async () => {
 });
 
 byId("user-new").addEventListener("click", () => openUserForm(null));
+byId("users-search").addEventListener("input", renderUsers);
+byId("users-filter").addEventListener("change", renderUsers);
 
 // --- groups -------------------------------------------------------------
 
@@ -2620,7 +3033,7 @@ byId("password-form").addEventListener("submit", async (event) => {
 // every line comes from the documents that were read.
 // sort holds the optional order by: a field path, and 1 for A to Z or -1 for
 // Z to A. An empty path means no order.
-const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 } };
+const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "" };
 
 // The operators of a row depend on the type of its field.
 const SHAPE_OPERATORS = {
@@ -2645,11 +3058,13 @@ function fillPicker(node, values, empty, wanted) {
   if (!values.length) {
     node.append(option("", empty));
     node.disabled = true;
+    refreshSearchable(node);
     return;
   }
   node.disabled = false;
   for (const value of values) node.append(option(value, value));
   node.value = wanted && values.includes(wanted) ? wanted : values[0];
+  refreshSearchable(node);
 }
 
 async function loadShapeDatabases() {
@@ -2729,6 +3144,8 @@ async function readShape() {
     shapeState.data = answer.shape;
     shapeState.rows = [];
     shapeState.sort = { path: "", dir: 1 };
+    shapeState.limit = "";
+    byId("filter-limit").value = "";
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
@@ -2766,7 +3183,7 @@ function renderShape() {
     kind.className = "hint";
     kind.textContent = block.kind === "collection"
       ? "collection"
-      : block.parent + " → " + (block.kind === "list" ? "list of objects" : "object");
+      : block.parent + " → " + (block.kind === "list" ? "array of objects" : "object");
     box.append(name, kind);
     map.append(box);
   }
@@ -2787,6 +3204,7 @@ function renderSortChoices() {
   const known = fields.some((field) => field.path === shapeState.sort.path);
   if (!known) shapeState.sort.path = "";
   select.value = shapeState.sort.path;
+  refreshSearchable(select);
   byId("filter-sort-dir").value = String(shapeState.sort.dir);
 }
 
@@ -2999,6 +3417,8 @@ function renderFilterRows() {
 
     line.append(fieldSelect, operatorSelect, value, remove);
     host.append(line);
+    upgradeSearchable(fieldSelect, "Search a field");
+    refreshSearchable(fieldSelect);
   });
 
   updateFilterCode();
@@ -3079,12 +3499,15 @@ function filterScript() {
   }
   lines.push("const rows = database.getCollection(" + JSON.stringify(shape.collection) + ")");
   lines.push("  .find(" + target + ", { _id: 0 })");
-  // The order comes before the limit, so the limit keeps the first rows of the
-  // order and not a random 1,000.
+  // The order comes before the optional limit, so a chosen limit keeps the
+  // first rows of the order. With no limit chosen, the export has every row;
+  // the preview row count is a setting and does not belong in the script.
   if (shapeState.sort.path) {
     lines.push("  .sort({ " + JSON.stringify(shapeState.sort.path) + ": " + shapeState.sort.dir + " })");
   }
-  lines.push("  .limit(1000)");
+  if (shapeState.limit) {
+    lines.push("  .limit(" + Number(shapeState.limit) + ")");
+  }
   lines.push("  .toArray();");
   lines.push("");
   lines.push("emit(rows);");
@@ -3122,6 +3545,10 @@ byId("filter-copy").addEventListener("click", () => {
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
 byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-limit").addEventListener("change", (event) => {
+  shapeState.limit = event.target.value;
+  updateFilterCode();
+});
 byId("filter-sort-field").addEventListener("change", (event) => {
   shapeState.sort.path = event.target.value;
   updateFilterCode();
@@ -3408,6 +3835,11 @@ byId("run-schedule").addEventListener("click", async () => {
 setInterval(() => {
   if (state.me.isAdmin && state.view === "dashboard") loadDashboard();
 }, 4000);
+// Every dropdown in the Shape and Search card can be searched by typing.
+upgradeSearchable(byId("shape-db"), "Search a database");
+upgradeSearchable(byId("shape-coll"), "Search a collection");
+upgradeSearchable(byId("filter-sort-field"), "Search a field");
+upgradeSearchable(byId("filter-limit"), "Rows to export");
 
 loadState().then(() => {
   watchSession();

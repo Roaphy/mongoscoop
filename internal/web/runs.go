@@ -33,6 +33,9 @@ type runRecord struct {
 	// Excel says the file of this run is an Excel file. A run saved before the
 	// page always wrote one holds a CSV instead.
 	Excel bool `json:"excel,omitempty"`
+
+	// Markdown says a Markdown copy of the table is saved beside the file.
+	Markdown bool `json:"markdown,omitempty"`
 }
 
 // runStore keeps the CSV files and one index beside them. The administrator sets
@@ -86,6 +89,7 @@ func (rs *runStore) trim(limit int) (int, error) {
 
 func (rs *runStore) csvPath(id string) string  { return filepath.Join(rs.dir, id+".csv") }
 func (rs *runStore) xlsxPath(id string) string { return filepath.Join(rs.dir, id+".xlsx") }
+func (rs *runStore) mdPath(id string) string   { return filepath.Join(rs.dir, id+".md") }
 
 // path is the file of a run: the Excel file, or the CSV of a run from before the
 // page wrote Excel files.
@@ -100,6 +104,7 @@ func (rs *runStore) path(record runRecord) string {
 func (rs *runStore) removeRun(id string) {
 	_ = os.Remove(rs.xlsxPath(id))
 	_ = os.Remove(rs.csvPath(id))
+	_ = os.Remove(rs.mdPath(id))
 }
 
 func (rs *runStore) list() ([]runRecord, error) {
@@ -135,6 +140,11 @@ func (rs *runStore) saveIndex(runs []runRecord) error {
 }
 
 func (rs *runStore) add(record runRecord, file []byte) error {
+	return rs.addWithMarkdown(record, file, nil)
+}
+
+// addWithMarkdown stores the run file and, when given, its Markdown copy.
+func (rs *runStore) addWithMarkdown(record runRecord, file, markdown []byte) error {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
@@ -143,6 +153,11 @@ func (rs *runStore) add(record runRecord, file []byte) error {
 	}
 	if err := os.WriteFile(rs.path(record), file, 0o600); err != nil {
 		return err
+	}
+	if len(markdown) > 0 {
+		if err := os.WriteFile(rs.mdPath(record.ID), markdown, 0o600); err != nil {
+			return err
+		}
 	}
 
 	runs, err := rs.load()

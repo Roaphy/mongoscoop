@@ -139,8 +139,8 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		// words read the other way, so Deactivate turned the account on and
 		// said Activated. That flipped form must stay gone.
 		"const nextActive = inactive;",
-		"toggle.textContent = nextActive ? \"Activate\" : \"Deactivate\";",
-		"setUserActive(user, nextActive, toggle)",
+		"addItem(nextActive ? \"Activate\" : \"Deactivate\", {",
+		"setUserActive(user, nextActive, null)",
 		"function renderLastBackup(",
 		"function renderBackupPicks(",
 		`api("/api/backup/restore"`,
@@ -172,20 +172,19 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		`api("/api/user/unlock"`,
 		`byId("user-form-status")`,
 		"async function loadAudit(",
-		// The file tag comes before its two buttons, and stays that way.
-		"fileBox.append(mark, buttons)",
-		// The History download is an icon only, with its name kept for hover
-		// and screen readers. The old words on the link stay gone: the tag
-		// beside it already says Excel or CSV.
-		"icon.className = \"download-icon\"",
-		// The History download is the standard download icon: a downward
-		// arrow over a line at the bottom. The arrow, the tray base line and
-		// the stroke stay, so the icon cannot change back to a plain arrow.
-		"<svg viewBox=",
-		"stroke-width=\"2.6\"",
-		"M12 3v10",
-		"M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
-		"link.className = \"mini ghost download\"", `byId("nav-activity")`,
+		// The File column has one download control per row, with the format
+		// icon and word beside the download arrow. Delete stays separate.
+		"function fileDownloadControl(run)",
+		"fileDownloadControl(run)",
+		"fileBox.append(link)",
+		`link.setAttribute("aria-label", "Download " + format + " file")`,
+		"file-download--excel",
+		"file-download--csv",
+		"file-type-icon",
+		"download-icon",
+		`link.classList.add("is-loading")`,
+		`link.setAttribute("aria-busy", "true")`,
+		`link.removeAttribute("aria-busy")`, `byId("nav-activity")`,
 		// The page watches its own session and says a person is here, so the
 		// idle rule does not sign out a browser that is in use.
 		`new EventSource("/api/session/watch")`,
@@ -216,28 +215,25 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 			t.Errorf("the stylesheet does not hold %s", want)
 		}
 	}
-	// The Users table stays on one line per row with no overlap: the table
-	// takes the width its cells need (least width 1120px, so the box scrolls
-	// sideways on a narrow screen), every cell is nowrap, and a long user
-	// name or group list is cut with dots at a set width. The old fixed
-	// column widths squeezed the status tags and the row buttons into the
-	// next cell, so they must stay gone.
+	// The Users table uses a fixed layout inside its card, so actions are never
+	// clipped and the page does not scroll sideways. The old wide-table rule
+	// with min-width 1120px must stay gone.
 	for _, want := range []string{
-		"#users { table-layout: auto; min-width: 1120px; }",
+		"#users { table-layout: fixed; width: 100%; min-width: 0; }",
 		"#users th, #users td { white-space: nowrap; vertical-align: middle; padding: 6px 8px; }",
 		"#users td.cell-ellipsis {",
-		"max-width: 190px;",
+		"overflow: hidden;",
 		"text-overflow: ellipsis;",
-		"td.cell-status { white-space: nowrap; vertical-align: middle; }",
-		"flex-wrap: nowrap",
-		"td.cell-actions { white-space: nowrap; vertical-align: middle; }",
+		"td.cell-status { vertical-align: middle; }",
+		"flex-wrap: wrap;",
+		"td.cell-actions { white-space: nowrap; vertical-align: middle; padding-left: 6px; padding-right: 6px; }",
 	} {
 		if !strings.Contains(style, want) {
-			t.Errorf("the stylesheet does not hold the one-line Users row rule: %s", want)
+			t.Errorf("the stylesheet does not hold the fitted Users row rule: %s", want)
 		}
 	}
 	for _, gone := range []string{
-		"#users { table-layout: fixed; }",
+		"#users { table-layout: auto; min-width: 1120px; }",
 		"#users th:nth-child(6), #users td.cell-status { width: 190px; }",
 	} {
 		if strings.Contains(style, gone) {
@@ -388,6 +384,8 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 		`id="filter-sort-field"`,
 		`id="filter-sort-dir"`,
 		`<option value="">no order</option>`,
+		`id="filter-limit"`,
+		`<option value="">all rows</option>`,
 	} {
 		if !strings.Contains(page, id) {
 			t.Errorf("the page is missing %s", id)
@@ -412,17 +410,23 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 		// The generated query names its database.
 		`db.getSiblingDB(`,
 		`database.getCollection(`,
-		// The optional order goes before the limit.
+		// The optional order goes before the optional limit.
 		"function renderSortChoices(",
 		`shapeState.sort.path`,
 		`.sort({ `,
+		// The limit is a choice, and all rows is the default.
+		`shapeState.limit = event.target.value`,
+		`lines.push("  .limit(" + Number(shapeState.limit) + ")")`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
 		}
 	}
+	if strings.Contains(script, `lines.push("  .limit(1000)")`) {
+		t.Error("the generated query still hardcodes a limit of 1000")
+	}
 	orderAt := strings.Index(script, `.sort({ `)
-	limitAt := strings.Index(script, `lines.push("  .limit(1000)")`)
+	limitAt := strings.Index(script, `lines.push("  .limit(" + Number(shapeState.limit) + ")")`)
 	if orderAt < 0 || limitAt < 0 || orderAt > limitAt {
 		t.Error("the order has to come before the limit in the generated query")
 	}

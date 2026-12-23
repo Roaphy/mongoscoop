@@ -122,6 +122,18 @@
                 <option value="-1">Z to A, big to small</option>
               </select>
             </div>
+            <div class="row wrap filter-limit-row">
+              <span class="hint">Rows to export</span>
+              <select id="filter-limit" aria-label="Rows to export">
+                <option value="">all rows</option>
+                <option value="100">100</option>
+                <option value="1000">1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+                <option value="50000">50,000</option>
+                <option value="100000">100,000</option>
+              </select>
+            </div>
             <div class="code-wrap">
               <pre id="filter-code" class="code"></pre>
               <button id="filter-copy" class="copy-code" type="button" title="Copy the search code">Copy</button>
@@ -202,7 +214,14 @@
 
         <div id="result" class="hidden">
           <div class="row wrap">
-            <a id="download" class="button" href="#" download>Download the file</a>
+            <div id="download-menu" class="download-menu">
+              <button id="download" class="button" type="button" aria-haspopup="true" aria-expanded="false">Download <span aria-hidden="true">▾</span></button>
+              <div id="download-options" class="download-options hidden" role="menu">
+                <a id="download-xlsx" href="#" download>Excel file (.xlsx)</a>
+                <a id="download-csv" href="#" download>CSV file (.csv)</a>
+                <a id="download-md" href="#" download>Markdown file (.md)</a>
+              </div>
+            </div>
             <span id="run-summary" class="muted"></span>
           </div>
           <p id="preview-note" class="hint hidden"></p>
@@ -520,6 +539,30 @@
       </header>
 
       <section class="card">
+        <div class="users-toolbar" role="search" aria-label="Find users">
+          <label class="users-search">
+            <span class="sr-only">Search users</span>
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </span>
+            <input id="users-search" type="search" placeholder="Search users, groups, type, or status" autocomplete="off" />
+          </label>
+          <label class="users-filter">
+            <span class="sr-only">Filter users</span>
+            <select id="users-filter">
+              <option value="all">All users</option>
+              <option value="admins">Administrators</option>
+              <option value="standard">Standard users</option>
+              <option value="inactive">Not active</option>
+              <option value="locked">Locked or waiting</option>
+              <option value="must_change">Password must change</option>
+            </select>
+          </label>
+          <span id="users-count" class="hint users-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap"><table id="users"></table></div>
         <p id="user-status" class="status"></p>
       </section>

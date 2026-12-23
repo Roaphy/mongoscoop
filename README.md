@@ -7,7 +7,7 @@
 [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml)
 [![OSV-Scanner](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
+[![OpenSSF Scorecard](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2FRoaphy%2Fmongoscoop%2F&query=%24.score&label=OpenSSF%20Scorecard&color=yellowgreen)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Export MongoDB query results to an Excel file from a browser page instead of a shell: pick a saved data source, run a `mongosh` script, and download the rows as an `.xlsx` file. One static Go binary: no Node, no driver, no Python.
@@ -168,7 +168,7 @@ emit(rows);
 
 A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over one row at a time. Without `emit()`, a printed JSON array becomes the rows. Printed lines of comma-separated values get a cell per value, and the first line gives the column names of the preview and of the file.
 
-The box above **Run and make the file** picks the file type: **Excel file (.xlsx)**, which is the default, or **CSV file (.csv)**. The run shows the first 200 rows; **Download the file** has all of them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
+The box above **Run and make the file** picks the file type: **Excel file (.xlsx)**, which is the default, or **CSV file (.csv)**. The run shows the first 200 rows; the **Download** menu has all of them: Excel (or CSV), plus Markdown when the run saved one. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
 
 An Excel file keeps the type of every cell: a code like `007` stays `007`, and a whole number of more than 15 digits, like `13200001620261100021`, keeps every digit instead of `1.32E+19`. A search in Excel finds the value itself, and a plain amount stays a number that a sum can use. A CSV file holds plain text only, for another tool.
 
@@ -191,9 +191,9 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 ### How it builds the shape
 
 - **Sample.** It first asks MongoDB for `estimatedDocumentCount()`. If the collection fits in the sample size, it reads every document. If the collection is larger, it takes a random sample with the `$sample` aggregation. The page asks for 1,000 documents; the server caps the size at 5,000. If the count is 0 or cannot be read, it reads nothing and shows an empty definition.
-- **Walk.** It walks every document up to five levels deep. Nested fields get dotted paths (`customer.name`) and array paths use `[]` (`lines[].sku`). For a list, it reads only the first 20 items to find the item type and to walk nested objects.
+- **Walk.** It walks every document up to five levels deep. Nested fields get dotted paths (`customer.name`); array items use the dotted path too (`lines.sku`), with no `[]`. For a list, it reads only the first 20 items to find the item type and to walk nested objects.
 - **Counts.** For each path, it records how often the path was seen, its type counts, nulls, empty strings or lists, distinct values (it stops counting after it passes 20), and a few example values. Values are cut to 40 characters. Dates are kept as ISO 8601 UTC. A field name that matches `pass`, `secret`, `token`, `apikey` or `api_key` (case does not matter) keeps no value and no example.
-- **Types.** It maps values to `text`, `number`, `boolean`, `date`, `timestamp`, `id` (`ObjectId`), `binary`, `list`, `object` or `null`. BSON `Decimal128`, `Long`, `Int32` and `Double` count as `number`. A list gets the most common type of its first 20 items, such as `list of text` or `list of object`.
+- **Types.** It maps values to `text`, `number`, `boolean`, `date`, `timestamp`, `id` (`ObjectId`), `binary`, `list`, `object` or `null`. BSON `Decimal128`, `Long`, `Int32` and `Double` count as `number`. A list is shown as `array of <type>`, such as `array of text` or `array of object`, from the most common type of its first 20 items.
 - **Main type and mixed fields.** The most common non-null type is the type shown. If a second type appears in at least 10% of the values seen, the type becomes `main or second` and the note says `two types in the sample`.
 - **Filled label.** The filled percent is `seen / sampled * 100`, rounded. A path gets `always` at 100% or more, `usually` at 80% or more, and `sometimes` below 80%. A path inside a list can be over 100%, because one document can hold several values. A path with no non-null value gets type `null` and label `never filled`.
 - **Choices.** A text field with 1 to 20 different values becomes `choice(N)`. The search shows these values in a menu. The note shows up to the first three values, with `…` when more exist.
@@ -219,13 +219,13 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 - **Query values.** Text `contains` and `starts with` escape regex characters and build a case-insensitive `$regex` (`$options: "i"`). `starts with` adds `^`. `is not` uses `$ne`. `is empty` uses `{ $in: [null, ""] }`. A list `contains` sends the typed text as a plain string, so MongoDB matches an array that holds that exact string element. Numbers become number values, with `$gt` or `$lt` where needed. Boolean conditions produce `true` or `false`.
 - **Dates.** A date value is treated as a UTC day. `on` matches from 00:00 UTC on that day up to (but not including) 00:00 UTC on the next day, using `$gte` and `$lt`. `after` uses `$gte` at 00:00 UTC on that day, and `before` uses `$lt` at 00:00 UTC on that day.
 - **Combine and sort.** One condition makes a flat query object. Two or more conditions go under `$and` or `$or`, chosen in the card. A condition with an empty value is skipped unless it uses `is empty` or `is not`. The optional sort uses a shape field with direction `1` (A to Z, small to big) or `-1` (Z to A, big to small).
-- **Generated script.** **Use in Export** writes a normal mongosh script into the Script box. The script names the database with `db.getSiblingDB(...)`, calls `find(query, { _id: 0 })`, adds `.sort(...)` when you chose an order, then `.limit(1000).toArray()` and `emit(rows)`. It sets the script name to `<collection> — search`. It is not saved until you save it.
+- **Generated script.** **Use in Export** writes a normal mongosh script into the Script box. The script names the database with `db.getSiblingDB(...)`, calls `find(query, { _id: 0 })`, adds `.sort(...)` when you chose an order, adds `.limit(N)` only when you chose a row limit (all rows by default), then `.toArray()` and `emit(rows)`. It sets the script name to `<collection> — search`. It is not saved until you save it.
 
 It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same job queue as an export, so it waits for a free worker and can be cancelled like a run. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
 
 ## History
 
-**History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run is marked **Excel** or **CSV**, and its file downloads with one click. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
+**History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run has a **Download** menu with Excel (or CSV) and Markdown, and History shows its column count and duration. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
 
 ## Users and groups
 
