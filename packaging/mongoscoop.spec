@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.1.4
+Version:        3.2.0
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,88 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.0-1
+- New: the Shape card has a Summarize tab. Group rows by up to three fields,
+  add Count rows, Sum, Average, Minimum and Maximum metrics, use the Search
+  conditions as a filter, sort and limit the result, preview it, and send the
+  generated read-only script to Export. Date groups use UTC, and week groups
+  start on the day set by the administrator (#61).
+- New: Settings has a Week starts on setting (Monday or Sunday) for summary
+  weeks.
+- New: a finished run has a column picker. Pick the columns, reorder them and
+  rename the headers; the rebuilt Excel, CSV and Markdown downloads use that
+  layout (#59).
+- New: the server has an operations listener on loopback only. It answers
+  /healthz, /readyz and /metrics, with a bearer token required for metrics. It
+  reports run counts, run duration, rows, retry attempts and active jobs (#15).
+- New: Export History has a Schedule run option with Once, Hourly, Daily,
+  Weekly and Monthly repeats and an IANA time zone. Due runs use the same job
+  queue, land in History, and a run skipped because the owner is busy is
+  recorded in the Activity log. The administrator Dashboard shows workers,
+  queue, jobs and schedules, with cancel for schedules (#87).
+- New: every run saves a Markdown copy. One Download menu offers Excel, CSV and
+  Markdown, and History shows the column count and duration for each run (#88).
+- New: the Users table has row actions in a menu, filters, and a cleaner layout
+  (#91).
+- New: the Shape and Search menus (database, collection, sort field, field name
+  and row limit) have a search box that matches any part of a name, with arrow
+  keys, Enter and Escape. The Search row limit is now a choice instead of a
+  fixed 1,000 rows (#77, #80, #81).
+- New: static binary, Docker image and Kubernetes manifests. The image carries
+  mongosh; multi-arch images are built for linux/amd64 and linux/arm64 and
+  pushed to GHCR with provenance, SBOM and a keyless cosign signature. Release
+  packages and the CLI binary are signed with cosign and attested. The host
+  reads /etc/mongoscoop/config.json and 0600 secret files (#14).
+- New: optional encrypted config backups with a user passphrase (AES-256-GCM,
+  PBKDF2-HMAC-SHA256 with 210,000 iterations). Restore asks for the passphrase
+  for an encrypted backup and still offers unencrypted backups (#20).
+- New: startup pre-flight checks fail clearly when mongosh is missing or
+  unsupported, the data folder is not writable, or the port is busy; a port
+  conflict names the process that holds it. /healthz and Settings Diagnostics
+  show mongosh version, data-folder status and port (#29).
+- New: safe export files. A run checks free disk space before it starts, writes
+  to a temporary file and renames on success, deletes partial files on failure,
+  marks interrupted runs failed on startup, removes old orphan temporary files,
+  and History shows the failure reason (#30).
+- New: a corrupt config.json is kept as config.json.broken, the newest readable
+  backup is restored automatically, the recovery is written to the activity
+  log, and startup stops clearly when no backup can be read (#33).
+- New: a run can override the timeout with timeout_seconds in the Export card
+  or API, up to the configurable maximum (default and cap 3600 seconds), and
+  the page shows the remaining time for long runs (#35).
+- New: transient network errors, HTTP 429, 5xx answers and retryable MongoDB
+  errors are retried up to 3 times with exponential backoff and jitter.
+  Retry-After is respected, the run log shows the retry count,
+  app_retry_attempts_total counts retries, and retries can be disabled for one
+  run or for a data source (#36).
+- New: the Activity log is a tamper-evident HMAC-SHA256 chain with seq,
+  prev_hash, hash and a target for each entry. Successful exports, downloads,
+  script changes, run shares, account and group changes, connection tests,
+  signs-in, settings, backups and clears are recorded without passwords,
+  connection strings, tokens or row data. Pruning and Clear leave a signed
+  checkpoint, and audit.head.json anchors the newest entry (#64).
+- New: mongoscoop audit verify checks the chain, checkpoints and head offline,
+  prints a clear result and exits non-zero with the first bad entry when
+  tampered (#64).
+- New: Settings can forward audit events as JSON lines to syslog (UDP, TCP or
+  TLS with CA and client certificate files) or an HTTPS webhook with an
+  optional HMAC signature. Forwarding is off by default, uses a bounded queue
+  with bounded retries, redacts secrets and row data, and never blocks sign-in,
+  exports or admin actions. A Send test event button reports the result (#64).
+- New: Settings has Backup passphrase and Restore passphrase boxes, a
+  Diagnostics card and an Audit forwarding card. Activity shows chain state,
+  checkpoint and forwarding counts.
+- Changed: Shape field paths drop [] from array names and name list types
+  clearly (#79).
+- Changed: the file type is locked while a run is running (#75).
+- CI: new tests cover deployment files, secret files, encrypted backups, config
+  recovery, pre-flight checks, low-disk and failed runs, timeout caps, retries,
+  audit chain integrity, redaction, forwarding and syslog certificate path
+  validation.
+- Docs: README.md and SECURITY.md cover Docker, Kubernetes, config paths,
+  encrypted backups, config recovery, diagnostics, safe exports, retries, audit
+  verification and forwarding, and release signing.
+
 * Tue Dec 22 2026 Ahmed Habeeb <ahmed@localhost> - 3.1.4-1
 - New: a failed run or connection test shows an error kind, a short title and a
   remedy. Technical details and the Activity log keep the raw error, with
