@@ -12,13 +12,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -o /out/mongoscoop ./cmd/mongoscoop
 
 FROM debian:bookworm-slim
-ARG TARGETARCH=amd64
 ARG MONGOSH_VERSION=2.5.0
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl libstdc++6; \
     rm -rf /var/lib/apt/lists/*; \
-    arch="${TARGETARCH}"; \
+    arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
       amd64) mongosh_arch=x64 ;; \
       arm64) mongosh_arch=arm64 ;; \
