@@ -2,7 +2,7 @@
 
 # Multi-stage image: the mongoscoop binary is static (CGO_ENABLED=0), and the
 # runtime image carries mongosh because mongoscoop runs mongosh scripts.
-FROM golang:1.27.5-bookworm AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 COPY go.mod ./
 COPY . .
@@ -11,7 +11,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/mongoscoop ./cmd/mongoscoop
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 ARG MONGOSH_VERSION=2.5.0
 RUN set -eux; \
     apt-get update; \
