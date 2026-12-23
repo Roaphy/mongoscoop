@@ -288,6 +288,63 @@ body {
 
 .row { display: flex; align-items: center; gap: 8px; }
 .row.wrap { flex-wrap: wrap; }
+
+/* A dropdown that can be searched by typing: the original select stays in the
+   page so the rest of the script keeps working, and the search box sits over it. */
+.searchable { position: relative; min-width: 0; flex: 1 1 160px; }
+.searchable.grow { flex: 1 1 auto; }
+.searchable-native { display: none !important; }
+.searchable-input {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 28px 8px 10px;
+}
+.searchable-input:focus { outline: 2px solid #b7dfce; outline-offset: 1px; border-color: #8ec7b0; }
+.searchable-input::placeholder { color: var(--muted); }
+.searchable::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 10px;
+  height: 6px;
+  margin-top: -3px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2363707e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center;
+}
+.searchable-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(16, 34, 28, .14);
+  padding: 4px;
+}
+.searchable-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+  white-space: normal;
+  word-break: break-word;
+}
+.searchable-option:hover, .searchable-option.active { background: var(--accent-soft); color: #0f5a43; }
+.searchable-option.selected { font-weight: 650; }
+.searchable-empty { padding: 6px 8px; color: var(--muted); font-size: 12.5px; }
 .row + .row, .row + .fields, .fields + .row, .row + .status, .field + .row { margin-top: 10px; }
 .details + .row { margin-top: 14px; }
 .mode-row { margin-top: 12px; }
