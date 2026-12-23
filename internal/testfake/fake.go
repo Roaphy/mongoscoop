@@ -66,6 +66,18 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "// mongoscoop summary"):
+		if os.Getenv("FAKE_SUMMARY_SLOW") == "1" {
+			time.Sleep(5 * time.Second)
+			fmt.Println("finally")
+			return 0
+		}
+		if os.Getenv("FAKE_SUMMARY_EMPTY") == "1" {
+			return 0
+		}
+		fmt.Println(columns + `["status","count"]`)
+		fmt.Println(rows + `[{"status":"paid","count":3},{"status":"new","count":1}]`)
+		return 0
 	case strings.Contains(script, "FAKE_SLOW"):
 		time.Sleep(5 * time.Second)
 		fmt.Println("finally")
