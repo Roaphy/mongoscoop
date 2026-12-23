@@ -33,7 +33,7 @@ const (
 	DefaultMaxTimeoutSeconds = 3600
 	DefaultBind              = "127.0.0.1"
 	DefaultPort              = 8787
-	DefaultOpsAddr           = "127.0.0.1:9090"
+	DefaultOpsAddr           = "127.0.0.1:9091"
 
 	// DefaultIdleMinutes signs a browser out after this long without a request.
 	DefaultIdleMinutes = 5

@@ -86,7 +86,7 @@ GUI options:
                     (or set MONGOSCOOP_TOKEN, or MONGOSCOOP_TOKEN_FILE
                     pointing at a 0600 secret file)
   --ops-addr ADDR   loopback address for /healthz, /readyz and /metrics
-                    (default: "ops_addr" in config.json, else 127.0.0.1:9090)
+                    (default: "ops_addr" in config.json, else 127.0.0.1:9091)
   --metrics-token TOKEN  bearer token for /metrics (or set
                     MONGOSCOOP_METRICS_TOKEN or MONGOSCOOP_METRICS_TOKEN_FILE;
                     empty locks /metrics)
@@ -436,7 +436,7 @@ func opsListenAddress(flagAddr string, cfg *config.Config) string {
 func loopbackOpsAddr(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", errors.New("the operations listener needs a loopback address such as 127.0.0.1:9090")
+		return "", errors.New("the operations listener needs a loopback address such as 127.0.0.1:9091")
 	}
 	host, port, err := net.SplitHostPort(raw)
 	if err != nil {
@@ -448,7 +448,7 @@ func loopbackOpsAddr(raw string) (string, error) {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
-		return "", fmt.Errorf("the operations listener must use a loopback address such as 127.0.0.1:9090, not %q", host)
+		return "", fmt.Errorf("the operations listener must use a loopback address such as 127.0.0.1:9091, not %q", host)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 0 || n > 65535 {

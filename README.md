@@ -339,7 +339,7 @@ Without `--out` the CSV goes to stdout and the row count to stderr. Add `--excel
 
 ## Health, readiness and metrics
 
-The server opens a second, loopback-only operations listener at `127.0.0.1:9090` beside the page. It is not mounted on the UI port. `/healthz`, `/readyz` and `/metrics` answer only on this listener; the UI port answers 404 for them.
+The server opens a second, loopback-only operations listener at `127.0.0.1:9091` beside the page. It is not mounted on the UI port. `/healthz`, `/readyz` and `/metrics` answer only on this listener; the UI port answers 404 for them.
 
 - `GET /healthz` is the unauthenticated liveness check. It answers 200 with `ok`, the detected `mongosh` version, the data-folder status and the listening port. It answers 503 with the failing check when `mongosh` or the data folder is no longer usable. Use it only from loopback or a pod-local probe.
 - `GET /readyz` answers 200 `ready` when the data folder is available and writable. Otherwise it answers 503 `not ready: ...` without exposing a path or secret.
@@ -354,7 +354,7 @@ Metrics exposed:
 - `app_active_jobs`: jobs queued or running now.
 
 ```bash
-curl -H "Authorization: Bearer $MONGOSCOOP_METRICS_TOKEN" http://127.0.0.1:9090/metrics
+curl -H "Authorization: Bearer $MONGOSCOOP_METRICS_TOKEN" http://127.0.0.1:9091/metrics
 ```
 
 Change the operations address with `"ops_addr"` in `config.json`, `--ops-addr`, or `MONGOSCOOP_OPS_ADDR`. `--ops-addr` and `MONGOSCOOP_OPS_ADDR` win over the config value, and the config value wins over the default. A public or non-loopback address is refused at startup.
@@ -376,7 +376,7 @@ Keep both the UI and `/metrics` off public routes. Put the UI behind an administ
 | `the job queue is full` or `the job waited too long in the queue` | Wait a moment and run again, or raise **Queue limit** and **Queue wait seconds** in Settings. |
 | `The run was cancelled` | Press **Run and make the file** again, or make the script smaller if it takes too long. |
 | `refusing to listen on ... default admin / admin login` | Set the admin password first with `mongoscoop passwd`, or start with `--token` or `MONGOSCOOP_TOKEN`. |
-| `the operations listener must use a loopback address` | Set `ops_addr` (or `--ops-addr` / `MONGOSCOOP_OPS_ADDR`) to `127.0.0.1:9090` or `[::1]:9090`. |
+| `the operations listener must use a loopback address` | Set `ops_addr` (or `--ops-addr` / `MONGOSCOOP_OPS_ADDR`) to `127.0.0.1:9091` or `[::1]:9091`. |
 | `Connection refused`, `No such host` or `Server selection timed out` | Check the host, port and network path. Make sure the MongoDB server is running and accepts connections from this machine (check its `bindIp` and firewall). |
 | `SSL`, `TLS` or `certificate` error | Enable TLS with the right connection option (`tls=true` or `ssl=true`), use the host name in the server certificate, and set `tlsCAFile` for a private CA. Do not turn off certificate checks. |
 | The page does not load | Run `journalctl -u mongoscoop -n 30 --no-pager` and check `bind` and `port`. |

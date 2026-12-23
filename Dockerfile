@@ -42,9 +42,9 @@ RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/mongoscoop \
 
 USER mongoscoop
 ENV MONGOSCOOP_HOME=/var/lib/mongoscoop
-EXPOSE 8787 9090
+EXPOSE 8787 9091
 VOLUME ["/var/lib/mongoscoop"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:9090/healthz || exit 1
+    CMD curl -fsS http://127.0.0.1:9091/healthz || exit 1
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["gui", "--open=false", "--config", "/var/lib/mongoscoop/config.json"]

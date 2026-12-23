@@ -11,7 +11,7 @@ data:
       "mongosh_bin": "/usr/local/bin/mongosh",
       "bind": "0.0.0.0",
       "port": 8787,
-      "ops_addr": "127.0.0.1:9090",
+      "ops_addr": "127.0.0.1:9091",
       "timeout_seconds": 300,
       "max_timeout_seconds": 3600,
       "max_workers": 2,
