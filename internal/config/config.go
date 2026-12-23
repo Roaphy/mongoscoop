@@ -28,11 +28,12 @@ import (
 const Version = "3.1.4"
 
 const (
-	DefaultMongoshBin     = "mongosh"
-	DefaultTimeoutSeconds = 300
-	DefaultBind           = "127.0.0.1"
-	DefaultPort           = 8787
-	DefaultOpsAddr        = "127.0.0.1:9090"
+	DefaultMongoshBin        = "mongosh"
+	DefaultTimeoutSeconds    = 300
+	DefaultMaxTimeoutSeconds = 3600
+	DefaultBind              = "127.0.0.1"
+	DefaultPort              = 8787
+	DefaultOpsAddr           = "127.0.0.1:9090"
 
 	// DefaultIdleMinutes signs a browser out after this long without a request.
 	DefaultIdleMinutes = 5
@@ -132,6 +133,10 @@ type Connection struct {
 	PasswordEnc string `json:"password_enc,omitempty"`
 	URIEnc      string `json:"uri_enc,omitempty"`
 
+	// RetryDisabled turns off automatic retries for transient failures on this
+	// data source, even when the run asks for retries.
+	RetryDisabled bool `json:"retry_disabled,omitempty"`
+
 	// ReadOnly stops every write from this connection, even when the login
 	// itself may write. The runner puts a guard in front of each script.
 	// Writing is not supported for now, so normalize turns it on for every
@@ -204,12 +209,13 @@ type User struct {
 
 // Config is the whole state file.
 type Config struct {
-	Version        int          `json:"version"`
-	MongoshBin     string       `json:"mongosh_bin"`
-	TimeoutSeconds int          `json:"timeout_seconds"`
-	Connections    []Connection `json:"connections"`
-	Scripts        []Script     `json:"scripts"`
-	Users          []User       `json:"users,omitempty"`
+	Version           int          `json:"version"`
+	MongoshBin        string       `json:"mongosh_bin"`
+	TimeoutSeconds    int          `json:"timeout_seconds"`
+	MaxTimeoutSeconds int          `json:"max_timeout_seconds"`
+	Connections       []Connection `json:"connections"`
+	Scripts           []Script     `json:"scripts"`
+	Users             []User       `json:"users,omitempty"`
 
 	// Bind and Port are where the browser UI listens. They live here so a
 	// packaged install is moved to 0.0.0.0 or another port by editing this file
@@ -255,6 +261,22 @@ type Config struct {
 	// AuditDays is how long the audit log is kept. 0 keeps everything.
 	AuditDays int `json:"audit_days"`
 
+	// Audit forwarding is off by default. A syslog target uses TCP (or TLS
+	// when AuditSyslogTLS is set); a webhook URL is sealed on disk like a data
+	// source password. Plain HTTP needs the explicit AuditWebhookAllowHTTP
+	// opt-in.
+	AuditForwardEnabled   bool   `json:"audit_forward_enabled,omitempty"`
+	AuditSyslogAddr       string `json:"audit_syslog_addr,omitempty"`
+	AuditSyslogTLS        bool   `json:"audit_syslog_tls,omitempty"`
+	AuditSyslogCAFile     string `json:"audit_syslog_ca_file,omitempty"`
+	AuditSyslogCertFile   string `json:"audit_syslog_cert_file,omitempty"`
+	AuditSyslogKeyFile    string `json:"audit_syslog_key_file,omitempty"`
+	AuditWebhookURL       string `json:"audit_webhook_url,omitempty"`
+	AuditWebhookURLEnc    string `json:"audit_webhook_url_enc,omitempty"`
+	AuditWebhookSecret    string `json:"audit_webhook_secret,omitempty"`
+	AuditWebhookSecretEnc string `json:"audit_webhook_secret_enc,omitempty"`
+	AuditWebhookAllowHTTP bool   `json:"audit_webhook_allow_http,omitempty"`
+
 	// MaxRows refuses a run with more rows than this. 0 means no limit.
 	MaxRows int `json:"max_rows"`
 
@@ -292,6 +314,7 @@ func Default() *Config {
 		Version:             1,
 		MongoshBin:          DefaultMongoshBin,
 		TimeoutSeconds:      DefaultTimeoutSeconds,
+		MaxTimeoutSeconds:   DefaultMaxTimeoutSeconds,
 		Connections:         []Connection{},
 		Scripts:             []Script{},
 		Users:               []User{},
@@ -348,6 +371,15 @@ func Dir() (string, error) {
 
 // Path is the default config file.
 func Path() (string, error) {
+	if explicit := strings.TrimSpace(os.Getenv("MONGOSCOOP_CONFIG")); explicit != "" {
+		return filepath.Clean(explicit), nil
+	}
+	if strings.TrimSpace(os.Getenv("MONGOSCOOP_HOME")) == "" {
+		const hostConfig = "/etc/mongoscoop/config.json"
+		if info, err := os.Stat(hostConfig); err == nil && !info.IsDir() {
+			return hostConfig, nil
+		}
+	}
 	dir, err := Dir()
 	if err != nil {
 		return "", err
@@ -377,15 +409,15 @@ func Load(path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("cannot read %s: %w", path, err)
 	}
-	if err := json.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("%s is not valid JSON: %w", path, err)
+	loaded, err := parseConfig(data, path)
+	if err == nil {
+		return loaded, nil
 	}
-	cfg.path = path
-	if err := cfg.unseal(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	recovered, recErr := recoverConfig(path, data, err)
+	if recErr != nil {
+		return nil, recErr
 	}
-	cfg.normalize()
-	return cfg, nil
+	return recovered, nil
 }
 
 // Path is the file Save writes.
@@ -405,6 +437,12 @@ func (c *Config) normalize() {
 	}
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = DefaultTimeoutSeconds
+	}
+	if c.MaxTimeoutSeconds <= 0 {
+		c.MaxTimeoutSeconds = DefaultMaxTimeoutSeconds
+	}
+	if c.MaxTimeoutSeconds > 3600 {
+		c.MaxTimeoutSeconds = 3600
 	}
 	if strings.TrimSpace(c.Bind) == "" {
 		c.Bind = DefaultBind
@@ -452,6 +490,12 @@ func (c *Config) normalize() {
 		c.MaxPerUser = DefaultMaxPerUser
 	}
 	c.CompanyName = strings.TrimSpace(c.CompanyName)
+	c.AuditSyslogAddr = strings.TrimSpace(c.AuditSyslogAddr)
+	c.AuditSyslogCAFile = strings.TrimSpace(c.AuditSyslogCAFile)
+	c.AuditSyslogCertFile = strings.TrimSpace(c.AuditSyslogCertFile)
+	c.AuditSyslogKeyFile = strings.TrimSpace(c.AuditSyslogKeyFile)
+	c.AuditWebhookURL = strings.TrimSpace(c.AuditWebhookURL)
+	c.AuditWebhookSecret = strings.TrimSpace(c.AuditWebhookSecret)
 	c.WeekStart = NormalizeWeekStart(c.WeekStart)
 	if c.Connections == nil {
 		c.Connections = []Connection{}

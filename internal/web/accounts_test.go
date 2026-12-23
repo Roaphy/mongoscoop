@@ -657,12 +657,12 @@ func TestActivityLogCSVExport(t *testing.T) {
 	if len(rows) < 3 {
 		t.Fatalf("the CSV has too few lines: %q", recorder.Body.String())
 	}
-	if strings.Join(rows[0], ",") != "When,Who,What,Detail" {
+	if len(rows[0]) < 4 || strings.Join(rows[0][:4], ",") != "When,Who,What,Detail" {
 		t.Errorf("CSV head = %v", rows[0])
 	}
 	for _, row := range rows[1:] {
-		if len(row) != 4 {
-			t.Fatalf("a CSV line does not have 4 parts: %v", row)
+		if len(row) != len(rows[0]) || len(row) < 8 || row[4] == "" || row[7] == "" {
+			t.Fatalf("a CSV line lacks chain columns: %v", row)
 		}
 	}
 	joined := recorder.Body.String()

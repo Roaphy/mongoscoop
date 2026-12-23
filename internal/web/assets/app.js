@@ -144,6 +144,8 @@ function setBusy(busy) {
   // The file type is fixed for the run in flight, so lock it until the run
   // ends or is cancelled.
   byId("run-format").disabled = busy;
+  byId("run-timeout").disabled = busy;
+  byId("run-retry").disabled = busy;
 }
 
 function option(value, label) {
@@ -456,6 +458,7 @@ async function loadState(connectionId, scriptId) {
   state.version = data.version || "";
   state.lastBackup = data.last_backup || "";
   state.backups = Array.isArray(data.backups) ? data.backups : [];
+  state.diagnostics = data.diagnostics || null;
   state.mustChange = Boolean(data.must_change_password);
   state.settings = {
     idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
@@ -466,7 +469,17 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    auditForwardEnabled: Boolean(data.audit_forward_enabled),
+    auditSyslogAddr: data.audit_syslog_addr || "",
+    auditSyslogTLS: Boolean(data.audit_syslog_tls),
+    auditSyslogCAFile: data.audit_syslog_ca_file || "",
+    auditSyslogCertFile: data.audit_syslog_cert_file || "",
+    auditSyslogKeyFile: data.audit_syslog_key_file || "",
+    auditWebhookURL: data.audit_webhook_url || "",
+    auditWebhookSecretSet: Boolean(data.audit_webhook_secret_set),
+    auditWebhookAllowHTTP: Boolean(data.audit_webhook_allow_http),
     timeoutSeconds: Number.isFinite(data.timeout_seconds) && data.timeout_seconds > 0 ? data.timeout_seconds : 300,
+    maxTimeoutSeconds: Number.isFinite(data.max_timeout_seconds) && data.max_timeout_seconds > 0 ? data.max_timeout_seconds : 3600,
     maxWorkers: Number.isFinite(data.max_workers) && data.max_workers > 0 ? data.max_workers : 1,
     queueLimit: Number.isFinite(data.queue_limit) && data.queue_limit > 0 ? data.queue_limit : 4,
     maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
@@ -820,6 +833,7 @@ function openSourceForm(id) {
   // Read only is not a choice for now: the box is always ticked, for a saved
   // source and for a new one, and the server forces it on a save too.
   byId("conn-readonly").checked = true;
+  byId("conn-retry-disabled").checked = Boolean(connection && connection.retry_disabled);
 
   // The saved connection string comes back with its password masked, so both
   // views show what is stored instead of an empty box.
@@ -875,6 +889,7 @@ function sourcePayload() {
     mode,
     groups: pickedConnectionGroups(),
     read_only: true,
+    retry_disabled: byId("conn-retry-disabled").checked,
   };
 }
 
@@ -1302,6 +1317,12 @@ function renderHistory() {
 
     const name = document.createElement("td");
     name.textContent = run.label || run.connection || "query";
+    if (run.status === "failed") {
+      const badge = document.createElement("div");
+      badge.className = "hint";
+      badge.textContent = "Failed: " + (run.failure_reason || "the run did not finish");
+      name.append(badge);
+    }
     row.append(name);
 
     if (admin) {
@@ -2144,7 +2165,8 @@ function renderBackupPicks() {
       const option = document.createElement("option");
       option.value = item.name;
       const when = formatStamp(item.at || "");
-      option.textContent = when ? when + " — " + item.name : item.name;
+      const lock = item.encrypted ? " (encrypted)" : "";
+      option.textContent = (when ? when + " — " : "") + item.name + lock;
       pick.append(option);
     }
   }
@@ -2153,9 +2175,35 @@ function renderBackupPicks() {
   if (button) button.disabled = !pick.value;
 }
 
+function renderDiagnostics() {
+  if (!state.me.isAdmin) return;
+  const report = state.diagnostics;
+  const status = byId("diagnostics-status");
+  if (!status) return;
+  if (!report) {
+    status.textContent = "No diagnostics result yet.";
+    status.className = "status";
+    return;
+  }
+  status.textContent = report.ok ? "All checks passed." : "A check needs attention.";
+  status.className = report.ok ? "status good" : "status bad";
+  byId("diagnostics-mongosh").textContent = report.mongosh_ok
+    ? report.mongosh_version + " (" + report.mongosh_bin + ")"
+    : (report.mongosh_error || "not available");
+  byId("diagnostics-datadir").textContent = report.data_dir_ok
+    ? "writable (" + report.data_dir + ")"
+    : (report.data_dir_error || "not writable");
+  if (report.port > 0) {
+    byId("diagnostics-port").textContent = report.port + " (" + (report.port_status || (report.port_ok ? "ok" : "not available")) + ")" + (report.port_holder ? " — " + report.port_holder : "");
+  } else {
+    byId("diagnostics-port").textContent = "not checked";
+  }
+}
+
 function renderSettings() {
   if (!state.me.isAdmin) return;
   const settings = state.settings;
+  renderDiagnostics();
   byId("settings-idle").value = String(settings.idleMinutes);
   byId("settings-attempts").value = String(settings.signinAttempts);
   byId("settings-lock").value = String(settings.signinLockMinutes || 15);
@@ -2166,12 +2214,25 @@ function renderSettings() {
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
   byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
+  byId("settings-max-timeout").value = String(settings.maxTimeoutSeconds || 3600);
+  byId("run-timeout").max = String(settings.maxTimeoutSeconds || 3600);
+  byId("run-timeout").placeholder = "Default (" + (settings.timeoutSeconds || 300) + ")";
   byId("settings-workers").value = String(settings.maxWorkers || 1);
   byId("settings-queue").value = String(settings.queueLimit || 4);
   byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
   byId("settings-peruser").value = String(settings.maxPerUser || 1);
   byId("settings-week-start").value = settings.weekStart || "monday";
   byId("settings-audit").value = String(settings.auditDays);
+  byId("settings-audit-forward").checked = settings.auditForwardEnabled;
+  byId("settings-audit-syslog").value = settings.auditSyslogAddr;
+  byId("settings-audit-syslog-tls").checked = settings.auditSyslogTLS;
+  byId("settings-audit-syslog-ca").value = settings.auditSyslogCAFile;
+  byId("settings-audit-syslog-cert").value = settings.auditSyslogCertFile;
+  byId("settings-audit-syslog-key").value = settings.auditSyslogKeyFile;
+  byId("settings-audit-webhook").value = settings.auditWebhookURL;
+  byId("settings-audit-webhook-secret").value = "";
+  byId("settings-audit-webhook-secret").placeholder = settings.auditWebhookSecretSet ? "saved — leave empty to keep" : "optional";
+  byId("settings-audit-webhook-http").checked = settings.auditWebhookAllowHTTP;
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
     : "kept for ever";
@@ -2184,10 +2245,14 @@ async function loadAudit() {
   try {
     const log = await api("/api/audit");
     state.audit = log.entries || [];
+    state.auditChain = log.chain || null;
+    state.auditForwarding = log.forwarding || null;
   } catch (err) {
     // A password change is still owed, so the server refuses the log. The page
     // keeps working and the next visit reads the log again.
     state.audit = [];
+    state.auditChain = null;
+    state.auditForwarding = null;
   }
   renderAudit();
 }
@@ -2198,7 +2263,26 @@ function renderAudit() {
   if (!state.me.isAdmin) return;
   const table = byId("audit-table");
   table.replaceChildren();
-  const labels = ["When", "Who", "What", "Detail"];
+  const chain = state.auditChain;
+  if (chain) {
+    const chainStatus = byId("audit-chain-status");
+    chainStatus.textContent = chain.ok
+      ? "Chain verified: " + chain.entries + " entries" + (chain.last_seq ? " (newest seq " + chain.last_seq + ")" : "") + "."
+      : "Chain check failed: " + (chain.problem || "unknown problem");
+    chainStatus.className = chain.ok ? "status good" : "status bad";
+    byId("audit-chain-state").textContent = chain.checkpoint ? "checkpoint seq " + chain.checkpoint.seq : "chain from seq 1";
+  }
+  const fwd = state.auditForwarding;
+  if (fwd) {
+    const parts = [fwd.enabled ? "Forwarding is on" : "Forwarding is off"];
+    parts.push("delivered " + (fwd.delivered || 0));
+    if (fwd.failed) parts.push("failed " + fwd.failed);
+    if (fwd.dropped) parts.push("dropped " + fwd.dropped);
+    parts.push("queue " + (fwd.queue_length || 0) + "/" + (fwd.queue_capacity || 0));
+    if (fwd.last_error) parts.push("last error: " + fwd.last_error);
+    byId("audit-forwarding-status").textContent = parts.join(" · ");
+  }
+  const labels = ["Seq", "When", "Who", "What", "Target", "Detail", "Hash"];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
   for (const label of labels) {
@@ -2220,6 +2304,9 @@ function renderAudit() {
   }
   for (const entry of state.audit) {
     const row = document.createElement("tr");
+    const seq = document.createElement("td");
+    seq.textContent = entry.seq ? String(entry.seq) : "—";
+    row.append(seq);
     const when = document.createElement("td");
     when.textContent = formatDate(entry.at);
     row.append(when);
@@ -2229,10 +2316,18 @@ function renderAudit() {
     const what = document.createElement("td");
     what.textContent = entry.action || "—";
     row.append(what);
+    const target = document.createElement("td");
+    target.textContent = entry.target || "—";
+    row.append(target);
     const detail = document.createElement("td");
     detail.className = "hint";
     detail.textContent = entry.detail || "";
     row.append(detail);
+    const hash = document.createElement("td");
+    hash.className = "hint";
+    hash.title = entry.hash || "";
+    hash.textContent = entry.hash ? entry.hash.slice(0, 12) + "…" : "—";
+    row.append(hash);
     body.append(row);
   }
   table.append(body);
@@ -2746,11 +2841,19 @@ function describeJob(job) {
     return (shape ? "Shape read queued" : "Queued") + place + "…";
   }
   if (job.state === "cancelling") return shape ? "Cancelling the shape read…" : "Cancelling the run…";
+  if (job.phase === "retrying") {
+    return "Retrying after a transient error" + (job.retry_count ? " (" + job.retry_count + "/3)" : "") + "…";
+  }
   if (job.phase === "building") {
     return "Building the file" + (job.rows ? " (" + job.rows + " rows)" : "") + "…";
   }
   if (job.phase === "saving") return "Saving the file…";
-  return shape ? "Reading the shape…" : "Running the script…";
+  let text = shape ? "Reading the shape…" : "Running the script…";
+  if (!shape && job.timeout_seconds > 0 && job.state === "running") {
+    const left = Math.max(0, Math.ceil((job.remaining_ms || 0) / 1000));
+    if (job.remaining_ms !== undefined) text = text.replace("…", " (" + left + "s left)…");
+  }
+  return text;
 }
 
 // attachActiveJob shows a job that was already live when the page opened, or
@@ -2896,7 +2999,7 @@ byId("run").addEventListener("click", async () => {
   hideRunCancel();
   let attached = false;
   try {
-    const first = await api("/api/run", {
+    const runBody = {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
@@ -2905,9 +3008,22 @@ byId("run").addEventListener("click", async () => {
       // The first printed line names the columns, so the file gets real names
       // and not column_1, column_2.
       text_header: true,
+      script_id: editing.scriptId || "",
+      retry: byId("run-retry").checked,
       // Ask for the job id at once; the page polls the job for progress.
       async: true
-    });
+    };
+    const timeoutText = byId("run-timeout").value.trim();
+    if (timeoutText !== "") {
+      const timeoutValue = Number(timeoutText);
+      const maxTimeout = state.settings.maxTimeoutSeconds || 3600;
+      if (!Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > maxTimeout) {
+        setStatus(byId("run-status"), "The run timeout must be a whole number from 1 to " + maxTimeout + " seconds.", "bad");
+        return;
+      }
+      runBody.timeout_seconds = timeoutValue;
+    }
+    const first = await api("/api/run", runBody);
     const result = first.accepted && first.job_id
       ? await waitForJobResult(first.job_id)
       : first;
@@ -2978,6 +3094,7 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-queue", 1, 100, "The queue limit"),
     wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
     wholeNumber("settings-timeout", 1, 3600, "The run timeout"),
+    wholeNumber("settings-max-timeout", 1, 3600, "The maximum run timeout"),
     wholeNumber("settings-peruser", 1, 16, "The jobs per account"),
     wholeNumber("settings-audit", 0, 3650, "The activity log days")
   ];
@@ -2987,10 +3104,14 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, perUser, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
+  if (maxTimeout < timeout) {
+    setStatus(status, "The maximum run timeout must be at least the default run timeout.", "bad");
+    return;
+  }
   const previousWeekStart = state.settings.weekStart;
   try {
-    await api("/api/settings", {
+    const settingsPayload = {
       idle_minutes: idle,
       signin_attempts: attempts,
       signin_lock_minutes: lock,
@@ -2999,6 +3120,7 @@ byId("settings-save").addEventListener("click", async () => {
       preview_rows: preview,
       max_rows: maxRows,
       timeout_seconds: timeout,
+      max_timeout_seconds: maxTimeout,
       max_workers: workers,
       queue_limit: queueLimit,
       max_queue_wait_seconds: queueWait,
@@ -3006,8 +3128,19 @@ byId("settings-save").addEventListener("click", async () => {
       audit_days: audit,
       company_name: byId("settings-company").value.trim(),
       help_email: byId("settings-help").value.trim(),
-      week_start: byId("settings-week-start").value
-    });
+      week_start: byId("settings-week-start").value,
+      audit_forward_enabled: byId("settings-audit-forward").checked,
+      audit_syslog_addr: byId("settings-audit-syslog").value.trim(),
+      audit_syslog_tls: byId("settings-audit-syslog-tls").checked,
+      audit_syslog_ca_file: byId("settings-audit-syslog-ca").value.trim(),
+      audit_syslog_cert_file: byId("settings-audit-syslog-cert").value.trim(),
+      audit_syslog_key_file: byId("settings-audit-syslog-key").value.trim(),
+      audit_webhook_url: byId("settings-audit-webhook").value.trim(),
+      audit_webhook_allow_http: byId("settings-audit-webhook-http").checked
+    };
+    const auditSecret = byId("settings-audit-webhook-secret").value;
+    if (auditSecret !== "") settingsPayload.audit_webhook_secret = auditSecret;
+    await api("/api/settings", settingsPayload);
     await loadState(editing.connectionId, editing.scriptId);
     if (state.settings.weekStart !== previousWeekStart) {
       renderSummary();
@@ -3039,14 +3172,16 @@ byId("settings-backup").addEventListener("click", async () => {
   const status = byId("backup-status");
   setStatus(status, "Copying…");
   try {
-    const answer = await api("/api/backup", {});
+    const passphrase = byId("backup-passphrase").value;
+    const answer = await api("/api/backup", passphrase ? { passphrase } : {});
     if (answer.at) state.lastBackup = answer.at;
     if (answer.path) {
       const name = answer.path.split(/[\\/]/).pop();
-      state.backups = [{ name, at: answer.at || state.lastBackup || "" }, ...(state.backups || []).filter((b) => b.name !== name)];
+      state.backups = [{ name, at: answer.at || state.lastBackup || "", encrypted: Boolean(answer.encrypted) }, ...(state.backups || []).filter((b) => b.name !== name)];
     }
+    byId("backup-passphrase").value = "";
     renderLastBackup();
-    setStatus(status, "Saved a copy: " + answer.path, "good");
+    setStatus(status, "Saved a copy" + (answer.encrypted ? " (encrypted)" : "") + ": " + answer.path, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -3064,11 +3199,34 @@ byId("settings-restore").addEventListener("click", async () => {
   const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nEvery account, data source and setting returns to that moment, and everyone is signed out. The config that is live now is kept as a new backup first.";
   if (!window.confirm(ask)) return;
   setStatus(status, "Restoring…");
+  const restorePassphrase = byId("backup-restore-passphrase").value;
   try {
-    await api("/api/backup/restore", { name });
+    await api("/api/backup/restore", restorePassphrase ? { name, passphrase: restorePassphrase } : { name });
     // The restore ends every session, this one too. The sign-in page takes
     // the next step, with the password from the restored backup.
     window.location.href = "/login";
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("settings-audit-test").addEventListener("click", async () => {
+  const status = byId("settings-audit-status");
+  setStatus(status, "Sending a test event…");
+  try {
+    await api("/api/audit/forward/test", {});
+    setStatus(status, "The test event was sent.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("diagnostics-refresh").addEventListener("click", async () => {
+  const status = byId("diagnostics-status");
+  setStatus(status, "Checking…");
+  try {
+    state.diagnostics = await api("/api/diagnostics", {});
+    renderDiagnostics();
   } catch (error) {
     setStatus(status, error.message, "bad");
   }

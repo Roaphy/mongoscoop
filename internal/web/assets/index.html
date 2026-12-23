@@ -257,6 +257,10 @@
           <button id="run" class="primary big" type="button">Run and make the file</button>
           <button id="run-cancel" class="danger ghost hidden" type="button">Cancel run</button>
         </div>
+        <div class="row wrap">
+          <label class="inline-field">Run timeout (seconds)<input id="run-timeout" type="number" min="1" max="3600" placeholder="Default" inputmode="numeric" /></label>
+          <label class="checkbox"><input id="run-retry" type="checkbox" checked /> Retry transient failures</label>
+        </div>
         <div class="row wrap schedule-row">
           <span class="hint">Schedule for later</span>
           <input id="run-schedule-at" type="datetime-local" aria-label="Run at" />
@@ -401,6 +405,10 @@
           <label class="checkbox"><input id="conn-readonly" type="checkbox" checked disabled /> Read only</label>
           <span class="hint">Every data source is read only for now. Scripts can only read; write commands are stopped here, even when the MongoDB login can write.</span>
         </div>
+        <div class="field">
+          <label class="checkbox"><input id="conn-retry-disabled" type="checkbox" /> Disable automatic retries</label>
+          <span class="hint">When ticked, runs on this data source stop after the first transient network, rate-limit or server error.</span>
+        </div>
 
         <div class="row wrap form-actions">
           <button id="conn-save" class="primary" type="button">Save data source</button>
@@ -459,11 +467,20 @@
 
       <section class="card">
         <header class="card-head">
+          <h3>Chain and forwarding</h3>
+          <span id="audit-chain-state" class="hint"></span>
+        </header>
+        <p id="audit-chain-status" class="status"></p>
+        <p id="audit-forwarding-status" class="hint form-hint"></p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
           <h3>What happened</h3>
           <span class="hint" id="audit-note"></span>
         </header>
         <div class="table-wrap"><table id="audit-table"></table></div>
-        <p class="hint form-hint">Each line gives the time, the account, what it did and on what. How long the log is kept is set in <strong>Settings</strong>.</p>
+        <p class="hint form-hint">Each line gives its sequence in the hash chain, the time, the account, what it did and on what. How long the log is kept is set in <strong>Settings</strong>.</p>
       </section>
     </section>
 
@@ -531,6 +548,7 @@
           <label>Queue limit<input id="settings-queue" type="number" min="1" max="100" inputmode="numeric" /></label>
           <label>Queue wait seconds<input id="settings-queuewait" type="number" min="1" max="600" inputmode="numeric" /></label>
           <label>Run timeout seconds<input id="settings-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>
+          <label>Max run timeout seconds<input id="settings-max-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>
           <label>Jobs per account<input id="settings-peruser" type="number" min="1" max="16" inputmode="numeric" /></label>
         </div>
         <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
@@ -545,17 +563,62 @@
           <h3>Backup</h3>
           <span class="hint">the config file, as it is now</span>
         </header>
+        <div class="fields">
+          <label>Backup passphrase (optional)<input id="backup-passphrase" type="password" autocomplete="new-password" /><span class="hint">Leave empty for an unencrypted backup. With a passphrase the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span></label>
+        </div>
         <div class="row wrap form-actions">
           <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
         </div>
         <p class="hint form-hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</p>
         <p id="backup-last" class="hint form-hint"></p>
+        <div class="fields">
+          <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="off" placeholder="For an encrypted backup" /></label>
+        </div>
         <div class="row wrap form-actions">
           <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
           <button id="settings-restore" class="ghost" type="button">Restore backup</button>
         </div>
         <p class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
         <p id="backup-status" class="status"></p>
+      </section>
+
+      <section class="card" id="audit-forward-card">
+        <header class="card-head">
+          <h3>Audit forwarding</h3>
+          <span class="hint">optional JSON lines for syslog or an HTTPS webhook; off by default</span>
+        </header>
+        <div class="fields">
+          <label class="checkbox"><input id="settings-audit-forward" type="checkbox" /> Forward audit events to syslog or a webhook</label>
+          <label>Syslog address<input id="settings-audit-syslog" placeholder="syslog.example.com:6514 (TCP), udp://host:514 for UDP" autocomplete="off" /></label>
+          <label class="checkbox"><input id="settings-audit-syslog-tls" type="checkbox" /> Use TLS for syslog</label>
+          <label>Syslog CA file<input id="settings-audit-syslog-ca" placeholder="/etc/mongoscoop/syslog-ca.pem" autocomplete="off" /></label>
+          <label>Syslog client certificate<input id="settings-audit-syslog-cert" placeholder="optional PEM file" autocomplete="off" /></label>
+          <label>Syslog client key<input id="settings-audit-syslog-key" placeholder="optional PEM file" autocomplete="off" /></label>
+          <label class="wide">Webhook URL<input id="settings-audit-webhook" placeholder="https://siem.example.com/audit" spellcheck="false" autocomplete="off" /></label>
+          <label>Webhook HMAC secret<input id="settings-audit-webhook-secret" type="password" placeholder="optional; leave empty to keep" autocomplete="new-password" /></label>
+          <label class="checkbox"><input id="settings-audit-webhook-http" type="checkbox" /> Allow plain HTTP webhook (not recommended)</label>
+        </div>
+        <p class="hint form-hint">Events stay in the local log even when forwarding fails. Outbound events contain the actor, time, action, target, non-secret metadata and chain hashes; passwords, connection strings, tokens and row values are redacted. TLS verification stays on unless a plain HTTP URL is explicitly allowed.</p>
+        <div class="row wrap form-actions">
+          <button id="settings-audit-test" class="ghost" type="button">Send test event</button>
+        </div>
+        <p id="settings-audit-status" class="status"></p>
+      </section>
+
+      <section class="card" id="diagnostics-card">
+        <header class="card-head">
+          <h3>Diagnostics</h3>
+          <span class="hint">pre-flight checks for mongosh, data folder and port</span>
+        </header>
+        <div id="diagnostics-list" class="diagnostics-list">
+          <p id="diagnostics-status" class="status"></p>
+          <p>mongosh: <strong id="diagnostics-mongosh">checking…</strong></p>
+          <p>Data folder: <strong id="diagnostics-datadir">checking…</strong></p>
+          <p>Port: <strong id="diagnostics-port">checking…</strong></p>
+        </div>
+        <div class="row wrap form-actions">
+          <button id="diagnostics-refresh" class="ghost" type="button">Check again</button>
+        </div>
       </section>
     </section>
 

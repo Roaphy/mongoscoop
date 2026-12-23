@@ -181,6 +181,26 @@ func (c *Config) unseal() error {
 			}
 		}
 	}
+	if c.AuditWebhookURLEnc != "" {
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if c.AuditWebhookURL, err = open(key, c.AuditWebhookURLEnc); err != nil {
+			return err
+		}
+	}
+	if c.AuditWebhookSecretEnc != "" {
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if c.AuditWebhookSecret, err = open(key, c.AuditWebhookSecretEnc); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -212,6 +232,28 @@ func (c *Config) sealFields() error {
 			}
 			conn.URIString = ""
 		}
+	}
+	if c.AuditWebhookURL != "" {
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if c.AuditWebhookURLEnc, err = seal(key, c.AuditWebhookURL); err != nil {
+			return err
+		}
+		c.AuditWebhookURL = ""
+	}
+	if c.AuditWebhookSecret != "" {
+		if key == nil {
+			if key, err = loadKey(c.path); err != nil {
+				return err
+			}
+		}
+		if c.AuditWebhookSecretEnc, err = seal(key, c.AuditWebhookSecret); err != nil {
+			return err
+		}
+		c.AuditWebhookSecret = ""
 	}
 	return nil
 }

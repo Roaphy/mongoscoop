@@ -73,6 +73,33 @@ chmod +x ./mongoscoop
 
 It listens on `http://127.0.0.1:8787` by default. It keeps its config in `~/.config/mongoscoop` on Linux unless `MONGOSCOOP_HOME` is set. On a machine with no desktop, run `./mongoscoop --open=false`. Run `mongoscoop --help` to see all options.
 
+### Docker and containers
+
+The image carries the static `mongoscoop` binary and `mongosh`. Multi-architecture images (`linux/amd64` and `linux/arm64`) are built on release tags and pushed to GHCR, with build provenance, an SBOM and a keyless cosign signature:
+
+```bash
+docker run -d --name mongoscoop -p 127.0.0.1:8787:8787 \
+  -v mongoscoop-data:/var/lib/mongoscoop \
+  -e MONGOSCOOP_TOKEN_FILE=/run/secrets/token \
+  --mount type=bind,source=$PWD/token,target=/run/secrets/token,readonly \
+  ghcr.io/roaphy/mongoscoop:latest
+```
+
+The image seeds its writable config from `/etc/mongoscoop/config.json` on first start. The example at `deploy/container-config.json` listens on `0.0.0.0:8787` inside the container, so publish it on loopback only (`-p 127.0.0.1:8787:8787`) or put it behind an authenticating TLS proxy. For a local build: `docker build -t mongoscoop .`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop:<tag> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+
+### Kubernetes
+
+`deploy/kubernetes` has a Deployment, Service, ConfigMap, Secret, PVC and kustomization. The ConfigMap seeds `/etc/mongoscoop/config.json`; an init container copies it to the writable data folder. The Secret is projected into private files with mode 0600 inside the pod, and the container reads the login and metrics tokens through `MONGOSCOOP_TOKEN_FILE` and `MONGOSCOOP_METRICS_TOKEN_FILE`. Replace the placeholder values in `secret.yaml` first:
+
+```bash
+kubectl apply -k deploy/kubernetes
+kubectl port-forward svc/mongoscoop 8787:8787
+```
+
+### Host config and secret files
+
+On a host, mongoscoop reads `/etc/mongoscoop/config.json` when it exists (or `MONGOSCOOP_CONFIG` / `--config`). Runtime secrets can be kept in files owned by the service account with mode 0600: set `MONGOSCOOP_TOKEN_FILE` or `MONGOSCOOP_METRICS_TOKEN_FILE` instead of putting the value in the environment or command line. A secret file that other users can read is refused with a clear error. The `secret.key`, `audit.key`, `config.json`, backups and run files are all stored with mode 0600.
+
 ## Upgrade
 
 Install the newer package over the old one. The config, accounts, data sources and history stay in `/var/lib/mongoscoop`.
@@ -112,7 +139,15 @@ gh attestation verify ./mongoscoop-3.1.4-1.el9.x86_64.rpm --repo Roaphy/mongosco
 gh attestation verify ./mongoscoop_3.1.4_amd64.deb --repo Roaphy/mongoscoop
 ```
 
-Use the file names that you downloaded. The check shows where and how the file was built. It does not prove that the file has no bugs. See [SECURITY.md](SECURITY.md) for details.
+Use the file names that you downloaded. Each release file also has a keyless cosign signature bundle (`<file>.bundle`) from the same workflow; verify it with:
+
+```bash
+cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle \
+  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The check shows where and how the file was built. It does not prove that the file has no bugs. See [SECURITY.md](SECURITY.md) for details.
 
 ## First sign-in
 
@@ -178,6 +213,10 @@ Jobs wait in a bounded queue when every worker is busy. **Settings** → **Jobs 
 
 The page starts a run as an async job and shows queue position and progress: queued, running the script, building the file, then saving it. `POST /api/run` with `"async": true` returns `202` and a job id at once; `GET /api/jobs/<id>` gives the job state and, when finished, the same result as a normal run. Without `async`, the request waits for the finished answer as before.
 
+A single run can override the default timeout with **Run timeout (seconds)** in the Export card, or `"timeout_seconds"` on `POST /api/run`. The value is capped by **Max run timeout seconds** in Settings (default and maximum 3600), and the page shows how many seconds remain while a long run is active. Transient network errors, HTTP 429 rate limits, 5xx answers and retryable MongoDB errors are retried up to 3 times with exponential backoff and jitter; the run log shows each retry and `app_retry_attempts_total` counts them. A rate limit's `Retry-After` value is respected. Untick **Retry transient failures** for one run, or tick **Disable automatic retries** on a data source to turn retries off there.
+
+Exports are written atomically through a temporary file and rename. Before a save, mongoscoop checks free disk space against the estimated file size and refuses with a clear message when space is too low. A failed run leaves no partial file, interrupted runs are marked failed on startup, orphaned temporary files older than an hour are cleaned, and **History** shows the failure reason next to the run.
+
 ## Shape: see what a collection holds
 
 MongoDB has no schema to read, so a person who knows tables opens a collection and finds nothing to look at. The **Shape** card on the Export page reads one collection and writes the definition for you: the objects, the fields, the types, the values, and a search built from them.
@@ -237,6 +276,12 @@ The **Active** tick box turns an account off without deleting it. **Unlock now**
 
 ## Security and reliability
 
+**Backups and config recovery.** **Backup** can write a plain `.json` copy or, with a passphrase, an encrypted `.json.enc` file (AES-256-GCM, PBKDF2-HMAC-SHA256 with 210,000 iterations); restoring an encrypted backup asks for the same passphrase. If `config.json` is corrupted on startup, mongoscoop keeps the broken file as `config.json.broken`, restores the newest readable backup automatically and records the recovery in the activity log; startup stops with a clear error when no backup is readable.
+
+**Audit chain and forwarding.** Activity log entries carry a sequence number, target and an HMAC-SHA256 chain (`prev_hash`, `hash`) keyed by `audit.key` (mode 0600, not copied into backups). Pruning and clearing write a signed checkpoint, and the newest hash is anchored in `audit.head.json`. Verify offline with `mongoscoop audit verify --file /var/lib/mongoscoop/audit.json` (the matching `audit.key`, checkpoint and head are read beside it), or `mongoscoop audit verify --config /path/to/config.json`. Administrators can optionally forward redacted JSON events to syslog (UDP, TCP or TLS) or an HTTPS webhook with an optional HMAC signature; forwarding is off by default and never blocks the local log.
+
+**Diagnostics.** Startup runs pre-flight checks: `mongosh` must be present and report a supported version, the data folder must be writable, and a port conflict names the process that holds the port. **Settings → Diagnostics** and `/healthz` show the check results.
+
 The full details are in [SECURITY.md](SECURITY.md). GitHub shows it on the Security tab.
 
 - [Reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)
@@ -250,6 +295,7 @@ The full details are in [SECURITY.md](SECURITY.md). GitHub shows it on the Secur
 - [Safe exports and result files](SECURITY.md#safe-exports-and-result-files)
 - [Activity log](SECURITY.md#activity-log)
 - [Config durability, backup and restore](SECURITY.md#config-durability-backup-and-restore)
+- [Audit chain, verify and forwarding](SECURITY.md#audit-chain-verify-and-forwarding)
 - [Automated checks](SECURITY.md#automated-checks)
 - [Repository and dependency controls](SECURITY.md#repository-and-dependency-controls)
 - [Deployment and compliance](SECURITY.md#deployment-and-compliance)
@@ -295,7 +341,7 @@ Without `--out` the CSV goes to stdout and the row count to stderr. Add `--excel
 
 The server opens a second, loopback-only operations listener at `127.0.0.1:9090` beside the page. It is not mounted on the UI port. `/healthz`, `/readyz` and `/metrics` answer only on this listener; the UI port answers 404 for them.
 
-- `GET /healthz` is the unauthenticated liveness check. It answers 200 `ok`. Use it only from loopback or a pod-local probe.
+- `GET /healthz` is the unauthenticated liveness check. It answers 200 with `ok`, the detected `mongosh` version, the data-folder status and the listening port. It answers 503 with the failing check when `mongosh` or the data folder is no longer usable. Use it only from loopback or a pod-local probe.
 - `GET /readyz` answers 200 `ready` when the data folder is available and writable. Otherwise it answers 503 `not ready: ...` without exposing a path or secret.
 - `GET /metrics` returns Prometheus text format only when the request sends `Authorization: Bearer <token>`. Set the token with `MONGOSCOOP_METRICS_TOKEN` (preferred) or `--metrics-token`. If no token is set, every `/metrics` request gets 401. The page sign-in cookie is never accepted for metrics.
 
@@ -304,7 +350,7 @@ Metrics exposed:
 - `app_export_runs_total`: export runs that started execution.
 - `app_export_duration_seconds`: histogram of export run duration in seconds.
 - `app_export_rows_total`: rows saved by finished runs.
-- `app_retry_attempts_total`: retry attempts after transient failures. It is 0 until the retry path (#36) uses it.
+- `app_retry_attempts_total`: retry attempts after transient failures.
 - `app_active_jobs`: jobs queued or running now.
 
 ```bash
@@ -319,7 +365,9 @@ Keep both the UI and `/metrics` off public routes. Put the UI behind an administ
 
 | Symptom | Fix |
 | --- | --- |
-| `mongosh is not installed or not on PATH` | Run `sudo -u mongoscoop mongosh --version`. If that fails, install `mongodb-mongosh` or set `mongosh_bin` in `/var/lib/mongoscoop/config.json` to its path. |
+| `preflight check failed: mongosh was not found` or `mongosh is not installed or not on PATH` | Startup stops before the page opens. Run `sudo -u mongoscoop mongosh --version`. If that fails, install `mongodb-mongosh` or set `mongosh_bin` to its path in the config. **Settings → Diagnostics** and `/healthz` show the version and data-folder status. |
+| `port is in use by ...` | Another process holds the UI port; the message names the process and PID. Stop it or pick another port with `--port` or `port` in the config. |
+| `not enough free disk space to save this export` | Free space in the data folder, or make the result smaller with a filter or row limit. The failed run is in **History** with this reason. |
 | `Authentication failed` | `authSource` must be where the user was created (often `admin`). Check the user name and password. |
 | `This data source is read only` | mongoscoop blocks writes. Change the script to a read query. Writing is not supported. |
 | `not authorized ... to execute command` | The MongoDB login lacks the right for that database or command. Check its roles. |

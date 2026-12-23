@@ -232,7 +232,7 @@ func (s *Server) handleGroupSave(w http.ResponseWriter, r *http.Request) {
 	if renaming {
 		// A run records the group it was shared with, so it follows the name.
 		if err := s.runs.renameGroup(original, name); err != nil {
-			s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group rename incomplete", Detail: name + ": " + err.Error()})
+			s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group rename incomplete", Target: name, Detail: name + ": " + err.Error()})
 		}
 	}
 
@@ -247,7 +247,7 @@ func (s *Server) handleGroupSave(w http.ResponseWriter, r *http.Request) {
 	if renaming {
 		detail = original + " → " + name
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: action, Detail: detail})
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: action, Target: name, Detail: detail, Metadata: map[string]any{"group": name}})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
 }
 
@@ -311,8 +311,8 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 	// Runs shared with the group go back to private, so none is left shared with
 	// a name that no longer exists.
 	if _, err := s.runs.dropGroup(name); err != nil {
-		s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group delete incomplete", Detail: name + ": " + err.Error()})
+		s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group delete incomplete", Target: name, Detail: name + ": " + err.Error()})
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group deleted", Detail: name})
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "group deleted", Target: name, Detail: name, Metadata: map[string]any{"group": name}})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accounts": moved})
 }

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongoscoop-config
+  labels:
+    app.kubernetes.io/name: mongoscoop
+data:
+  config.json: |
+    {
+      "version": 1,
+      "mongosh_bin": "/usr/local/bin/mongosh",
+      "bind": "0.0.0.0",
+      "port": 8787,
+      "ops_addr": "127.0.0.1:9090",
+      "timeout_seconds": 300,
+      "max_timeout_seconds": 3600,
+      "max_workers": 2,
+      "queue_limit": 8,
+      "users": [],
+      "connections": [],
+      "scripts": []
+    }

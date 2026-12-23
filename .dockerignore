@@ -1,0 +1,11 @@
+.git
+.github
+dist
+rpmbuild
+debroot
+*.rpm
+*.deb
+shape-desktop
+.tmpedit
+test
+docs

@@ -58,6 +58,13 @@ TestLoginRejectsOverlongNameAndPassword
 TestLoopbackOpsAddr
 TestMetricsRequireBearerToken
 TestOpsRoutesAreNotOnUIHandler
+TestAuditChainValidTamperEditDeleteReorderAndKeyMismatch
+TestForwardPayloadRedactsSecretsAndRowData
+TestForwardingSettingsValidationSealingAndTestEndpoint
+TestEncryptedBackupRoundTrip
+TestPortHolderNamesTheListeningProcess
+TestCheckMongoshReportsMissingBinary
+TestConfigRecoveryEntryJoinsAuditChain
 "
 
 # Every listed test must still be in the source. The list is read from the files

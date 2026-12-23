@@ -44,17 +44,19 @@ type jobLimits struct {
 // job is one queued or running run or Shape read. It holds no row data and no
 // credentials: only what the page and the activity log show.
 type job struct {
-	ID         string
-	Owner      string
-	Kind       string
-	Label      string
-	Connection string
-	State      string
-	Phase      string
-	Rows       int
-	QueuedAt   time.Time
-	StartedAt  time.Time
-	FinishedAt time.Time
+	ID             string
+	Owner          string
+	Kind           string
+	Label          string
+	Connection     string
+	State          string
+	Phase          string
+	Rows           int
+	QueuedAt       time.Time
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	TimeoutSeconds int
+	RetryCount     int
 
 	started      chan struct{}
 	startedOnce  bool
@@ -71,19 +73,22 @@ type job struct {
 
 // jobView is the JSON shape of a job in the API.
 type jobView struct {
-	ID         string `json:"id"`
-	Owner      string `json:"owner"`
-	Kind       string `json:"kind"`
-	Label      string `json:"label"`
-	Connection string `json:"connection"`
-	State      string `json:"state"`
-	Phase      string `json:"phase,omitempty"`
-	Rows       int    `json:"rows,omitempty"`
-	Position   int    `json:"queue_position"`
-	WaitMS     int64  `json:"wait_ms"`
-	ElapsedMS  int64  `json:"elapsed_ms"`
-	QueuedAt   string `json:"queued_at"`
-	StartedAt  string `json:"started_at,omitempty"`
+	ID             string `json:"id"`
+	Owner          string `json:"owner"`
+	Kind           string `json:"kind"`
+	Label          string `json:"label"`
+	Connection     string `json:"connection"`
+	State          string `json:"state"`
+	Phase          string `json:"phase,omitempty"`
+	Rows           int    `json:"rows,omitempty"`
+	Position       int    `json:"queue_position"`
+	WaitMS         int64  `json:"wait_ms"`
+	ElapsedMS      int64  `json:"elapsed_ms"`
+	QueuedAt       string `json:"queued_at"`
+	StartedAt      string `json:"started_at,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	RemainingMS    int64  `json:"remaining_ms,omitempty"`
+	RetryCount     int    `json:"retry_count,omitempty"`
 }
 
 // jobManager runs a bounded worker pool with a bounded FIFO queue. It keeps
@@ -227,6 +232,27 @@ func closeFinished(j *job) {
 	}
 	j.finishedOnce = true
 	close(j.finished)
+}
+
+// setTimeout records the per-run timeout so the page can show the remaining
+// time while the job runs.
+func (m *jobManager) setTimeout(j *job, seconds int) {
+	if j == nil {
+		return
+	}
+	m.mu.Lock()
+	j.TimeoutSeconds = seconds
+	m.mu.Unlock()
+}
+
+// setRetryCount records how many retries the running job has made.
+func (m *jobManager) setRetryCount(j *job, count int) {
+	if j == nil {
+		return
+	}
+	m.mu.Lock()
+	j.RetryCount = count
+	m.mu.Unlock()
 }
 
 // waitForStart waits until the job runs, is cancelled, or waits too long. The
@@ -487,16 +513,18 @@ func (m *jobManager) list(requester string, admin bool) []jobView {
 // viewLocked builds the API view of one job. The caller holds m.mu.
 func (m *jobManager) viewLocked(j *job, now time.Time, positions map[string]int) jobView {
 	view := jobView{
-		ID:         j.ID,
-		Owner:      j.Owner,
-		Kind:       j.Kind,
-		Label:      j.Label,
-		Connection: j.Connection,
-		State:      j.State,
-		Phase:      j.Phase,
-		Rows:       j.Rows,
-		Position:   positions[j.ID],
-		QueuedAt:   j.QueuedAt.UTC().Format(time.RFC3339),
+		ID:             j.ID,
+		Owner:          j.Owner,
+		Kind:           j.Kind,
+		Label:          j.Label,
+		Connection:     j.Connection,
+		State:          j.State,
+		Phase:          j.Phase,
+		Rows:           j.Rows,
+		Position:       positions[j.ID],
+		QueuedAt:       j.QueuedAt.UTC().Format(time.RFC3339),
+		TimeoutSeconds: j.TimeoutSeconds,
+		RetryCount:     j.RetryCount,
 	}
 	if !j.StartedAt.IsZero() {
 		view.StartedAt = j.StartedAt.UTC().Format(time.RFC3339)
@@ -510,6 +538,12 @@ func (m *jobManager) viewLocked(j *job, now time.Time, positions map[string]int)
 	}
 	if !j.StartedAt.IsZero() {
 		view.ElapsedMS = end.Sub(j.StartedAt).Milliseconds()
+	}
+	if j.TimeoutSeconds > 0 && !j.StartedAt.IsZero() && isActiveJobState(j.State) {
+		remaining := j.StartedAt.Add(time.Duration(j.TimeoutSeconds) * time.Second).Sub(now).Milliseconds()
+		if remaining > 0 {
+			view.RemainingMS = remaining
+		}
 	}
 	return view
 }

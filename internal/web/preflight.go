@@ -1,0 +1,212 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Roaphy/mongoscoop/internal/config"
+)
+
+// PreflightReport is the result of the environment checks that must pass
+// before mongoscoop can serve runs: a working mongosh, a writable data folder
+// and a usable port. The same report is shown in /healthz and in Settings.
+type PreflightReport struct {
+	OK             bool   `json:"ok"`
+	MongoshOK      bool   `json:"mongosh_ok"`
+	MongoshBin     string `json:"mongosh_bin"`
+	MongoshVersion string `json:"mongosh_version,omitempty"`
+	MongoshError   string `json:"mongosh_error,omitempty"`
+	DataDirOK      bool   `json:"data_dir_ok"`
+	DataDir        string `json:"data_dir"`
+	DataDirError   string `json:"data_dir_error,omitempty"`
+	Port           int    `json:"port,omitempty"`
+	PortOK         bool   `json:"port_ok"`
+	PortStatus     string `json:"port_status,omitempty"`
+	PortHolder     string `json:"port_holder,omitempty"`
+}
+
+var mongoshVersionPattern = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+
+// CheckMongosh runs mongosh --version and accepts a MongoDB Shell version 1.0
+// or newer. A missing binary or an old version explains how to fix it.
+func CheckMongosh(bin string) (string, error) {
+	bin = strings.TrimSpace(bin)
+	if bin == "" {
+		bin = config.DefaultMongoshBin
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || strings.Contains(strings.ToLower(err.Error()), "executable file not found") || strings.Contains(strings.ToLower(err.Error()), "system cannot find the file") {
+			return "", fmt.Errorf("mongosh was not found at %q; install mongosh or set mongosh_bin in config.json", bin)
+		}
+		if len(text) > 0 {
+			return "", fmt.Errorf("mongosh at %q could not be started: %v (%s)", bin, err, firstLine(text))
+		}
+		return "", fmt.Errorf("mongosh at %q could not be started: %v", bin, err)
+	}
+	match := mongoshVersionPattern.FindStringSubmatch(text)
+	if len(match) != 4 {
+		return "", fmt.Errorf("mongosh at %q did not report a version (got %q)", bin, firstLine(text))
+	}
+	major, _ := strconv.Atoi(match[1])
+	if major < 1 {
+		return "", fmt.Errorf("mongosh %s at %q is not a supported version; install mongosh 1.0 or newer", match[0], bin)
+	}
+	return match[0], nil
+}
+
+// CheckDataDir makes sure dir exists, is a folder and accepts a new file. A
+// missing folder is created so a fresh install can keep its first run.
+func CheckDataDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return errors.New("the data folder is not set")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("the data folder %s cannot be used: %w", dir, err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("the data folder %s is not available: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("the data folder %s is not a directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".preflight-*")
+	if err != nil {
+		return fmt.Errorf("the data folder %s is not writable by this account: %w", dir, err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// StartupCheck runs the preflight checks before the server starts. A missing
+// mongosh or an unusable data folder stops startup with a clear message.
+func StartupCheck(cfg *config.Config) (PreflightReport, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return PreflightReport{}, err
+	}
+	report := PreflightReport{DataDir: dir, MongoshBin: config.DefaultMongoshBin}
+	if cfg != nil && strings.TrimSpace(cfg.MongoshBin) != "" {
+		report.MongoshBin = strings.TrimSpace(cfg.MongoshBin)
+	}
+	if err := CheckDataDir(dir); err != nil {
+		report.DataDirError = err.Error()
+		return report, err
+	}
+	report.DataDirOK = true
+	version, err := CheckMongosh(report.MongoshBin)
+	if err != nil {
+		report.MongoshError = err.Error()
+		return report, err
+	}
+	report.MongoshOK = true
+	report.MongoshVersion = version
+	report.OK = true
+	return report, nil
+}
+
+// Preflight checks the live environment for /healthz and Settings. Port
+// details come from the listener that main started, when it is known.
+func (s *Server) Preflight() PreflightReport {
+	report := PreflightReport{PortOK: true}
+	s.mu.Lock()
+	bin := config.DefaultMongoshBin
+	if s.cfg != nil && strings.TrimSpace(s.cfg.MongoshBin) != "" {
+		bin = strings.TrimSpace(s.cfg.MongoshBin)
+	}
+	dir := s.dataDir
+	port := s.listenPort
+	s.mu.Unlock()
+	report.MongoshBin = bin
+	report.DataDir = dir
+	report.Port = port
+	if port > 0 {
+		report.PortStatus = "listening"
+	}
+	if err := CheckDataDir(dir); err != nil {
+		report.DataDirError = err.Error()
+	} else {
+		report.DataDirOK = true
+	}
+	if version, err := CheckMongosh(bin); err != nil {
+		report.MongoshError = err.Error()
+	} else {
+		report.MongoshOK = true
+		report.MongoshVersion = version
+	}
+	report.OK = report.MongoshOK && report.DataDirOK && report.PortOK
+	return report
+}
+
+// handleDiagnostics returns the current preflight report to the Settings page.
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	if !viewerOf(r).isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can check diagnostics")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Preflight())
+}
+
+// SetListenPort records the port the UI listener is bound to.
+func (s *Server) SetListenPort(port int) {
+	s.mu.Lock()
+	s.listenPort = port
+	s.mu.Unlock()
+}
+
+// HealthText is the plain-text body of /healthz. The first line stays "ok"
+// while every check passes, and names the failing check when it does not.
+func (r PreflightReport) HealthText() (int, string) {
+	var b strings.Builder
+	status := http.StatusOK
+	if r.OK {
+		b.WriteString("ok\n")
+	} else {
+		status = http.StatusServiceUnavailable
+		b.WriteString("not ok\n")
+	}
+	if r.MongoshOK {
+		fmt.Fprintf(&b, "mongosh: %s (%s)\n", r.MongoshVersion, r.MongoshBin)
+	} else {
+		fmt.Fprintf(&b, "mongosh: %s\n", r.MongoshError)
+	}
+	if r.DataDirOK {
+		fmt.Fprintf(&b, "data_dir: ok (%s)\n", r.DataDir)
+	} else {
+		fmt.Fprintf(&b, "data_dir: %s\n", r.DataDirError)
+	}
+	if r.Port > 0 {
+		fmt.Fprintf(&b, "port: %d (%s)\n", r.Port, r.PortStatus)
+	}
+	return status, b.String()
+}
+
+func firstLine(text string) string {
+	if i := strings.IndexByte(text, '\n'); i >= 0 {
+		text = text[:i]
+	}
+	text = strings.TrimSpace(text)
+	if len(text) > 200 {
+		text = text[:200]
+	}
+	return text
+}

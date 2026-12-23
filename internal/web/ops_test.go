@@ -29,8 +29,11 @@ func TestOpsHealthAndReadiness(t *testing.T) {
 	ops := server.OpsHandler(testMetricsToken)
 
 	health := opsDo(ops, http.MethodGet, "/healthz", "")
-	if health.Code != http.StatusOK || health.Body.String() != "ok\n" {
+	if health.Code != http.StatusOK || !strings.HasPrefix(health.Body.String(), "ok\n") {
 		t.Fatalf("GET /healthz = %d %q", health.Code, health.Body)
+	}
+	if body := health.Body.String(); !strings.Contains(body, "mongosh: 2.5.0") || !strings.Contains(body, "data_dir: ok") {
+		t.Fatalf("GET /healthz does not report mongosh and data dir: %q", body)
 	}
 	if ct := health.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
 		t.Errorf("GET /healthz Content-Type = %q", ct)

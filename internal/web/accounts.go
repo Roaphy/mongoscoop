@@ -162,6 +162,11 @@ func (s *Server) handleRunShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such run")
 		return
 	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: me.Username, Action: "run share changed", Target: id,
+		Detail:   "shared with " + visibility,
+		Metadata: map[string]any{"run_id": id, "visibility": visibility, "group": group},
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": updated})
 }
 
@@ -232,6 +237,11 @@ func (s *Server) handleScriptShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: me.Username, Action: "script shared", Target: script.ID,
+		Detail:   "shared with " + visibility,
+		Metadata: map[string]any{"script_id": script.ID, "script_name": script.Name, "visibility": visibility, "group": group},
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "visibility": visibility, "group": group})
 }
 
@@ -387,11 +397,17 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	action := "account added"
 	if isExisting {
 		action = "account changed"
+		switch {
+		case !active && !existing.Disabled:
+			action = "account disabled"
+		case active && existing.Disabled:
+			action = "account enabled"
+		}
 	}
-	s.audit.add(auditEntry{
-		At: time.Now(), Username: viewerOf(r).Username, Action: action,
-		Detail: detail,
-	})
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: viewerOf(r).Username, Action: action, Target: username,
+		Detail: detail, Metadata: map[string]any{"role": role, "active": active},
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": username})
 }
 
@@ -420,7 +436,7 @@ func (s *Server) handleUserUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.attempts.userTriesCleared(user.Username)
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account unlocked", Detail: user.Username})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account unlocked", Target: user.Username, Detail: user.Username}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": user.Username})
 }
 
@@ -462,7 +478,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account deleted", Detail: user.Username})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "account deleted", Target: user.Username, Detail: user.Username}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
