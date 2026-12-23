@@ -479,6 +479,30 @@
       </header>
 
       <section class="card">
+        <div class="users-toolbar" role="search" aria-label="Find users">
+          <label class="users-search">
+            <span class="sr-only">Search users</span>
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </span>
+            <input id="users-search" type="search" placeholder="Search users, groups, type, or status" autocomplete="off" />
+          </label>
+          <label class="users-filter">
+            <span class="sr-only">Filter users</span>
+            <select id="users-filter">
+              <option value="all">All users</option>
+              <option value="admins">Administrators</option>
+              <option value="standard">Standard users</option>
+              <option value="inactive">Not active</option>
+              <option value="locked">Locked or waiting</option>
+              <option value="must_change">Password must change</option>
+            </select>
+          </label>
+          <span id="users-count" class="hint users-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap"><table id="users"></table></div>
         <p id="user-status" class="status"></p>
       </section>
