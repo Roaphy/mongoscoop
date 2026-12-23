@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -71,13 +72,28 @@ func TestQueueFullAndQueueWaitExpires(t *testing.T) {
 	if err := m.waitForStart(b, 25*time.Millisecond); !errors.Is(err, errQueueWait) {
 		t.Fatalf("a job that waited too long = %v, want errQueueWait", err)
 	}
+	// The queue place is free at once, but the job is not expired until finish
+	// records the state with its status and result in one step.
+	if b.State != jobQueued || len(m.queue) != 0 {
+		t.Fatalf("after the wait expired: state %s, queue %d, want queued and empty", b.State, len(m.queue))
+	}
+	if _, _, _, finished, _ := m.detail(b.ID, "ana", false); finished {
+		t.Fatal("the job was reported finished before its result was saved")
+	}
+	// finish after an expired wait must not free a worker twice.
+	m.finishWithResult(b, jobExpired, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": errQueueWait.Error()})
+	if m.running != 1 {
+		t.Fatalf("running = %d, want 1", m.running)
+	}
 	if b.State != jobExpired {
 		t.Fatalf("expired job state = %s", b.State)
 	}
-	// finish after an expired wait must not free a worker twice.
-	m.finish(b, jobExpired)
-	if m.running != 1 {
-		t.Fatalf("running = %d, want 1", m.running)
+	view, status, result, finished, err := m.detail(b.ID, "ana", false)
+	if err != nil || !finished || view.State != jobExpired || status != http.StatusServiceUnavailable || result == nil {
+		t.Fatalf("finished expired job = %q, status %d, result %v, finished %v, err %v", view.State, status, result, finished, err)
+	}
+	if stats := m.stats(); stats.Expired != 1 {
+		t.Fatalf("expired count = %d, want 1", stats.Expired)
 	}
 	d, err := m.submit("ana", "run", "four", "Reporting", lim)
 	if err != nil {
