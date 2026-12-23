@@ -55,6 +55,9 @@ TestNoOneTurnsOffTheLastWorkingAdministrator
 TestATurnedOffAccountCannotSignIn
 TestNullJSONBodyIsRefused
 TestLoginRejectsOverlongNameAndPassword
+TestLoopbackOpsAddr
+TestMetricsRequireBearerToken
+TestOpsRoutesAreNotOnUIHandler
 "
 
 # Every listed test must still be in the source. The list is read from the files
