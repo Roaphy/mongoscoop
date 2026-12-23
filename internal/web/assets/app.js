@@ -137,6 +137,9 @@ function focusConnectionField(field) {
 function setBusy(busy) {
   byId("busy").classList.toggle("hidden", !busy);
   byId("run").disabled = busy;
+  // The file type is fixed for the run in flight, so lock it until the run
+  // ends or is cancelled.
+  byId("run-format").disabled = busy;
 }
 
 function option(value, label) {
