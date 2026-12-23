@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.2.0
+Version:        3.2.1
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,11 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.1-1
+- Fixed: the default operations listener address (ops_addr) is now
+  127.0.0.1:9091 instead of 127.0.0.1:9090, so it no longer conflicts
+  with Prometheus.
+
 * Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.0-1
 - New: the Shape card has a Summarize tab. Group rows by up to three fields,
   add Count rows, Sum, Average, Minimum and Maximum metrics, use the Search
