@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -80,6 +81,10 @@ GUI options:
                     127.0.0.1)
   --token PASSWORD  a one-off plaintext login instead of the stored password
                     (or set MONGOSCOOP_TOKEN)
+  --ops-addr ADDR   loopback address for /healthz, /readyz and /metrics
+                    (default: "ops_addr" in config.json, else 127.0.0.1:9090)
+  --metrics-token TOKEN  bearer token for /metrics (or set
+                    MONGOSCOOP_METRICS_TOKEN; empty locks /metrics)
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
 
@@ -117,6 +122,8 @@ func commandGUI(args []string) error {
 	bind := flags.String("bind", "", "address to listen on (default: config.json, else 127.0.0.1)")
 	port := flags.Int("port", 0, "port to listen on (default: config.json, else 8787)")
 	token := flags.String("token", "", "one-off plaintext password; prefer 'mongoscoop passwd'")
+	opsAddrFlag := flags.String("ops-addr", "", "loopback address for operations endpoints")
+	metricsTokenFlag := flags.String("metrics-token", "", "bearer token for /metrics; prefer MONGOSCOOP_METRICS_TOKEN")
 	openBrowser := flags.Bool("open", true, "open the browser")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -133,6 +140,17 @@ func commandGUI(args []string) error {
 	}
 	if password == "" {
 		password = strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN"))
+	}
+	metricsToken := strings.TrimSpace(*metricsTokenFlag)
+	if metricsToken != "" {
+		fmt.Fprintln(os.Stderr, "warning: --metrics-token is visible in the process list; prefer MONGOSCOOP_METRICS_TOKEN")
+	}
+	if metricsToken == "" {
+		metricsToken = strings.TrimSpace(os.Getenv("MONGOSCOOP_METRICS_TOKEN"))
+	}
+	opsFlagValue := strings.TrimSpace(*opsAddrFlag)
+	if opsFlagValue == "" {
+		opsFlagValue = strings.TrimSpace(os.Getenv("MONGOSCOOP_OPS_ADDR"))
 	}
 
 	cfg, err := config.Load(*configPath)
@@ -153,14 +171,29 @@ func commandGUI(args []string) error {
 	if listenPort < 1 || listenPort > 65535 {
 		return fmt.Errorf("port %d is not between 1 and 65535 (set it in %s or with --port)", listenPort, cfg.Path())
 	}
+	opsAddr, err := loopbackOpsAddr(opsListenAddress(opsFlagValue, cfg))
+	if err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(address, fmt.Sprint(listenPort)))
 	if err != nil {
 		return fmt.Errorf("cannot listen on %s:%d (from %s or --bind/--port): %w", address, listenPort, cfg.Path(), err)
 	}
+	opsListener, err := net.Listen("tcp", opsAddr)
+	if err != nil {
+		_ = listener.Close()
+		return fmt.Errorf("cannot listen for operations on %s (from %s or --ops-addr): %w", opsAddr, cfg.Path(), err)
+	}
+	defer listener.Close()
+	defer opsListener.Close()
 
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
 	fmt.Printf("mongoscoop %s — %s\n", version, url)
+	fmt.Printf("ops:    http://%s/ (healthz, readyz, metrics)\n", opsListener.Addr().String())
 	fmt.Printf("config: %s\n", cfg.Path())
+	if metricsToken == "" {
+		fmt.Fprintln(os.Stderr, "warning: no metrics token is set; /metrics refuses every request until --metrics-token or MONGOSCOOP_METRICS_TOKEN is given")
+	}
 	switch {
 	case password != "":
 		fmt.Printf("login:  admin and the password from --token / MONGOSCOOP_TOKEN\n")
@@ -186,21 +219,40 @@ func commandGUI(args []string) error {
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
+	opsServer := &http.Server{
+		Handler:           server.OpsHandler(metricsToken),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go server.RunScheduler(ctx)
+	shutdown := func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+		_ = opsServer.Shutdown(shutdownCtx)
+	}
 	go func() {
 		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = httpServer.Shutdown(shutdown)
+		shutdown()
 	}()
 
-	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	type serveResult struct {
+		name string
+		err  error
 	}
-	return nil
+	served := make(chan serveResult, 2)
+	go func() { served <- serveResult{"ui", httpServer.Serve(listener)} }()
+	go func() { served <- serveResult{"operations", opsServer.Serve(opsListener)} }()
+	first := <-served
+	if first.err == nil || errors.Is(first.err, http.ErrServerClosed) {
+		return nil
+	}
+	shutdown()
+	return fmt.Errorf("%s listener: %w", first.name, first.err)
 }
 
 func commandRun(args []string) error {
@@ -302,7 +354,8 @@ func ensureConfigFile(cfg *config.Config) {
 	}
 	_, hasBind := keys["bind"]
 	_, hasPort := keys["port"]
-	if !hasBind || !hasPort {
+	_, hasOps := keys["ops_addr"]
+	if !hasBind || !hasPort || !hasOps {
 		_ = cfg.Save()
 	}
 }
@@ -327,6 +380,47 @@ func listenAddress(flagBind string, flagPort int, cfg *config.Config) (string, i
 		port = config.DefaultPort
 	}
 	return address, port
+}
+
+// opsListenAddress picks where the operations listener binds: the command
+// line or environment first, then the config file, then the built-in default.
+func opsListenAddress(flagAddr string, cfg *config.Config) string {
+	addr := strings.TrimSpace(flagAddr)
+	if addr == "" && cfg != nil {
+		addr = strings.TrimSpace(cfg.OpsAddr)
+	}
+	if addr == "" {
+		addr = config.DefaultOpsAddr
+	}
+	return addr
+}
+
+// loopbackOpsAddr checks that the operations listener is host:port on a
+// loopback address and returns a clean address to bind. It refuses public
+// interfaces, host names other than localhost and bad ports, so liveness,
+// readiness and metrics cannot accidentally become a public route.
+func loopbackOpsAddr(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("the operations listener needs a loopback address such as 127.0.0.1:9090")
+	}
+	host, port, err := net.SplitHostPort(raw)
+	if err != nil {
+		return "", fmt.Errorf("the operations listener address %q must be host:port: %w", raw, err)
+	}
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return "", fmt.Errorf("the operations listener must use a loopback address such as 127.0.0.1:9090, not %q", host)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 0 || n > 65535 {
+		return "", fmt.Errorf("the operations listener port %q is not a number between 0 and 65535", port)
+	}
+	return net.JoinHostPort(host, port), nil
 }
 
 func isLoopback(address string) bool {

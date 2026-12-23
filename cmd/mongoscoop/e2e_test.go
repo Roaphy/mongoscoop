@@ -39,6 +39,12 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
+	opsProbe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opsPort := opsProbe.Addr().(*net.TCPAddr).Port
+	opsProbe.Close()
 
 	home := t.TempDir()
 	configPath := filepath.Join(home, "config.json")
@@ -61,9 +67,14 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		t.Fatalf("make the empty PATH folder: %v", err)
 	}
 	token := "e2e-token-password-1"
+	metricsToken := "e2e-metrics-token-1"
 	cmd := exec.Command(bin, "gui", "--open=false", "--port", fmt.Sprint(port),
+		"--ops-addr", fmt.Sprintf("127.0.0.1:%d", opsPort),
 		"--token", token, "--config", configPath)
-	cmd.Env = withEnv(withEnv(os.Environ(), "PATH", emptyPath), "MONGOSCOOP_HOME", home)
+	cmd.Env = withEnv(
+		withEnv(withEnv(withEnv(os.Environ(), "PATH", emptyPath), "MONGOSCOOP_HOME", home),
+			"MONGOSCOOP_METRICS_TOKEN", metricsToken),
+		"MONGOSCOOP_OPS_ADDR", "0.0.0.0:1")
 	cmd.Dir = home
 	var logs bytes.Buffer
 	cmd.Stdout = &logs
@@ -93,6 +104,55 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	}
 	if !ready {
 		t.Fatalf("the server did not start: %s", logs.String())
+	}
+
+	opsBase := fmt.Sprintf("http://127.0.0.1:%d", opsPort)
+	opsGet := func(path, authorization string) (int, string, http.Header) {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodGet, opsBase+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if authorization != "" {
+			request.Header.Set("Authorization", authorization)
+		}
+		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+		if err != nil {
+			t.Fatalf("ops GET %s: %v\n%s", path, err, logs.String())
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, string(data), response.Header
+	}
+	if code, body, _ := opsGet("/healthz", ""); code != http.StatusOK || body != "ok\n" {
+		t.Errorf("ops GET /healthz = %d %q", code, body)
+	}
+	if code, body, _ := opsGet("/readyz", ""); code != http.StatusOK || body != "ready\n" {
+		t.Errorf("ops GET /readyz = %d %q", code, body)
+	}
+	if code, body, _ := opsGet("/metrics", ""); code != http.StatusUnauthorized || strings.Contains(body, "app_export_runs_total") {
+		t.Errorf("ops GET /metrics without a token = %d %q", code, body)
+	}
+	if code, _, _ := opsGet("/metrics", "Bearer wrong-token"); code != http.StatusUnauthorized {
+		t.Errorf("ops GET /metrics with a wrong token = %d", code)
+	}
+	if code, body, header := opsGet("/metrics", "Bearer "+metricsToken); code != http.StatusOK {
+		t.Errorf("ops GET /metrics with the token = %d %s", code, body)
+	} else {
+		if ct := header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain; version=0.0.4") {
+			t.Errorf("ops metrics Content-Type = %q", ct)
+		}
+		for _, metric := range []string{
+			"app_export_runs_total", "app_export_duration_seconds", "app_export_rows_total",
+			"app_retry_attempts_total", "app_active_jobs",
+		} {
+			if !strings.Contains(body, metric) {
+				t.Errorf("ops metrics missing %s", metric)
+			}
+		}
 	}
 
 	noRedirect := &http.Client{
@@ -126,6 +186,14 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		return response, string(data)
+	}
+
+	// The operations routes live on their own loopback listener, never on the UI port.
+	for _, opsPath := range []string{"/healthz", "/readyz", "/metrics"} {
+		response, _ := do(noRedirect, http.MethodGet, opsPath, "", "")
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("UI GET %s = %d, want 404", opsPath, response.StatusCode)
+		}
 	}
 
 	// An unsigned browser is sent to the sign-in page, and the API says no.
