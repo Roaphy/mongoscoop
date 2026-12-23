@@ -2500,17 +2500,13 @@ function renderResult(result) {
   const rows = result.rows || [];
   const layout = columnLayoutOf(result.run);
   byId("result").classList.remove("hidden");
-  // One Download button holds every format of this run: Excel or CSV, and
-  // the Markdown copy when the run saved one.
+  // One Download button holds the file of this run: Excel or CSV.
   byId("download-menu").classList.remove("hidden");
   const excel = Boolean(result.run && result.run.excel);
   byId("download-xlsx").href = excel ? result.download : "#";
   byId("download-xlsx").classList.toggle("hidden", !excel);
   byId("download-csv").href = excel ? "#" : result.download;
   byId("download-csv").classList.toggle("hidden", excel);
-  const markdown = result.download_md || "";
-  byId("download-md").href = markdown || "#";
-  byId("download-md").classList.toggle("hidden", !markdown);
   for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
   byId("download-options").classList.add("hidden");
   byId("download").setAttribute("aria-expanded", "false");
@@ -2553,12 +2549,6 @@ byId("download").addEventListener("click", (event) => {
   byId("download").setAttribute("aria-expanded", open ? "true" : "false");
 });
 byId("download-options").addEventListener("click", (event) => event.stopPropagation());
-if (byId("download-md")) {
-  byId("download-md").addEventListener("click", () => {
-    byId("download-options").classList.add("hidden");
-    byId("download").setAttribute("aria-expanded", "false");
-  });
-}
 document.addEventListener("click", () => {
   const options = byId("download-options");
   if (options) options.classList.add("hidden");
