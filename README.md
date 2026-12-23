@@ -168,7 +168,7 @@ emit(rows);
 
 A cursor works too (`emit(db.orders.find({}))`), and `emitRow({...})` hands over one row at a time. Without `emit()`, a printed JSON array becomes the rows. Printed lines of comma-separated values get a cell per value, and the first line gives the column names of the preview and of the file.
 
-The box above **Run and make the file** picks the file type: **Excel file (.xlsx)**, which is the default, or **CSV file (.csv)**. The run shows the first 200 rows; **Download the file** has all of them. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
+The box above **Run and make the file** picks the file type: **Excel file (.xlsx)**, which is the default, or **CSV file (.csv)**. The run shows the first 200 rows; the **Download** menu has all of them: Excel (or CSV), plus Markdown when the run saved one. Nested documents become dotted columns (`customer.name`), `ObjectId` is hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
 
 An Excel file keeps the type of every cell: a code like `007` stays `007`, and a whole number of more than 15 digits, like `13200001620261100021`, keeps every digit instead of `1.32E+19`. A search in Excel finds the value itself, and a plain amount stays a number that a sum can use. A CSV file holds plain text only, for another tool.
 
@@ -225,7 +225,7 @@ It only reads. The shape script uses count, find and `$sample`, and it never wri
 
 ## History
 
-**History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run is marked **Excel** or **CSV**, and its file downloads with one click. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
+**History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run has a **Download** menu with Excel (or CSV) and Markdown, and History shows its column count and duration. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
 
 ## Users and groups
 

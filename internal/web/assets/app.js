@@ -1000,6 +1000,75 @@ function groupsOf(run) {
   return owner && owner.groups ? owner.groups : [];
 }
 
+const DOWNLOAD_ARROW_SVG =
+  '<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3v12" />' +
+  '<path d="m7 10 5 5 5-5" />' +
+  '<path d="M5 21h14" />' +
+  '</svg>';
+const FILE_SPREADSHEET_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M8 13h2" />' +
+  '<path d="M14 13h2" />' +
+  '<path d="M8 17h2" />' +
+  '<path d="M14 17h2" />' +
+  '</svg>';
+const FILE_TEXT_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M10 9H8" />' +
+  '<path d="M16 13H8" />' +
+  '<path d="M16 17H8" />' +
+  '</svg>';
+
+// fileDownloadControl combines the file type and the download action in one
+// quiet control. The whole pill is the link, so there are no nested buttons.
+function fileDownloadControl(run) {
+  const excel = Boolean(run.excel);
+  const format = excel ? "Excel" : "CSV";
+  const link = document.createElement("a");
+  link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
+  link.className = "file-download " + (excel ? "file-download--excel" : "file-download--csv");
+  link.setAttribute("download", "");
+  link.setAttribute("aria-label", "Download " + format + " file");
+  link.title = excel
+    ? "Download Excel file — every value keeps its type"
+    : "Download CSV file — from an older run";
+
+  const typeIcon = document.createElement("span");
+  typeIcon.className = "file-type-icon-wrap";
+  typeIcon.setAttribute("aria-hidden", "true");
+  typeIcon.innerHTML = excel ? FILE_SPREADSHEET_SVG : FILE_TEXT_SVG;
+
+  const label = document.createElement("span");
+  label.className = "file-download-label";
+  label.textContent = format;
+
+  const arrow = document.createElement("span");
+  arrow.className = "file-download-action";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.innerHTML = DOWNLOAD_ARROW_SVG;
+
+  const spinner = document.createElement("span");
+  spinner.className = "file-download-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+
+  link.append(typeIcon, label, arrow, spinner);
+  link.addEventListener("click", () => {
+    if (link.classList.contains("is-loading")) return;
+    link.classList.add("is-loading");
+    link.setAttribute("aria-busy", "true");
+    window.setTimeout(() => {
+      link.classList.remove("is-loading");
+      link.removeAttribute("aria-busy");
+    }, 1200);
+  });
+  return link;
+}
+
 function renderHistory() {
   const table = byId("history");
   const admin = state.me.isAdmin;
@@ -1010,7 +1079,7 @@ function renderHistory() {
 
   const labels = ["Script"];
   if (admin) labels.push("Who");
-  labels.push("When", "Rows", "Shared", "File");
+  labels.push("When", "Rows", "Columns", "Duration", "Shared", "File");
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -1052,6 +1121,15 @@ function renderHistory() {
     rows.textContent = String(run.rows);
     row.append(rows);
 
+    const cols = document.createElement("td");
+    cols.textContent = Number.isFinite(run.columns) ? String(run.columns) : "—";
+    row.append(cols);
+
+    const took = document.createElement("td");
+    took.className = "nowrap";
+    took.textContent = Number.isFinite(run.duration_ms) ? formatMs(run.duration_ms) : "—";
+    row.append(took);
+
     row.append(shareCell(run));
 
     const linkCell = document.createElement("td");
@@ -1059,35 +1137,12 @@ function renderHistory() {
     const fileBox = document.createElement("div");
     fileBox.className = "file-cell";
 
-    // The tag that says what the file is comes first, then the two buttons on
-    // one line, the same way Edit and Delete sit in the data source table.
-    // Keep this order: the tag stays the first thing in the cell.
+    // The format and the download action are one compact control. Delete
+    // stays separate, as the row action beside it.
+    const link = fileDownloadControl(run);
+    fileBox.append(link);
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
-    // The download is an icon only: the tag beside it already says Excel or
-    // CSV, and the hover text says what the click downloads. The icon is
-    // hidden from screen readers and the link keeps its name for them.
-    const link = document.createElement("a");
-    link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    const downloadName = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
-    link.setAttribute("aria-label", downloadName);
-    const icon = document.createElement("span");
-    icon.className = "download-icon";
-    icon.setAttribute("aria-hidden", "true");
-    // The standard download icon: a downward arrow in the top half, over a
-    // clear line at the bottom. The line is a tray base, so the arrow points
-    // into it.
-    icon.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 3v10" />' +
-      '<path d="M6.5 8.5 12 14l5.5-5.5" />' +
-      '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />' +
-      "</svg>";
-    link.append(icon);
-    link.className = "mini ghost download";
-    link.title = downloadName;
-    link.setAttribute("download", "");
-    buttons.append(link);
     if (canManage(run)) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1096,17 +1151,7 @@ function renderHistory() {
       remove.addEventListener("click", () => deleteHistoryRun(run));
       buttons.append(remove);
     }
-
-    // Every new run holds an Excel file, and the tag says so before the buttons.
-    // A run from before that change still holds a CSV.
-    const mark = document.createElement("span");
-    mark.className = "badge";
-    mark.textContent = run.excel ? "Excel" : "CSV";
-    mark.title = run.excel
-      ? "An Excel file: every value keeps its type, so a code and a long number keep every digit"
-      : "A CSV file from an older run";
-
-    fileBox.append(mark, buttons);
+    if (buttons.childElementCount) fileBox.append(buttons);
     linkCell.append(fileBox);
     row.append(linkCell);
 
@@ -1893,9 +1938,20 @@ function renderResult(result) {
   const columns = result.columns || [];
   const rows = result.rows || [];
   byId("result").classList.remove("hidden");
-  byId("download").href = result.download;
-  byId("download").setAttribute("download", "");
-  byId("download").textContent = result.run && result.run.excel ? "Download Excel file" : "Download CSV file";
+  // One Download button holds every format of this run: Excel or CSV, and
+  // the Markdown copy when the run saved one.
+  byId("download-menu").classList.remove("hidden");
+  const excel = Boolean(result.run && result.run.excel);
+  byId("download-xlsx").href = excel ? result.download : "#";
+  byId("download-xlsx").classList.toggle("hidden", !excel);
+  byId("download-csv").href = excel ? "#" : result.download;
+  byId("download-csv").classList.toggle("hidden", excel);
+  const markdown = result.download_md || "";
+  byId("download-md").href = markdown || "#";
+  byId("download-md").classList.toggle("hidden", !markdown);
+  for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
+  byId("download-options").classList.add("hidden");
+  byId("download").setAttribute("aria-expanded", "false");
   byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
@@ -1914,6 +1970,28 @@ function renderResult(result) {
   renderPreview(columns, rows);
   renderLog(result.log);
 }
+
+// One Download button opens the format menu; a click outside closes it.
+byId("download").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const options = byId("download-options");
+  const open = options.classList.contains("hidden");
+  options.classList.toggle("hidden", !open);
+  byId("download").setAttribute("aria-expanded", open ? "true" : "false");
+});
+byId("download-options").addEventListener("click", (event) => event.stopPropagation());
+if (byId("download-md")) {
+  byId("download-md").addEventListener("click", () => {
+    byId("download-options").classList.add("hidden");
+    byId("download").setAttribute("aria-expanded", "false");
+  });
+}
+document.addEventListener("click", () => {
+  const options = byId("download-options");
+  if (options) options.classList.add("hidden");
+  const button = byId("download");
+  if (button) button.setAttribute("aria-expanded", "false");
+});
 
 // --- the controls ------------------------------------------------------
 
@@ -2416,12 +2494,12 @@ byId("run").addEventListener("click", async () => {
       }
       renderLog(result.log);
       byId("result").classList.remove("hidden");
-      byId("download").classList.add("hidden");
+      byId("download-menu").classList.add("hidden");
       renderPreview([], []);
       return;
     }
     clearHelpDetails(byId("run-error-details"), byId("run-error"));
-    byId("download").classList.remove("hidden");
+    byId("download-menu").classList.remove("hidden");
     renderResult(result);
     setStatus(byId("run-status"), "Done in " + formatMs(result.run.duration_ms) + ".", "good");
     await loadState(editing.connectionId, editing.scriptId);
