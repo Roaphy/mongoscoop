@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -378,10 +379,39 @@ func (f *auditForwarder) sendAuditWebhook(ctx context.Context, settings auditFor
 	return permanentForwardError{err}
 }
 
+// checkedSyslogFile validates an administrator-configured certificate path. It
+// must be an absolute path to a regular file, with no traversal components or
+// control characters. The path comes from settings, never from a browser
+// request that a standard user can reach, but the checks keep a bad setting
+// from reading a directory or another file type.
+func checkedSyslogFile(raw string) (string, error) {
+	if strings.ContainsRune(raw, 0) || strings.ContainsAny(raw, "\r\n") {
+		return "", errors.New("the syslog file path has control characters")
+	}
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("the syslog file %s must be an absolute path", path)
+	}
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("the syslog file %s must not contain ..", path)
+	}
+	return filepath.Clean(path), nil
+}
+
 func syslogTLSConfig(settings auditForwardSettings, host string) (*tls.Config, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
-	if strings.TrimSpace(settings.SyslogCAFile) != "" {
-		pem, err := os.ReadFile(settings.SyslogCAFile)
+	caFile, err := checkedSyslogFile(settings.SyslogCAFile)
+	if err != nil {
+		return nil, err
+	}
+	if caFile != "" {
+		if strings.Contains(caFile, "..") {
+			return nil, errors.New("the syslog CA file path is not valid")
+		}
+		pem, err := os.ReadFile(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("cannot read syslog CA file: %w", err)
 		}
@@ -392,7 +422,15 @@ func syslogTLSConfig(settings auditForwardSettings, host string) (*tls.Config, e
 		cfg.RootCAs = pool
 	}
 	if settings.SyslogCertFile != "" || settings.SyslogKeyFile != "" {
-		cert, err := tls.LoadX509KeyPair(settings.SyslogCertFile, settings.SyslogKeyFile)
+		certFile, err := checkedSyslogFile(settings.SyslogCertFile)
+		if err != nil {
+			return nil, err
+		}
+		keyFile, err := checkedSyslogFile(settings.SyslogKeyFile)
+		if err != nil {
+			return nil, err
+		}
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
 			return nil, fmt.Errorf("cannot load the syslog client certificate: %w", err)
 		}
@@ -474,13 +512,23 @@ func validateSyslogFiles(settings auditForwardSettings) error {
 	if (settings.SyslogCertFile == "") != (settings.SyslogKeyFile == "") {
 		return errors.New("give both a syslog client certificate and its key, or neither")
 	}
-	for _, path := range []string{settings.SyslogCAFile, settings.SyslogCertFile, settings.SyslogKeyFile} {
-		if strings.TrimSpace(path) == "" {
+	for _, raw := range []string{settings.SyslogCAFile, settings.SyslogCertFile, settings.SyslogKeyFile} {
+		path, err := checkedSyslogFile(raw)
+		if err != nil {
+			return err
+		}
+		if path == "" {
 			continue
 		}
+		if strings.Contains(path, "..") {
+			return fmt.Errorf("the syslog file path is not valid")
+		}
 		info, err := os.Stat(path)
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return fmt.Errorf("the syslog file %s cannot be read", path)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("the syslog file %s is not a regular file", path)
 		}
 	}
 	if settings.SyslogTLS && settings.SyslogCAFile != "" {
