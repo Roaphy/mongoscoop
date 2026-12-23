@@ -597,6 +597,7 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 		csvFile:    strings.EqualFold(rec.Format, "csv"),
 		textOption: mongosh.TextHeader,
 		lim:        lim,
+		retry:      !conn.RetryDisabled,
 	}
 	go s.executeRun(jb, p)
 	s.audit.add(auditEntry{

@@ -144,6 +144,8 @@ function setBusy(busy) {
   // The file type is fixed for the run in flight, so lock it until the run
   // ends or is cancelled.
   byId("run-format").disabled = busy;
+  byId("run-timeout").disabled = busy;
+  byId("run-retry").disabled = busy;
 }
 
 function option(value, label) {
@@ -456,6 +458,7 @@ async function loadState(connectionId, scriptId) {
   state.version = data.version || "";
   state.lastBackup = data.last_backup || "";
   state.backups = Array.isArray(data.backups) ? data.backups : [];
+  state.diagnostics = data.diagnostics || null;
   state.mustChange = Boolean(data.must_change_password);
   state.settings = {
     idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
@@ -466,13 +469,24 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    auditForwardEnabled: Boolean(data.audit_forward_enabled),
+    auditSyslogAddr: data.audit_syslog_addr || "",
+    auditSyslogTLS: Boolean(data.audit_syslog_tls),
+    auditSyslogCAFile: data.audit_syslog_ca_file || "",
+    auditSyslogCertFile: data.audit_syslog_cert_file || "",
+    auditSyslogKeyFile: data.audit_syslog_key_file || "",
+    auditWebhookURL: data.audit_webhook_url || "",
+    auditWebhookSecretSet: Boolean(data.audit_webhook_secret_set),
+    auditWebhookAllowHTTP: Boolean(data.audit_webhook_allow_http),
     timeoutSeconds: Number.isFinite(data.timeout_seconds) && data.timeout_seconds > 0 ? data.timeout_seconds : 300,
+    maxTimeoutSeconds: Number.isFinite(data.max_timeout_seconds) && data.max_timeout_seconds > 0 ? data.max_timeout_seconds : 3600,
     maxWorkers: Number.isFinite(data.max_workers) && data.max_workers > 0 ? data.max_workers : 1,
     queueLimit: Number.isFinite(data.queue_limit) && data.queue_limit > 0 ? data.queue_limit : 4,
     maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
     maxPerUser: Number.isFinite(data.max_per_user) && data.max_per_user > 0 ? data.max_per_user : 1,
     companyName: data.company_name || "",
-    helpEmail: data.help_email || ""
+    helpEmail: data.help_email || "",
+    weekStart: ["monday", "sunday", "saturday"].includes(data.week_start) ? data.week_start : "monday"
   };
   applyCompanyName();
   state.me = {
@@ -819,6 +833,7 @@ function openSourceForm(id) {
   // Read only is not a choice for now: the box is always ticked, for a saved
   // source and for a new one, and the server forces it on a save too.
   byId("conn-readonly").checked = true;
+  byId("conn-retry-disabled").checked = Boolean(connection && connection.retry_disabled);
 
   // The saved connection string comes back with its password masked, so both
   // views show what is stored instead of an empty box.
@@ -874,6 +889,7 @@ function sourcePayload() {
     mode,
     groups: pickedConnectionGroups(),
     read_only: true,
+    retry_disabled: byId("conn-retry-disabled").checked,
   };
 }
 
@@ -1301,6 +1317,12 @@ function renderHistory() {
 
     const name = document.createElement("td");
     name.textContent = run.label || run.connection || "query";
+    if (run.status === "failed") {
+      const badge = document.createElement("div");
+      badge.className = "hint";
+      badge.textContent = "Failed: " + (run.failure_reason || "the run did not finish");
+      name.append(badge);
+    }
     row.append(name);
 
     if (admin) {
@@ -2143,7 +2165,8 @@ function renderBackupPicks() {
       const option = document.createElement("option");
       option.value = item.name;
       const when = formatStamp(item.at || "");
-      option.textContent = when ? when + " — " + item.name : item.name;
+      const lock = item.encrypted ? " (encrypted)" : "";
+      option.textContent = (when ? when + " — " : "") + item.name + lock;
       pick.append(option);
     }
   }
@@ -2152,9 +2175,35 @@ function renderBackupPicks() {
   if (button) button.disabled = !pick.value;
 }
 
+function renderDiagnostics() {
+  if (!state.me.isAdmin) return;
+  const report = state.diagnostics;
+  const status = byId("diagnostics-status");
+  if (!status) return;
+  if (!report) {
+    status.textContent = "No diagnostics result yet.";
+    status.className = "status";
+    return;
+  }
+  status.textContent = report.ok ? "All checks passed." : "A check needs attention.";
+  status.className = report.ok ? "status good" : "status bad";
+  byId("diagnostics-mongosh").textContent = report.mongosh_ok
+    ? report.mongosh_version + " (" + report.mongosh_bin + ")"
+    : (report.mongosh_error || "not available");
+  byId("diagnostics-datadir").textContent = report.data_dir_ok
+    ? "writable (" + report.data_dir + ")"
+    : (report.data_dir_error || "not writable");
+  if (report.port > 0) {
+    byId("diagnostics-port").textContent = report.port + " (" + (report.port_status || (report.port_ok ? "ok" : "not available")) + ")" + (report.port_holder ? " — " + report.port_holder : "");
+  } else {
+    byId("diagnostics-port").textContent = "not checked";
+  }
+}
+
 function renderSettings() {
   if (!state.me.isAdmin) return;
   const settings = state.settings;
+  renderDiagnostics();
   byId("settings-idle").value = String(settings.idleMinutes);
   byId("settings-attempts").value = String(settings.signinAttempts);
   byId("settings-lock").value = String(settings.signinLockMinutes || 15);
@@ -2165,11 +2214,25 @@ function renderSettings() {
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
   byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
+  byId("settings-max-timeout").value = String(settings.maxTimeoutSeconds || 3600);
+  byId("run-timeout").max = String(settings.maxTimeoutSeconds || 3600);
+  byId("run-timeout").placeholder = "Default (" + (settings.timeoutSeconds || 300) + ")";
   byId("settings-workers").value = String(settings.maxWorkers || 1);
   byId("settings-queue").value = String(settings.queueLimit || 4);
   byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
   byId("settings-peruser").value = String(settings.maxPerUser || 1);
+  byId("settings-week-start").value = settings.weekStart || "monday";
   byId("settings-audit").value = String(settings.auditDays);
+  byId("settings-audit-forward").checked = settings.auditForwardEnabled;
+  byId("settings-audit-syslog").value = settings.auditSyslogAddr;
+  byId("settings-audit-syslog-tls").checked = settings.auditSyslogTLS;
+  byId("settings-audit-syslog-ca").value = settings.auditSyslogCAFile;
+  byId("settings-audit-syslog-cert").value = settings.auditSyslogCertFile;
+  byId("settings-audit-syslog-key").value = settings.auditSyslogKeyFile;
+  byId("settings-audit-webhook").value = settings.auditWebhookURL;
+  byId("settings-audit-webhook-secret").value = "";
+  byId("settings-audit-webhook-secret").placeholder = settings.auditWebhookSecretSet ? "saved — leave empty to keep" : "optional";
+  byId("settings-audit-webhook-http").checked = settings.auditWebhookAllowHTTP;
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
     : "kept for ever";
@@ -2182,10 +2245,14 @@ async function loadAudit() {
   try {
     const log = await api("/api/audit");
     state.audit = log.entries || [];
+    state.auditChain = log.chain || null;
+    state.auditForwarding = log.forwarding || null;
   } catch (err) {
     // A password change is still owed, so the server refuses the log. The page
     // keeps working and the next visit reads the log again.
     state.audit = [];
+    state.auditChain = null;
+    state.auditForwarding = null;
   }
   renderAudit();
 }
@@ -2196,7 +2263,26 @@ function renderAudit() {
   if (!state.me.isAdmin) return;
   const table = byId("audit-table");
   table.replaceChildren();
-  const labels = ["When", "Who", "What", "Detail"];
+  const chain = state.auditChain;
+  if (chain) {
+    const chainStatus = byId("audit-chain-status");
+    chainStatus.textContent = chain.ok
+      ? "Chain verified: " + chain.entries + " entries" + (chain.last_seq ? " (newest seq " + chain.last_seq + ")" : "") + "."
+      : "Chain check failed: " + (chain.problem || "unknown problem");
+    chainStatus.className = chain.ok ? "status good" : "status bad";
+    byId("audit-chain-state").textContent = chain.checkpoint ? "checkpoint seq " + chain.checkpoint.seq : "chain from seq 1";
+  }
+  const fwd = state.auditForwarding;
+  if (fwd) {
+    const parts = [fwd.enabled ? "Forwarding is on" : "Forwarding is off"];
+    parts.push("delivered " + (fwd.delivered || 0));
+    if (fwd.failed) parts.push("failed " + fwd.failed);
+    if (fwd.dropped) parts.push("dropped " + fwd.dropped);
+    parts.push("queue " + (fwd.queue_length || 0) + "/" + (fwd.queue_capacity || 0));
+    if (fwd.last_error) parts.push("last error: " + fwd.last_error);
+    byId("audit-forwarding-status").textContent = parts.join(" · ");
+  }
+  const labels = ["Seq", "When", "Who", "What", "Target", "Detail", "Hash"];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
   for (const label of labels) {
@@ -2218,6 +2304,9 @@ function renderAudit() {
   }
   for (const entry of state.audit) {
     const row = document.createElement("tr");
+    const seq = document.createElement("td");
+    seq.textContent = entry.seq ? String(entry.seq) : "—";
+    row.append(seq);
     const when = document.createElement("td");
     when.textContent = formatDate(entry.at);
     row.append(when);
@@ -2227,10 +2316,18 @@ function renderAudit() {
     const what = document.createElement("td");
     what.textContent = entry.action || "—";
     row.append(what);
+    const target = document.createElement("td");
+    target.textContent = entry.target || "—";
+    row.append(target);
     const detail = document.createElement("td");
     detail.className = "hint";
     detail.textContent = entry.detail || "";
     row.append(detail);
+    const hash = document.createElement("td");
+    hash.className = "hint";
+    hash.title = entry.hash || "";
+    hash.textContent = entry.hash ? entry.hash.slice(0, 12) + "…" : "—";
+    row.append(hash);
     body.append(row);
   }
   table.append(body);
@@ -2744,11 +2841,19 @@ function describeJob(job) {
     return (shape ? "Shape read queued" : "Queued") + place + "…";
   }
   if (job.state === "cancelling") return shape ? "Cancelling the shape read…" : "Cancelling the run…";
+  if (job.phase === "retrying") {
+    return "Retrying after a transient error" + (job.retry_count ? " (" + job.retry_count + "/3)" : "") + "…";
+  }
   if (job.phase === "building") {
     return "Building the file" + (job.rows ? " (" + job.rows + " rows)" : "") + "…";
   }
   if (job.phase === "saving") return "Saving the file…";
-  return shape ? "Reading the shape…" : "Running the script…";
+  let text = shape ? "Reading the shape…" : "Running the script…";
+  if (!shape && job.timeout_seconds > 0 && job.state === "running") {
+    const left = Math.max(0, Math.ceil((job.remaining_ms || 0) / 1000));
+    if (job.remaining_ms !== undefined) text = text.replace("…", " (" + left + "s left)…");
+  }
+  return text;
 }
 
 // attachActiveJob shows a job that was already live when the page opened, or
@@ -2894,7 +2999,7 @@ byId("run").addEventListener("click", async () => {
   hideRunCancel();
   let attached = false;
   try {
-    const first = await api("/api/run", {
+    const runBody = {
       connection_id: editing.connectionId,
       code,
       label: byId("script-name").value.trim(),
@@ -2903,9 +3008,22 @@ byId("run").addEventListener("click", async () => {
       // The first printed line names the columns, so the file gets real names
       // and not column_1, column_2.
       text_header: true,
+      script_id: editing.scriptId || "",
+      retry: byId("run-retry").checked,
       // Ask for the job id at once; the page polls the job for progress.
       async: true
-    });
+    };
+    const timeoutText = byId("run-timeout").value.trim();
+    if (timeoutText !== "") {
+      const timeoutValue = Number(timeoutText);
+      const maxTimeout = state.settings.maxTimeoutSeconds || 3600;
+      if (!Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > maxTimeout) {
+        setStatus(byId("run-status"), "The run timeout must be a whole number from 1 to " + maxTimeout + " seconds.", "bad");
+        return;
+      }
+      runBody.timeout_seconds = timeoutValue;
+    }
+    const first = await api("/api/run", runBody);
     const result = first.accepted && first.job_id
       ? await waitForJobResult(first.job_id)
       : first;
@@ -2976,6 +3094,7 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-queue", 1, 100, "The queue limit"),
     wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
     wholeNumber("settings-timeout", 1, 3600, "The run timeout"),
+    wholeNumber("settings-max-timeout", 1, 3600, "The maximum run timeout"),
     wholeNumber("settings-peruser", 1, 16, "The jobs per account"),
     wholeNumber("settings-audit", 0, 3650, "The activity log days")
   ];
@@ -2985,9 +3104,14 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, perUser, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
+  if (maxTimeout < timeout) {
+    setStatus(status, "The maximum run timeout must be at least the default run timeout.", "bad");
+    return;
+  }
+  const previousWeekStart = state.settings.weekStart;
   try {
-    await api("/api/settings", {
+    const settingsPayload = {
       idle_minutes: idle,
       signin_attempts: attempts,
       signin_lock_minutes: lock,
@@ -2996,15 +3120,32 @@ byId("settings-save").addEventListener("click", async () => {
       preview_rows: preview,
       max_rows: maxRows,
       timeout_seconds: timeout,
+      max_timeout_seconds: maxTimeout,
       max_workers: workers,
       queue_limit: queueLimit,
       max_queue_wait_seconds: queueWait,
       max_per_user: perUser,
       audit_days: audit,
       company_name: byId("settings-company").value.trim(),
-      help_email: byId("settings-help").value.trim()
-    });
+      help_email: byId("settings-help").value.trim(),
+      week_start: byId("settings-week-start").value,
+      audit_forward_enabled: byId("settings-audit-forward").checked,
+      audit_syslog_addr: byId("settings-audit-syslog").value.trim(),
+      audit_syslog_tls: byId("settings-audit-syslog-tls").checked,
+      audit_syslog_ca_file: byId("settings-audit-syslog-ca").value.trim(),
+      audit_syslog_cert_file: byId("settings-audit-syslog-cert").value.trim(),
+      audit_syslog_key_file: byId("settings-audit-syslog-key").value.trim(),
+      audit_webhook_url: byId("settings-audit-webhook").value.trim(),
+      audit_webhook_allow_http: byId("settings-audit-webhook-http").checked
+    };
+    const auditSecret = byId("settings-audit-webhook-secret").value;
+    if (auditSecret !== "") settingsPayload.audit_webhook_secret = auditSecret;
+    await api("/api/settings", settingsPayload);
     await loadState(editing.connectionId, editing.scriptId);
+    if (state.settings.weekStart !== previousWeekStart) {
+      renderSummary();
+      summaryChanged();
+    }
     setStatus(status, "Saved. " + (idle > 0
       ? "A browser is signed out after " + idle + " minutes without use."
       : "Automatic sign-out is off."), "good");
@@ -3031,14 +3172,16 @@ byId("settings-backup").addEventListener("click", async () => {
   const status = byId("backup-status");
   setStatus(status, "Copying…");
   try {
-    const answer = await api("/api/backup", {});
+    const passphrase = byId("backup-passphrase").value;
+    const answer = await api("/api/backup", passphrase ? { passphrase } : {});
     if (answer.at) state.lastBackup = answer.at;
     if (answer.path) {
       const name = answer.path.split(/[\\/]/).pop();
-      state.backups = [{ name, at: answer.at || state.lastBackup || "" }, ...(state.backups || []).filter((b) => b.name !== name)];
+      state.backups = [{ name, at: answer.at || state.lastBackup || "", encrypted: Boolean(answer.encrypted) }, ...(state.backups || []).filter((b) => b.name !== name)];
     }
+    byId("backup-passphrase").value = "";
     renderLastBackup();
-    setStatus(status, "Saved a copy: " + answer.path, "good");
+    setStatus(status, "Saved a copy" + (answer.encrypted ? " (encrypted)" : "") + ": " + answer.path, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -3056,11 +3199,34 @@ byId("settings-restore").addEventListener("click", async () => {
   const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nEvery account, data source and setting returns to that moment, and everyone is signed out. The config that is live now is kept as a new backup first.";
   if (!window.confirm(ask)) return;
   setStatus(status, "Restoring…");
+  const restorePassphrase = byId("backup-restore-passphrase").value;
   try {
-    await api("/api/backup/restore", { name });
+    await api("/api/backup/restore", restorePassphrase ? { name, passphrase: restorePassphrase } : { name });
     // The restore ends every session, this one too. The sign-in page takes
     // the next step, with the password from the restored backup.
     window.location.href = "/login";
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("settings-audit-test").addEventListener("click", async () => {
+  const status = byId("settings-audit-status");
+  setStatus(status, "Sending a test event…");
+  try {
+    await api("/api/audit/forward/test", {});
+    setStatus(status, "The test event was sent.", "good");
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+  }
+});
+
+byId("diagnostics-refresh").addEventListener("click", async () => {
+  const status = byId("diagnostics-status");
+  setStatus(status, "Checking…");
+  try {
+    state.diagnostics = await api("/api/diagnostics", {});
+    renderDiagnostics();
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -3252,7 +3418,13 @@ byId("password-form").addEventListener("submit", async (event) => {
 // every line comes from the documents that were read.
 // sort holds the optional order by: a field path, and 1 for A to Z or -1 for
 // Z to A. An empty path means no order.
-const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "" };
+const shapeState = { data: null, rows: [], sort: { path: "", dir: 1 }, limit: "", mode: "search" };
+const summaryState = {
+  groups: [], metrics: [], columns: [], script: "",
+  sortKey: "", sortDir: -1, limit: 1000, useFilters: true,
+  seq: 0, timer: null, configError: false, previewed: false
+};
+const SUMMARY_METRICS = [["count", "Count rows"], ["sum", "Sum"], ["avg", "Average"], ["min", "Minimum"], ["max", "Maximum"]];
 
 // The operators of a row depend on the type of its field.
 const SHAPE_OPERATORS = {
@@ -3365,6 +3537,7 @@ async function readShape() {
     shapeState.sort = { path: "", dir: 1 };
     shapeState.limit = "";
     byId("filter-limit").value = "";
+    resetSummaryState();
     renderShape();
     setShapeStatus("Read from a sample. Nothing was changed on the server.", "good");
   } catch (error) {
@@ -3410,6 +3583,9 @@ function renderShape() {
   renderShapeFields();
   renderSortChoices();
   renderFilterRows();
+  renderSummary();
+  setShapeMode("search");
+  refreshSummaryScript();
 }
 
 // renderSortChoices gives the order by menu the fields of this collection, so
@@ -3564,6 +3740,7 @@ function addFilterRow(path) {
   const wanted = fields.find((f) => f.path === path) || fields[0];
   shapeState.rows.push({ path: wanted.path, operator: "is", value: "" });
   renderFilterRows();
+  summaryConditionsChanged();
   const inputs = byId("filter-rows").querySelectorAll("input");
   if (inputs.length) inputs[inputs.length - 1].focus();
 }
@@ -3620,18 +3797,22 @@ function renderFilterRows() {
       row.value = "";
       row.operator = "is";
       renderFilterRows();
+      summaryConditionsChanged();
     });
     operatorSelect.addEventListener("change", () => {
       row.operator = operatorSelect.value;
       renderFilterRows();
+      summaryConditionsChanged();
     });
     value.addEventListener("input", () => {
       row.value = value.value;
       updateFilterCode();
+      summaryConditionsChanged();
     });
     remove.addEventListener("click", () => {
       shapeState.rows.splice(index, 1);
       renderFilterRows();
+      summaryConditionsChanged();
     });
 
     line.append(fieldSelect, operatorSelect, value, remove);
@@ -3641,6 +3822,7 @@ function renderFilterRows() {
   });
 
   updateFilterCode();
+  summaryUpdateFilterCount();
 }
 
 function escapeRegex(text) {
@@ -3749,7 +3931,560 @@ function useFilterInExport() {
   setShapeStatus("The search is in the Script box. Press Run and make the Excel file, and save the script to use it again.", "good");
 }
 
+// --- Summarize mode ---------------------------------------------------
+
+function shapeFieldInArray(path) {
+  if (!shapeState.data) return false;
+  return shapeState.data.fields.some((field) => field.kind === "list" &&
+    (path === field.path || path.startsWith(field.path + ".")));
+}
+
+function summaryGroupFields() {
+  if (!shapeState.data) return [];
+  return shapeState.data.fields.filter((field) =>
+    ["text", "choice", "boolean", "date"].includes(field.kind) &&
+    !shapeFieldInArray(field.path));
+}
+
+function summaryNumericFields() {
+  if (!shapeState.data) return [];
+  return shapeState.data.fields.filter((field) =>
+    field.kind === "number" && !shapeFieldInArray(field.path));
+}
+
+function resetSummaryState() {
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  summaryState.seq++;
+  summaryState.columns = [];
+  summaryState.script = "";
+  summaryState.sortKey = "";
+  summaryState.sortDir = -1;
+  summaryState.limit = 1000;
+  summaryState.useFilters = true;
+  summaryState.configError = false;
+  summaryState.previewed = false;
+  const fields = summaryGroupFields();
+  const preferred = fields.find((field) => field.path !== "_id" && field.kind === "choice") ||
+    fields.find((field) => field.path !== "_id" && field.kind === "text") ||
+    fields.find((field) => field.kind === "date") ||
+    fields.find((field) => field.kind === "boolean") ||
+    fields[0] || null;
+  summaryState.groups = preferred
+    ? [{ path: preferred.path, bucket: preferred.kind === "date" ? "day" : "" }]
+    : [];
+  summaryState.metrics = [{ op: "count", path: "" }];
+  const useFilters = byId("summary-use-filters");
+  if (useFilters) useFilters.checked = true;
+  const limit = byId("summary-limit");
+  if (limit) limit.value = "1000";
+  const dir = byId("summary-sort-dir");
+  if (dir) dir.value = "-1";
+  const status = byId("summary-status");
+  if (status) setStatus(status, "");
+  const details = byId("summary-error-details");
+  if (details) clearHelpDetails(details, byId("summary-error"));
+  const note = byId("summary-note");
+  if (note) {
+    note.classList.add("hidden");
+    note.textContent = "";
+  }
+  const table = byId("summary-preview-table");
+  if (table) table.replaceChildren();
+  const code = byId("summary-code");
+  if (code) code.textContent = "";
+}
+
+function summaryUpdateFilterCount() {
+  const node = byId("summary-filter-count");
+  if (!node) return;
+  if (!shapeState.data) {
+    node.textContent = "";
+    return;
+  }
+  const active = shapeState.rows.filter((row) => {
+    const field = shapeField(row.path);
+    if (!field || field.kind === "object") return false;
+    return row.operator === "empty" || row.operator === "not" || row.value !== "";
+  });
+  node.textContent = active.length
+    ? active.length + " Search condition" + (active.length === 1 ? "" : "s") + " ready."
+    : "No Search conditions set.";
+}
+
+function summaryConditionsChanged() {
+  summaryUpdateFilterCount();
+  if (!shapeState.data || !summaryState.useFilters) return;
+  summaryChanged();
+}
+
+function summarySetActions() {
+  byId("summary-use").disabled = !summaryState.script;
+  byId("summary-preview").disabled = !summaryState.groups.length || !summaryState.metrics.length;
+}
+
+function weekStartLabel(value) {
+  return value === "sunday" ? "Sunday" : value === "saturday" ? "Saturday" : "Monday";
+}
+
+function renderSummary() {
+  const weekHint = byId("summary-week-hint");
+  if (weekHint) {
+    weekHint.textContent = "Date groups use UTC boundaries. A week starts on " +
+      weekStartLabel(state.settings.weekStart) + " at 00:00 UTC.";
+  }
+  summaryUpdateFilterCount();
+  renderSummaryGroups();
+  renderSummaryMetrics();
+  renderSummarySort();
+  summarySetActions();
+}
+
+function renderSummaryGroups() {
+  const host = byId("summary-groups");
+  host.replaceChildren();
+  const fields = summaryGroupFields();
+  if (!fields.length) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "This sample has no text, choice, boolean or date field outside an array to group by.";
+    host.append(hint);
+  }
+  summaryState.groups.forEach((group, index) => {
+    let field = fields.find((item) => item.path === group.path) || null;
+    if (!field && fields.length) {
+      field = fields[0];
+      group.path = field.path;
+      group.bucket = field.kind === "date" ? "day" : "";
+    }
+    if (field && field.kind === "date" && !["day", "week", "month"].includes(group.bucket)) group.bucket = "day";
+    if (!field || field.kind !== "date") group.bucket = "";
+
+    const line = document.createElement("div");
+    line.className = "summary-row";
+    const fieldSelect = document.createElement("select");
+    fieldSelect.setAttribute("aria-label", "Group field");
+    for (const item of fields) fieldSelect.append(option(item.path, item.path + "  ·  " + item.type));
+    fieldSelect.value = group.path;
+    fieldSelect.disabled = !fields.length;
+
+    const bucket = document.createElement("select");
+    bucket.setAttribute("aria-label", "Date bucket in UTC");
+    bucket.append(option("day", "UTC day"), option("week", "UTC week (" + weekStartLabel(state.settings.weekStart) + ")"), option("month", "UTC month"));
+    bucket.value = group.bucket || "day";
+    bucket.classList.toggle("hidden", !field || field.kind !== "date");
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini ghost";
+    remove.textContent = "Remove";
+    remove.disabled = summaryState.groups.length <= 1;
+
+    fieldSelect.addEventListener("change", () => {
+      group.path = fieldSelect.value;
+      const next = summaryGroupFields().find((item) => item.path === group.path);
+      group.bucket = next && next.kind === "date" ? "day" : "";
+      renderSummaryGroups();
+      summaryChanged();
+    });
+    bucket.addEventListener("change", () => {
+      group.bucket = bucket.value;
+      summaryChanged();
+    });
+    remove.addEventListener("click", () => {
+      if (summaryState.groups.length <= 1) return;
+      summaryState.groups.splice(index, 1);
+      renderSummaryGroups();
+      summaryChanged();
+    });
+
+    line.append(fieldSelect, bucket, remove);
+    host.append(line);
+    upgradeSearchable(fieldSelect, "Search a group field");
+    refreshSearchable(fieldSelect);
+  });
+  byId("summary-group-add").disabled = !fields.length || summaryState.groups.length >= 3;
+}
+
+function addSummaryGroup() {
+  if (summaryState.groups.length >= 3) return;
+  const fields = summaryGroupFields();
+  if (!fields.length) return;
+  const used = new Set(summaryState.groups.map((group) => group.path));
+  const next = fields.find((field) => !used.has(field.path)) || fields[0];
+  summaryState.groups.push({ path: next.path, bucket: next.kind === "date" ? "day" : "" });
+  renderSummaryGroups();
+  summaryChanged();
+}
+
+function renderSummaryMetrics() {
+  const host = byId("summary-metrics");
+  host.replaceChildren();
+  const numeric = summaryNumericFields();
+  summaryState.metrics.forEach((metric, index) => {
+    if (!SUMMARY_METRICS.some((pair) => pair[0] === metric.op)) metric.op = "count";
+    if (metric.op === "count") metric.path = "";
+    else if (!numeric.some((field) => field.path === metric.path)) metric.path = numeric.length ? numeric[0].path : "";
+
+    const line = document.createElement("div");
+    line.className = "summary-row";
+    const opSelect = document.createElement("select");
+    opSelect.setAttribute("aria-label", "Metric");
+    for (const pair of SUMMARY_METRICS) opSelect.append(option(pair[0], pair[1]));
+    opSelect.value = metric.op;
+
+    const fieldSelect = document.createElement("select");
+    fieldSelect.setAttribute("aria-label", "Metric field");
+    if (metric.op === "count") {
+      fieldSelect.append(option("", "all rows"));
+      fieldSelect.disabled = true;
+    } else if (!numeric.length) {
+      fieldSelect.append(option("", "no numeric field in this sample"));
+      fieldSelect.disabled = true;
+    } else {
+      for (const field of numeric) fieldSelect.append(option(field.path, field.path + "  ·  " + field.type));
+      fieldSelect.value = metric.path;
+    }
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini ghost";
+    remove.textContent = "Remove";
+    remove.disabled = summaryState.metrics.length <= 1;
+
+    opSelect.addEventListener("change", () => {
+      metric.op = opSelect.value;
+      if (metric.op === "count") metric.path = "";
+      else if (!numeric.some((field) => field.path === metric.path)) metric.path = numeric.length ? numeric[0].path : "";
+      renderSummaryMetrics();
+      summaryChanged();
+    });
+    fieldSelect.addEventListener("change", () => {
+      metric.path = fieldSelect.value;
+      summaryChanged();
+    });
+    remove.addEventListener("click", () => {
+      if (summaryState.metrics.length <= 1) return;
+      summaryState.metrics.splice(index, 1);
+      renderSummaryMetrics();
+      summaryChanged();
+    });
+
+    line.append(opSelect, fieldSelect, remove);
+    host.append(line);
+    if (!fieldSelect.disabled) {
+      upgradeSearchable(fieldSelect, "Search a numeric field");
+      refreshSearchable(fieldSelect);
+    }
+  });
+  byId("summary-metric-add").disabled = summaryState.metrics.length >= 8;
+}
+
+function addSummaryMetric() {
+  if (summaryState.metrics.length >= 8) return;
+  summaryState.metrics.push({ op: "count", path: "" });
+  renderSummaryMetrics();
+  summaryChanged();
+}
+
+function renderSummarySort() {
+  const select = byId("summary-sort-key");
+  const dir = byId("summary-sort-dir");
+  select.replaceChildren();
+  const columns = summaryState.columns || [];
+  if (!columns.length) {
+    select.append(option("", "no sort"));
+    select.disabled = true;
+    dir.disabled = true;
+    refreshSearchable(select);
+    return;
+  }
+  select.disabled = false;
+  dir.disabled = false;
+  for (const column of columns) {
+    const role = column.role === "metric" ? "metric" : "group";
+    select.append(option(column.key, (column.label || column.key) + "  ·  " + role));
+  }
+  if (!columns.some((column) => column.key === summaryState.sortKey)) {
+    const metric = columns.find((column) => column.role === "metric");
+    summaryState.sortKey = metric ? metric.key : columns[0].key;
+    summaryState.sortDir = metric ? -1 : 1;
+  }
+  select.value = summaryState.sortKey;
+  dir.value = String(summaryState.sortDir);
+  refreshSearchable(select);
+}
+
+function summarySpecForRequest() {
+  const shape = shapeState.data;
+  const filters = [];
+  if (summaryState.useFilters) {
+    for (const row of shapeState.rows) {
+      const field = shapeField(row.path);
+      if (!field || field.kind === "object") continue;
+      filters.push({ path: row.path, kind: field.kind, operator: row.operator, value: row.value || "" });
+    }
+  }
+  return {
+    database: shape.database,
+    collection: shape.collection,
+    groups: summaryState.groups.map((group) => {
+      const field = shapeField(group.path);
+      return {
+        path: group.path,
+        kind: field ? field.kind : "",
+        bucket: group.bucket || "",
+        in_array: shapeFieldInArray(group.path)
+      };
+    }),
+    metrics: summaryState.metrics.map((metric) => {
+      if (metric.op === "count") return { op: "count", path: "", kind: "", in_array: false };
+      const field = shapeField(metric.path);
+      return {
+        op: metric.op,
+        path: metric.path,
+        kind: field ? field.kind : "",
+        in_array: shapeFieldInArray(metric.path)
+      };
+    }),
+    filters,
+    join: byId("filter-join").value || "$and",
+    sort: summaryState.sortKey ? [{ key: summaryState.sortKey, dir: summaryState.sortDir }] : [],
+    limit: Number(summaryState.limit) || 1000
+  };
+}
+
+function summaryChanged() {
+  if (!shapeState.data) return;
+  summaryState.previewed = false;
+  const note = byId("summary-note");
+  note.classList.add("hidden");
+  note.textContent = "";
+  byId("summary-preview-table").replaceChildren();
+  setStatus(byId("summary-status"), "");
+  clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+  summaryState.configError = false;
+  summaryUpdateFilterCount();
+  scheduleSummaryScript();
+}
+
+function scheduleSummaryScript() {
+  clearTimeout(summaryState.timer);
+  summaryState.timer = setTimeout(() => {
+    summaryState.timer = null;
+    refreshSummaryScript();
+  }, 120);
+}
+
+async function refreshSummaryScript() {
+  if (!shapeState.data) return false;
+  const seq = ++summaryState.seq;
+  if (!summaryState.groups.length || !summaryState.metrics.length) {
+    summaryState.script = "";
+    summaryState.columns = [];
+    byId("summary-code").textContent = "// Pick a group field and a metric to build a summary.";
+    renderSummarySort();
+    summarySetActions();
+    return false;
+  }
+  try {
+    const connection = currentConnection();
+    if (!connection) return false;
+    const answer = await api("/api/shape/summary/script", {
+      connection_id: connection.id,
+      summary: summarySpecForRequest()
+    });
+    if (seq !== summaryState.seq) return false;
+    summaryState.script = answer.script || "";
+    summaryState.columns = answer.columns || [];
+    byId("summary-code").textContent = summaryState.script;
+    clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+    if (summaryState.configError) {
+      summaryState.configError = false;
+      setStatus(byId("summary-status"), "");
+    }
+    renderSummarySort();
+    summarySetActions();
+    return Boolean(summaryState.script);
+  } catch (error) {
+    if (seq !== summaryState.seq) return false;
+    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
+    summaryState.script = "";
+    summaryState.columns = [];
+    summaryState.configError = true;
+    byId("summary-code").textContent = "// " + (data.error || "Cannot build this summary.");
+    renderSummarySort();
+    summarySetActions();
+    showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), data, "Cannot build this summary.");
+    return false;
+  }
+}
+
+function renderSummaryTable(labels, rows, emptyNote) {
+  const table = byId("summary-preview-table");
+  table.replaceChildren();
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+  const body = document.createElement("tbody");
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = Math.max(labels.length, 1);
+    cell.textContent = emptyNote || "No rows matched this summary.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const values of rows) {
+    const row = document.createElement("tr");
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value === null || value === undefined ? "" : String(value);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+}
+
+async function previewSummary() {
+  if (!shapeState.data) return;
+  const connection = currentConnection();
+  if (!connection) {
+    setStatus(byId("summary-status"), "Pick a data source first.", "bad");
+    return;
+  }
+  if (!summaryState.groups.length) {
+    setStatus(byId("summary-status"), "Pick at least one group field first.", "bad");
+    return;
+  }
+  if (!summaryState.metrics.length) {
+    setStatus(byId("summary-status"), "Pick at least one metric first.", "bad");
+    return;
+  }
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  // Make sure the script, column keys and default sort match the current
+  // choices before the preview request. This call reads no data.
+  const ready = await refreshSummaryScript();
+  if (!ready) {
+    summarySetActions();
+    return;
+  }
+  clearTimeout(summaryState.timer);
+  summaryState.timer = null;
+  summaryState.seq++;
+  byId("summary-preview").disabled = true;
+  setStatus(byId("summary-status"), "Running the summary preview…");
+  clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+  try {
+    const answer = await api("/api/shape/summary/preview", {
+      connection_id: connection.id,
+      summary: summarySpecForRequest()
+    });
+    if (!answer.ok) {
+      byId("summary-preview-table").replaceChildren();
+      byId("summary-note").classList.add("hidden");
+      showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), answer, "Cannot preview this summary.");
+      return;
+    }
+    clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
+    summaryState.script = answer.script || summaryState.script;
+    summaryState.columns = answer.columns || summaryState.columns;
+    byId("summary-code").textContent = summaryState.script;
+    summaryState.configError = false;
+    summaryState.previewed = true;
+    renderSummarySort();
+    const labels = summaryState.columns.map((column) => column.label || column.key);
+    const rows = answer.rows || [];
+    const count = Number(answer.row_count || 0);
+    const emptyNote = answer.empty_note || "No documents matched this summary. Change the Search conditions or pick another group field.";
+    renderSummaryTable(labels, rows, emptyNote);
+    const note = byId("summary-note");
+    if (count === 0) {
+      setStatus(byId("summary-status"), emptyNote, "");
+      note.textContent = emptyNote;
+      note.classList.remove("hidden");
+    } else {
+      const duration = formatMs(answer.duration_ms);
+      setStatus(byId("summary-status"), "Previewed " + count.toLocaleString() + " row" + (count === 1 ? "" : "s") + (duration ? " in " + duration : "") + ".", "good");
+      if (count > rows.length) {
+        note.textContent = "The table shows the first " + rows.length.toLocaleString() + " rows; the summary has " + count.toLocaleString() + " in total.";
+        note.classList.remove("hidden");
+      } else {
+        note.textContent = "";
+        note.classList.add("hidden");
+      }
+    }
+  } catch (error) {
+    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
+    byId("summary-preview-table").replaceChildren();
+    byId("summary-note").classList.add("hidden");
+    showHelpAnswer(byId("summary-status"), byId("summary-error-details"), byId("summary-error"), data, "Cannot preview this summary.");
+  } finally {
+    summarySetActions();
+  }
+}
+
+function useSummaryInExport() {
+  if (!shapeState.data || !summaryState.script) return;
+  byId("script-code").value = summaryState.script;
+  editing.scriptId = "";
+  byId("script-select").value = "";
+  byId("script-name").value = shapeState.data.collection + " — summary";
+  syncScriptShare();
+  updateTarget();
+  byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
+  setStatus(byId("summary-status"), "The summary script is in the Script box. Edit it if you like, press Run and make the file, and save the script to use it again.", "good");
+}
+
+function setShapeMode(mode) {
+  shapeState.mode = mode === "summary" ? "summary" : "search";
+  const summarize = shapeState.mode === "summary";
+  byId("shape-mode-search").classList.toggle("active", !summarize);
+  byId("shape-mode-search").setAttribute("aria-selected", String(!summarize));
+  byId("shape-mode-summary").classList.toggle("active", summarize);
+  byId("shape-mode-summary").setAttribute("aria-selected", String(summarize));
+  byId("search-panel").classList.toggle("hidden", summarize);
+  byId("summary-panel").classList.toggle("hidden", !summarize);
+  if (summarize) {
+    summaryUpdateFilterCount();
+    if (shapeState.data && !summaryState.script) refreshSummaryScript();
+  }
+}
+
 byId("shape-read").addEventListener("click", readShape);
+byId("shape-mode-search").addEventListener("click", () => setShapeMode("search"));
+byId("shape-mode-summary").addEventListener("click", () => setShapeMode("summary"));
+byId("summary-use-filters").addEventListener("change", (event) => {
+  summaryState.useFilters = event.target.checked;
+  summaryChanged();
+});
+byId("summary-group-add").addEventListener("click", addSummaryGroup);
+byId("summary-metric-add").addEventListener("click", addSummaryMetric);
+byId("summary-sort-key").addEventListener("change", (event) => {
+  summaryState.sortKey = event.target.value;
+  summaryChanged();
+});
+byId("summary-sort-dir").addEventListener("change", (event) => {
+  summaryState.sortDir = event.target.value === "-1" ? -1 : 1;
+  summaryChanged();
+});
+byId("summary-limit").addEventListener("change", (event) => {
+  summaryState.limit = Number(event.target.value) || 1000;
+  summaryChanged();
+});
+byId("summary-preview").addEventListener("click", previewSummary);
+byId("summary-use").addEventListener("click", useSummaryInExport);
+byId("summary-copy").addEventListener("click", () => {
+  copyText(byId("summary-code").textContent, byId("summary-copy"), byId("summary-code"));
+});
 byId("shape-map-toggle").addEventListener("click", toggleMap);
 byId("shape-copy").addEventListener("click", () => {
   if (!shapeState.data) return;
@@ -3763,7 +4498,10 @@ byId("filter-copy").addEventListener("click", () => {
 });
 byId("shape-db").addEventListener("change", loadShapeCollections);
 byId("filter-add").addEventListener("click", () => addFilterRow(""));
-byId("filter-join").addEventListener("change", updateFilterCode);
+byId("filter-join").addEventListener("change", () => {
+  updateFilterCode();
+  summaryConditionsChanged();
+});
 byId("filter-limit").addEventListener("change", (event) => {
   shapeState.limit = event.target.value;
   updateFilterCode();
@@ -4059,7 +4797,8 @@ upgradeSearchable(byId("shape-db"), "Search a database");
 upgradeSearchable(byId("shape-coll"), "Search a collection");
 upgradeSearchable(byId("filter-sort-field"), "Search a field");
 upgradeSearchable(byId("filter-limit"), "Rows to export");
-
+upgradeSearchable(byId("summary-sort-key"), "Search a column");
+upgradeSearchable(byId("summary-limit"), "Rows to show");
 loadState().then(() => {
   watchSession();
   loadShapeDatabases();

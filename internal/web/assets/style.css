@@ -1164,7 +1164,7 @@ td.cell-actions { white-space: nowrap; vertical-align: middle; padding-left: 6px
   font-size: 12.5px;
 }
 .shape-box.child { margin-left: 16px; border-left: 3px solid var(--accent); }
-.shape-ddl, #filter-code {
+.shape-ddl, #filter-code, #summary-code {
   margin: 10px 0;
   padding: 12px;
   overflow: auto;
@@ -1233,6 +1233,36 @@ td.cell-actions { white-space: nowrap; vertical-align: middle; padding-left: 6px
 tr.pick-row { cursor: pointer; }
 tr.pick-row:hover td { background: var(--accent-soft); }
 .filter-card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.shape-modes { margin-top: 16px; gap: 0; }
+.mode-button {
+  border-radius: 8px 0 0 8px;
+  background: #fff;
+  color: var(--muted);
+}
+.mode-button + .mode-button {
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+.mode-button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.mode-button.active:hover { background: #0d5a42; color: #fff; }
+.summary-block { margin-top: 14px; }
+.summary-head { justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.summary-row .searchable { flex: 1 1 220px; }
+.summary-row > select { flex: 0 1 170px; width: auto; }
+.summary-row > button { flex: none; }
+.summary-filter-row { align-items: center; }
+.summary-table-wrap { margin-top: 10px; }
 .filter-row {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;

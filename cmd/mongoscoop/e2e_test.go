@@ -48,13 +48,26 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 
 	home := t.TempDir()
 	configPath := filepath.Join(home, "config.json")
-	// Saving a connection now tests it with mongosh. Some CI runners have a
-	// real mongosh on PATH, so pin the server to a path inside the test folder
-	// that does not exist and give it an empty PATH. The test must never touch
-	// the host binary.
+	// Saving a connection tests it with mongosh, and startup preflight asks
+	// mongosh --version. Some CI runners have a real mongosh on PATH, so pin
+	// the server to a guard binary inside the test folder that answers
+	// --version and refuses every other call. The test must never touch the
+	// host binary.
 	guardedMongosh := filepath.Join(home, "mongosh-must-not-run")
-	if _, err := os.Stat(guardedMongosh); !os.IsNotExist(err) {
-		t.Fatalf("the guarded mongosh path already exists: %v", err)
+	if runtime.GOOS == "windows" {
+		guardedMongosh += ".exe"
+	}
+	shimSource := filepath.Join(home, "mongosh-guard.go")
+	shimCode := "package main\nimport (\"fmt\"; \"os\")\nfunc main() { if len(os.Args) == 2 && os.Args[1] == \"--version\" { fmt.Println(\"2.5.0\"); return }; fmt.Fprintln(os.Stderr, \"mongosh is not installed or not on PATH (guarded fake)\"); os.Exit(1) }\n"
+	if err := os.WriteFile(shimSource, []byte(shimCode), 0o600); err != nil {
+		t.Fatalf("write the mongosh guard: %v", err)
+	}
+	guardBuild := exec.Command("go", "build", "-o", guardedMongosh, shimSource)
+	if out, err := guardBuild.CombinedOutput(); err != nil {
+		t.Fatalf("build the mongosh guard: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(guardedMongosh); err != nil {
+		t.Fatalf("the guarded mongosh path is missing: %v", err)
 	}
 	cfg := config.Default()
 	cfg.SetPath(configPath)
@@ -127,7 +140,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		}
 		return response.StatusCode, string(data), response.Header
 	}
-	if code, body, _ := opsGet("/healthz", ""); code != http.StatusOK || body != "ok\n" {
+	if code, body, _ := opsGet("/healthz", ""); code != http.StatusOK || !strings.HasPrefix(body, "ok\n") || !strings.Contains(body, "mongosh: 2.5.0") || !strings.Contains(body, "data_dir: ok") {
 		t.Errorf("ops GET /healthz = %d %q", code, body)
 	}
 	if code, body, _ := opsGet("/readyz", ""); code != http.StatusOK || body != "ready\n" {

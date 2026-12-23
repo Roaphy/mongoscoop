@@ -99,7 +99,12 @@
           </div>
           <div class="table-wrap"><table id="shape-fields"></table></div>
 
-          <div class="filter-card">
+          <div class="row wrap shape-modes" role="tablist" aria-label="Shape mode">
+            <button id="shape-mode-search" class="mode-button active" type="button" role="tab" aria-selected="true" aria-controls="search-panel">Search</button>
+            <button id="shape-mode-summary" class="mode-button" type="button" role="tab" aria-selected="false" aria-controls="summary-panel">Summarize</button>
+          </div>
+
+          <div id="search-panel" class="filter-card">
             <header class="card-head">
               <h3>Search by value</h3>
               <span class="hint">click a field above, or add one here</span>
@@ -141,6 +146,67 @@
             <div class="row wrap">
               <button id="filter-use" class="primary" type="button">Use in Export</button>
             </div>
+          </div>
+
+          <div id="summary-panel" class="filter-card hidden">
+            <header class="card-head">
+              <h3>Summarize</h3>
+              <span class="hint">group rows and calculate numbers without aggregation syntax</span>
+            </header>
+            <div class="row wrap summary-filter-row">
+              <label class="checkbox"><input id="summary-use-filters" type="checkbox" checked /> Use Search conditions as a filter</label>
+              <span id="summary-filter-count" class="hint"></span>
+            </div>
+            <div class="summary-block">
+              <div class="row wrap summary-head">
+                <span class="hint">Group by (1 to 3 fields)</span>
+                <button id="summary-group-add" class="ghost mini" type="button">Add group field</button>
+              </div>
+              <div id="summary-groups"></div>
+            </div>
+            <div class="summary-block">
+              <div class="row wrap summary-head">
+                <span class="hint">Metrics</span>
+                <button id="summary-metric-add" class="ghost mini" type="button">Add metric</button>
+              </div>
+              <div id="summary-metrics"></div>
+            </div>
+            <div class="row wrap filter-sort">
+              <span class="hint">Sort by</span>
+              <select id="summary-sort-key" aria-label="Sort summary by column"></select>
+              <select id="summary-sort-dir" aria-label="Summary sort direction">
+                <option value="1">Small to big, A to Z</option>
+                <option value="-1" selected>Big to small, Z to A</option>
+              </select>
+            </div>
+            <div class="row wrap filter-limit-row">
+              <span class="hint">Rows to show</span>
+              <select id="summary-limit" aria-label="Summary row limit">
+                <option value="100">100</option>
+                <option value="500">500</option>
+                <option value="1000" selected>1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+                <option value="50000">50,000</option>
+                <option value="100000">100,000</option>
+              </select>
+            </div>
+            <p class="hint" id="summary-week-hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
+            <div class="row wrap">
+              <button id="summary-preview" class="primary" type="button">Preview summary</button>
+              <button id="summary-use" class="ghost" type="button" disabled>Use in Export</button>
+            </div>
+            <p id="summary-status" class="status" role="status"></p>
+            <details id="summary-error-details" class="details hidden">
+              <summary>Technical details</summary>
+              <pre id="summary-error" class="error-detail"></pre>
+            </details>
+            <div class="code-wrap">
+              <pre id="summary-code" class="code"></pre>
+              <button id="summary-copy" class="copy-code" type="button" title="Copy the summary code">Copy</button>
+            </div>
+            <p id="summary-note" class="hint hidden"></p>
+            <div class="table-wrap summary-table-wrap"><table id="summary-preview-table"></table></div>
           </div>
         </div>
       </section>
@@ -190,6 +256,10 @@
           </select>
           <button id="run" class="primary big" type="button">Run and make the file</button>
           <button id="run-cancel" class="danger ghost hidden" type="button">Cancel run</button>
+        </div>
+        <div class="row wrap">
+          <label class="inline-field">Run timeout (seconds)<input id="run-timeout" type="number" min="1" max="3600" placeholder="Default" inputmode="numeric" /></label>
+          <label class="checkbox"><input id="run-retry" type="checkbox" checked /> Retry transient failures</label>
         </div>
         <div class="row wrap schedule-row">
           <span class="hint">Schedule for later</span>
@@ -335,6 +405,10 @@
           <label class="checkbox"><input id="conn-readonly" type="checkbox" checked disabled /> Read only</label>
           <span class="hint">Every data source is read only for now. Scripts can only read; write commands are stopped here, even when the MongoDB login can write.</span>
         </div>
+        <div class="field">
+          <label class="checkbox"><input id="conn-retry-disabled" type="checkbox" /> Disable automatic retries</label>
+          <span class="hint">When ticked, runs on this data source stop after the first transient network, rate-limit or server error.</span>
+        </div>
 
         <div class="row wrap form-actions">
           <button id="conn-save" class="primary" type="button">Save data source</button>
@@ -393,11 +467,20 @@
 
       <section class="card">
         <header class="card-head">
+          <h3>Chain and forwarding</h3>
+          <span id="audit-chain-state" class="hint"></span>
+        </header>
+        <p id="audit-chain-status" class="status"></p>
+        <p id="audit-forwarding-status" class="hint form-hint"></p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
           <h3>What happened</h3>
           <span class="hint" id="audit-note"></span>
         </header>
         <div class="table-wrap"><table id="audit-table"></table></div>
-        <p class="hint form-hint">Each line gives the time, the account, what it did and on what. How long the log is kept is set in <strong>Settings</strong>.</p>
+        <p class="hint form-hint">Each line gives its sequence in the hash chain, the time, the account, what it did and on what. How long the log is kept is set in <strong>Settings</strong>.</p>
       </section>
     </section>
 
@@ -442,6 +525,21 @@
 
       <section class="card">
         <header class="card-head">
+          <h3>Dates and reports</h3>
+          <span class="hint">week start in UTC summaries</span>
+        </header>
+        <div class="fields">
+          <label>Start of week<select id="settings-week-start">
+            <option value="monday">Monday</option>
+            <option value="sunday">Sunday</option>
+            <option value="saturday">Saturday</option>
+          </select></label>
+        </div>
+        <p class="hint form-hint">Summary date groups use UTC boundaries. The week bucket starts at 00:00 UTC on the chosen day.</p>
+      </section>
+
+      <section class="card">
+        <header class="card-head">
           <h3>Jobs and queue</h3>
           <span class="hint">how many queries may run or wait at once</span>
         </header>
@@ -450,6 +548,7 @@
           <label>Queue limit<input id="settings-queue" type="number" min="1" max="100" inputmode="numeric" /></label>
           <label>Queue wait seconds<input id="settings-queuewait" type="number" min="1" max="600" inputmode="numeric" /></label>
           <label>Run timeout seconds<input id="settings-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>
+          <label>Max run timeout seconds<input id="settings-max-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>
           <label>Jobs per account<input id="settings-peruser" type="number" min="1" max="16" inputmode="numeric" /></label>
         </div>
         <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
@@ -464,17 +563,62 @@
           <h3>Backup</h3>
           <span class="hint">the config file, as it is now</span>
         </header>
+        <div class="fields">
+          <label>Backup passphrase (optional)<input id="backup-passphrase" type="password" autocomplete="new-password" /><span class="hint">Leave empty for an unencrypted backup. With a passphrase the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span></label>
+        </div>
         <div class="row wrap form-actions">
           <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
         </div>
         <p class="hint form-hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</p>
         <p id="backup-last" class="hint form-hint"></p>
+        <div class="fields">
+          <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="off" placeholder="For an encrypted backup" /></label>
+        </div>
         <div class="row wrap form-actions">
           <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
           <button id="settings-restore" class="ghost" type="button">Restore backup</button>
         </div>
         <p class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
         <p id="backup-status" class="status"></p>
+      </section>
+
+      <section class="card" id="audit-forward-card">
+        <header class="card-head">
+          <h3>Audit forwarding</h3>
+          <span class="hint">optional JSON lines for syslog or an HTTPS webhook; off by default</span>
+        </header>
+        <div class="fields">
+          <label class="checkbox"><input id="settings-audit-forward" type="checkbox" /> Forward audit events to syslog or a webhook</label>
+          <label>Syslog address<input id="settings-audit-syslog" placeholder="syslog.example.com:6514 (TCP), udp://host:514 for UDP" autocomplete="off" /></label>
+          <label class="checkbox"><input id="settings-audit-syslog-tls" type="checkbox" /> Use TLS for syslog</label>
+          <label>Syslog CA file<input id="settings-audit-syslog-ca" placeholder="/etc/mongoscoop/syslog-ca.pem" autocomplete="off" /></label>
+          <label>Syslog client certificate<input id="settings-audit-syslog-cert" placeholder="optional PEM file" autocomplete="off" /></label>
+          <label>Syslog client key<input id="settings-audit-syslog-key" placeholder="optional PEM file" autocomplete="off" /></label>
+          <label class="wide">Webhook URL<input id="settings-audit-webhook" placeholder="https://siem.example.com/audit" spellcheck="false" autocomplete="off" /></label>
+          <label>Webhook HMAC secret<input id="settings-audit-webhook-secret" type="password" placeholder="optional; leave empty to keep" autocomplete="new-password" /></label>
+          <label class="checkbox"><input id="settings-audit-webhook-http" type="checkbox" /> Allow plain HTTP webhook (not recommended)</label>
+        </div>
+        <p class="hint form-hint">Events stay in the local log even when forwarding fails. Outbound events contain the actor, time, action, target, non-secret metadata and chain hashes; passwords, connection strings, tokens and row values are redacted. TLS verification stays on unless a plain HTTP URL is explicitly allowed.</p>
+        <div class="row wrap form-actions">
+          <button id="settings-audit-test" class="ghost" type="button">Send test event</button>
+        </div>
+        <p id="settings-audit-status" class="status"></p>
+      </section>
+
+      <section class="card" id="diagnostics-card">
+        <header class="card-head">
+          <h3>Diagnostics</h3>
+          <span class="hint">pre-flight checks for mongosh, data folder and port</span>
+        </header>
+        <div id="diagnostics-list" class="diagnostics-list">
+          <p id="diagnostics-status" class="status"></p>
+          <p>mongosh: <strong id="diagnostics-mongosh">checking…</strong></p>
+          <p>Data folder: <strong id="diagnostics-datadir">checking…</strong></p>
+          <p>Port: <strong id="diagnostics-port">checking…</strong></p>
+        </div>
+        <div class="row wrap form-actions">
+          <button id="diagnostics-refresh" class="ghost" type="button">Check again</button>
+        </div>
       </section>
     </section>
 

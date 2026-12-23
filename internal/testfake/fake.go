@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,6 +46,10 @@ func probeFailure(mode string) {
 func Main() int {
 	script := ""
 	args := os.Args[1:]
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v") {
+		fmt.Println("2.5.0")
+		return 0
+	}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--file":
@@ -66,6 +71,38 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "FAKE_TRANSIENT"):
+		countPath := os.Getenv("FAKE_TRANSIENT_FILE")
+		if countPath != "" {
+			data, err := os.ReadFile(countPath)
+			if err == nil {
+				remaining, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+				if remaining > 0 {
+					_ = os.WriteFile(countPath, []byte(strconv.Itoa(remaining-1)), 0o600)
+					message := os.Getenv("FAKE_TRANSIENT_ERROR")
+					if message == "" {
+						message = "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27017"
+					}
+					fmt.Fprintln(os.Stderr, message)
+					return 1
+				}
+			}
+		}
+		fmt.Println(columns + `["name"]`)
+		fmt.Println(rows + `[{"name":"ok"}]`)
+		return 0
+	case strings.Contains(script, "// mongoscoop summary"):
+		if os.Getenv("FAKE_SUMMARY_SLOW") == "1" {
+			time.Sleep(5 * time.Second)
+			fmt.Println("finally")
+			return 0
+		}
+		if os.Getenv("FAKE_SUMMARY_EMPTY") == "1" {
+			return 0
+		}
+		fmt.Println(columns + `["status","count"]`)
+		fmt.Println(rows + `[{"status":"paid","count":3},{"status":"new","count":1}]`)
+		return 0
 	case strings.Contains(script, "FAKE_SLOW"):
 		time.Sleep(5 * time.Second)
 		fmt.Println("finally")

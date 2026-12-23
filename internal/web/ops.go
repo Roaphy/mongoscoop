@@ -207,7 +207,8 @@ func (s *Server) OpsHandler(metricsToken string) http.Handler {
 		if !opsMethodAllowed(w, r) {
 			return
 		}
-		writeOpsText(w, r, http.StatusOK, "ok\n")
+		status, body := s.Preflight().HealthText()
+		writeOpsText(w, r, status, body)
 	})
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		if !opsMethodAllowed(w, r) {

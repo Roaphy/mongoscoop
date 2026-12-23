@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongoscoop
+  labels:
+    app.kubernetes.io/name: mongoscoop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mongoscoop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mongoscoop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: seed-config-and-secrets
+          image: busybox:1.36
+          command:
+            - sh
+            - -ec
+            - |
+              set -eu
+              cp /etc/mongoscoop/config.json /var/lib/mongoscoop/config.json
+              chmod 0600 /var/lib/mongoscoop/config.json
+              chown 10001:10001 /var/lib/mongoscoop/config.json
+              install -d -m 0700 -o 10001 -g 10001 /run/secrets/mongoscoop
+              install -m 0600 -o 10001 -g 10001 /run/secrets-src/token /run/secrets/mongoscoop/token
+              install -m 0600 -o 10001 -g 10001 /run/secrets-src/metrics-token /run/secrets/mongoscoop/metrics-token
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
+          volumeMounts:
+            - name: config-map
+              mountPath: /etc/mongoscoop
+              readOnly: true
+            - name: secrets-src
+              mountPath: /run/secrets-src
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/mongoscoop
+            - name: secrets
+              mountPath: /run/secrets/mongoscoop
+      containers:
+        - name: mongoscoop
+          image: ghcr.io/roaphy/mongoscoop:latest
+          imagePullPolicy: IfNotPresent
+          args: ["gui", "--open=false", "--config", "/var/lib/mongoscoop/config.json"]
+          env:
+            - name: MONGOSCOOP_HOME
+              value: /var/lib/mongoscoop
+            - name: MONGOSCOOP_TOKEN_FILE
+              value: /run/secrets/mongoscoop/token
+            - name: MONGOSCOOP_METRICS_TOKEN_FILE
+              value: /run/secrets/mongoscoop/metrics-token
+          ports:
+            - name: http
+              containerPort: 8787
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            exec:
+              command: ["curl", "-fsS", "http://127.0.0.1:9090/healthz"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["curl", "-fsS", "http://127.0.0.1:9090/healthz"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mongoscoop
+            - name: secrets
+              mountPath: /run/secrets/mongoscoop
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config-map
+          configMap:
+            name: mongoscoop-config
+            items:
+              - key: config.json
+                path: config.json
+        - name: secrets-src
+          secret:
+            secretName: mongoscoop-secrets
+            defaultMode: 0440
+        - name: secrets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: mongoscoop-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

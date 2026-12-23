@@ -60,6 +60,8 @@ func run(args []string) error {
 		return commandRun(args)
 	case "passwd":
 		return commandPasswd(args)
+	case "audit":
+		return commandAudit(args)
 	default:
 		return fmt.Errorf("unknown command %q, try: mongoscoop --help", command)
 	}
@@ -73,6 +75,7 @@ Usage:
   mongoscoop gui [options]        the same, with options
   mongoscoop run [options]        run one script without the browser
   mongoscoop passwd [options]     set the login password (stored hashed)
+  mongoscoop audit verify         check the activity log hash chain
   mongoscoop --version
 
 GUI options:
@@ -80,15 +83,21 @@ GUI options:
   --bind ADDRESS    address to listen on (default: "bind" in config.json, else
                     127.0.0.1)
   --token PASSWORD  a one-off plaintext login instead of the stored password
-                    (or set MONGOSCOOP_TOKEN)
+                    (or set MONGOSCOOP_TOKEN, or MONGOSCOOP_TOKEN_FILE
+                    pointing at a 0600 secret file)
   --ops-addr ADDR   loopback address for /healthz, /readyz and /metrics
                     (default: "ops_addr" in config.json, else 127.0.0.1:9090)
   --metrics-token TOKEN  bearer token for /metrics (or set
-                    MONGOSCOOP_METRICS_TOKEN; empty locks /metrics)
+                    MONGOSCOOP_METRICS_TOKEN or MONGOSCOOP_METRICS_TOKEN_FILE;
+                    empty locks /metrics)
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
 
 The first sign-in is admin / admin; the page then asks for a new password.
+
+Audit verify options:
+  --file PATH       audit.json to check (default: beside the config)
+  --config PATH     config file whose folder holds audit.json
 
 Passwd options:
   --config PATH     config file (default: %s)
@@ -141,12 +150,30 @@ func commandGUI(args []string) error {
 	if password == "" {
 		password = strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN"))
 	}
+	if password == "" {
+		if tokenFile := strings.TrimSpace(os.Getenv("MONGOSCOOP_TOKEN_FILE")); tokenFile != "" {
+			value, err := readSecretFile(tokenFile)
+			if err != nil {
+				return err
+			}
+			password = value
+		}
+	}
 	metricsToken := strings.TrimSpace(*metricsTokenFlag)
 	if metricsToken != "" {
 		fmt.Fprintln(os.Stderr, "warning: --metrics-token is visible in the process list; prefer MONGOSCOOP_METRICS_TOKEN")
 	}
 	if metricsToken == "" {
 		metricsToken = strings.TrimSpace(os.Getenv("MONGOSCOOP_METRICS_TOKEN"))
+	}
+	if metricsToken == "" {
+		if tokenFile := strings.TrimSpace(os.Getenv("MONGOSCOOP_METRICS_TOKEN_FILE")); tokenFile != "" {
+			value, err := readSecretFile(tokenFile)
+			if err != nil {
+				return err
+			}
+			metricsToken = value
+		}
 	}
 	opsFlagValue := strings.TrimSpace(*opsAddrFlag)
 	if opsFlagValue == "" {
@@ -163,6 +190,9 @@ func commandGUI(args []string) error {
 	if err := publicBindProblem(address, password, cfg); err != nil {
 		return err
 	}
+	if _, err := web.StartupCheck(cfg); err != nil {
+		return fmt.Errorf("preflight check failed: %w", err)
+	}
 	server, err := web.New(cfg, password, version)
 	if err != nil {
 		return err
@@ -177,8 +207,12 @@ func commandGUI(args []string) error {
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(address, fmt.Sprint(listenPort)))
 	if err != nil {
+		if holder := web.PortHolder(listenPort); holder != "" {
+			return fmt.Errorf("cannot listen on %s:%d (from %s or --bind/--port): port is in use by %s: %w", address, listenPort, cfg.Path(), holder, err)
+		}
 		return fmt.Errorf("cannot listen on %s:%d (from %s or --bind/--port): %w", address, listenPort, cfg.Path(), err)
 	}
+	server.SetListenPort(listenPort)
 	opsListener, err := net.Listen("tcp", opsAddr)
 	if err != nil {
 		_ = listener.Close()

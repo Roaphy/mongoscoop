@@ -37,6 +37,11 @@ type runRecord struct {
 	// Markdown says a Markdown copy of the table is saved beside the file.
 	Markdown bool `json:"markdown,omitempty"`
 
+	// Status is "running" while the files are being written and "failed" when
+	// the export failed or was interrupted. Empty means a normal finished run.
+	Status        string `json:"status,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+
 	// ColumnLayout is the current export layout: the source columns to keep,
 	// their order and their header names. AvailableColumns lists every source
 	// column the run has, so an omitted column can be added back later.
@@ -148,16 +153,7 @@ func (rs *runStore) saveIndex(runs []runRecord) error {
 	}
 	// Write a new copy and swap it in, so a failed save leaves the old index
 	// and the previous download layout working.
-	tmp := rs.indexPath() + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, rs.indexPath()); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeAtomic(rs.indexPath(), append(data, '\n'), 0o600)
 }
 
 func (rs *runStore) add(record runRecord, file []byte) error {
@@ -178,7 +174,7 @@ func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) e
 	if err := os.MkdirAll(rs.dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(rs.path(record), file, 0o600); err != nil {
+	if err := writeAtomic(rs.path(record), file, 0o600); err != nil {
 		return err
 	}
 	cleanup := func() {
@@ -187,13 +183,13 @@ func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) e
 		_ = os.Remove(rs.rowsPath(record.ID))
 	}
 	if len(markdown) > 0 {
-		if err := os.WriteFile(rs.mdPath(record.ID), markdown, 0o600); err != nil {
+		if err := writeAtomic(rs.mdPath(record.ID), markdown, 0o600); err != nil {
 			cleanup()
 			return err
 		}
 	}
 	if len(rows) > 0 {
-		if err := os.WriteFile(rs.rowsPath(record.ID), rows, 0o600); err != nil {
+		if err := writeAtomic(rs.rowsPath(record.ID), rows, 0o600); err != nil {
 			cleanup()
 			return err
 		}
@@ -203,7 +199,19 @@ func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) e
 	if err != nil {
 		runs = []runRecord{}
 	}
-	runs = append([]runRecord{record}, runs...)
+	record.Status = ""
+	record.FailureReason = ""
+	replaced := false
+	for i := range runs {
+		if runs[i].ID == record.ID {
+			runs[i] = record
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		runs = append([]runRecord{record}, runs...)
+	}
 	limit := rs.limit()
 	if len(runs) > limit {
 		for _, old := range runs[limit:] {

@@ -56,17 +56,23 @@ const (
 
 // Server holds the state the handlers share.
 type Server struct {
-	mu        sync.Mutex
-	cfg       *config.Config
-	token     string
-	version   string
-	dataDir   string
-	runs      *runStore
-	jobs      *jobManager
-	schedules *scheduleStore
-	audit     *auditLog
-	attempts  *attemptLog
-	metrics   *metricsState
+	mu         sync.Mutex
+	cfg        *config.Config
+	token      string
+	version    string
+	dataDir    string
+	listenPort int
+	runs       *runStore
+	jobs       *jobManager
+	schedules  *scheduleStore
+	audit      *auditLog
+	forwarder  *auditForwarder
+	attempts   *attemptLog
+	metrics    *metricsState
+
+	freeSpace  func(string) (uint64, error)
+	retryBase  time.Duration
+	retrySleep func(context.Context, time.Duration) error
 
 	// sessionMu guards the signed-in browsers. Sessions live in memory, so
 	// restarting the service signs everyone out.
@@ -97,16 +103,24 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 			return nil, err
 		}
 	}
+	runs := &runStore{dir: filepath.Join(dir, "runs")}
+	runs.recover()
+	audit := newAuditLog(filepath.Join(dir, "audit.json"))
+	forwarder := newAuditForwarder(forwardSettingsFromConfig(cfg))
+	audit.forward = forwarder.enqueue
 	return &Server{
 		cfg:       cfg,
 		token:     strings.TrimSpace(token),
 		version:   version,
 		dataDir:   dir,
-		runs:      &runStore{dir: filepath.Join(dir, "runs")},
+		runs:      runs,
 		jobs:      newJobManager(),
 		schedules: newScheduleStore(dir),
-		audit:     &auditLog{path: filepath.Join(dir, "audit.json")},
+		audit:     audit,
+		forwarder: forwarder,
 		metrics:   newMetricsState(),
+		freeSpace: freeDiskBytes,
+		retryBase: 250 * time.Millisecond,
 		attempts: func() *attemptLog {
 			log := newAttemptLog()
 			log.setWindow(time.Duration(cfg.SigninLockMinutes) * time.Minute)
@@ -155,6 +169,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/schedule/cancel", s.handleScheduleCancel)
 	mux.HandleFunc("/api/shape", s.handleShape)
 	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
+	mux.HandleFunc("/api/shape/summary/script", s.handleSummaryScript)
+	mux.HandleFunc("/api/shape/summary/preview", s.handleSummaryPreview)
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/delete", s.handleRunsDelete)
 	mux.HandleFunc("/api/runs/share", s.handleRunShare)
@@ -166,9 +182,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/group", s.handleGroupSave)
 	mux.HandleFunc("/api/group/delete", s.handleGroupDelete)
 	mux.HandleFunc("/api/settings", s.handleSettingsSave)
+	mux.HandleFunc("/api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("/api/audit", s.handleAudit)
 	mux.HandleFunc("/api/audit.csv", s.handleAuditCSV)
 	mux.HandleFunc("/api/audit/clear", s.handleAuditClear)
+	mux.HandleFunc("/api/audit/forward/test", s.handleAuditForwardTest)
+	mux.HandleFunc("/api/audit/test", s.handleAuditForwardTest)
 	mux.HandleFunc("/api/users.csv", s.handleUsersCSV)
 	mux.HandleFunc("/api/backup", s.handleBackup)
 	mux.HandleFunc("/api/backup/restore", s.handleBackupRestore)
@@ -389,14 +408,15 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"port": conn.Port,
 			// A source saved as one connection string has no typed fields, so its
 			// database and login are read out of the string for the table.
-			"database":      conn.DatabaseName(),
-			"auth_database": conn.AuthDatabase,
-			"username":      conn.LoginName(),
-			"options":       conn.Options,
-			"read_only":     conn.ReadOnly,
-			"groups":        conn.Groups,
-			"where":         conn.Where(),
-			"has_password":  conn.Password != "",
+			"database":       conn.DatabaseName(),
+			"auth_database":  conn.AuthDatabase,
+			"username":       conn.LoginName(),
+			"options":        conn.Options,
+			"read_only":      conn.ReadOnly,
+			"retry_disabled": conn.RetryDisabled,
+			"groups":         conn.Groups,
+			"where":          conn.Where(),
+			"has_password":   conn.Password != "",
 			// The connection string carries the password, so the page is shown
 			// the same string with the password masked.
 			"uri_set": conn.URIString != "",
@@ -430,7 +450,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		signinLockMinutes = config.DefaultSigninLockMinutes
 	}
 	auditDays := s.cfg.AuditDays
+	forwardCfg := forwardSettingsFromConfig(s.cfg)
+	webhookSecretSet := s.cfg.AuditWebhookSecret != ""
 	maxRows := s.cfg.MaxRows
+	maxTimeout := s.cfg.MaxTimeoutSeconds
+	if maxTimeout <= 0 || maxTimeout > 3600 {
+		maxTimeout = config.DefaultMaxTimeoutSeconds
+	}
 	maxWorkers, queueLimit := s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser := s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	if maxWorkers <= 0 {
@@ -447,6 +473,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
+	weekStart := config.NormalizeWeekStart(s.cfg.WeekStart)
 	users := []map[string]any{}
 	groups := []string{}
 	if me.isAdmin() {
@@ -504,10 +531,15 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		lastBackup = stamp(latestBackupTime())
 		for _, item := range listBackups() {
 			backups = append(backups, map[string]any{
-				"name": item.name,
-				"at":   stamp(item.at),
+				"name":      item.name,
+				"at":        stamp(item.at),
+				"encrypted": item.encrypted,
 			})
 		}
+	}
+	diagnostics := PreflightReport{}
+	if me.isAdmin() {
+		diagnostics = s.Preflight()
 	}
 
 	// The retention settings are applied before the history is read, so a run that
@@ -532,37 +564,49 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":                s.version,
-		"username":               me.Username,
-		"role":                   me.Role,
-		"my_groups":              me.Groups,
-		"is_admin":               me.isAdmin(),
-		"must_change_password":   me.MustChange,
-		"created_at":             stamp(me.CreatedAt),
-		"mongosh_bin":            mongoshBin,
-		"timeout_seconds":        timeout,
-		"idle_minutes":           idleMinutes,
-		"keep_days":              keepDays,
-		"keep_runs":              keepRuns,
-		"preview_rows":           previewRows,
-		"signin_attempts":        signinAttempts,
-		"signin_lock_minutes":    signinLockMinutes,
-		"audit_days":             auditDays,
-		"max_rows":               maxRows,
-		"max_workers":            maxWorkers,
-		"queue_limit":            queueLimit,
-		"max_queue_wait_seconds": maxQueueWait,
-		"max_per_user":           maxPerUser,
-		"company_name":           companyName,
-		"help_email":             helpEmail,
-		"last_backup":            lastBackup,
-		"backups":                backups,
-		"connections":            connections,
-		"scripts":                scripts,
-		"runs":                   visibleRuns,
-		"schedules":              schedules,
-		"users":                  users,
-		"groups":                 groups,
+		"version":                  s.version,
+		"username":                 me.Username,
+		"role":                     me.Role,
+		"my_groups":                me.Groups,
+		"is_admin":                 me.isAdmin(),
+		"must_change_password":     me.MustChange,
+		"created_at":               stamp(me.CreatedAt),
+		"mongosh_bin":              mongoshBin,
+		"timeout_seconds":          timeout,
+		"max_timeout_seconds":      maxTimeout,
+		"idle_minutes":             idleMinutes,
+		"keep_days":                keepDays,
+		"keep_runs":                keepRuns,
+		"preview_rows":             previewRows,
+		"signin_attempts":          signinAttempts,
+		"signin_lock_minutes":      signinLockMinutes,
+		"audit_days":               auditDays,
+		"audit_forward_enabled":    forwardCfg.Enabled,
+		"audit_syslog_addr":        forwardCfg.SyslogAddr,
+		"audit_syslog_tls":         forwardCfg.SyslogTLS,
+		"audit_syslog_ca_file":     forwardCfg.SyslogCAFile,
+		"audit_syslog_cert_file":   forwardCfg.SyslogCertFile,
+		"audit_syslog_key_file":    forwardCfg.SyslogKeyFile,
+		"audit_webhook_url":        forwardCfg.WebhookURL,
+		"audit_webhook_secret_set": webhookSecretSet,
+		"audit_webhook_allow_http": forwardCfg.WebhookAllowHTTP,
+		"max_rows":                 maxRows,
+		"max_workers":              maxWorkers,
+		"queue_limit":              queueLimit,
+		"max_queue_wait_seconds":   maxQueueWait,
+		"max_per_user":             maxPerUser,
+		"company_name":             companyName,
+		"help_email":               helpEmail,
+		"week_start":               weekStart,
+		"last_backup":              lastBackup,
+		"backups":                  backups,
+		"diagnostics":              diagnostics,
+		"connections":              connections,
+		"scripts":                  scripts,
+		"runs":                     visibleRuns,
+		"schedules":                schedules,
+		"users":                    users,
+		"groups":                   groups,
 	})
 }
 
@@ -669,6 +713,10 @@ type connectionBody struct {
 	// Groups are the groups the connection is for; none keeps it to the
 	// administrators.
 	Groups []string `json:"groups"`
+
+	// RetryDisabled turns off automatic retries for transient failures on this
+	// data source.
+	RetryDisabled bool `json:"retry_disabled"`
 }
 
 func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
@@ -693,17 +741,18 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	conn := config.Connection{
-		ID:           savedID,
-		Name:         body.Name,
-		Host:         body.Host,
-		Port:         body.Port,
-		Database:     body.Database,
-		AuthDatabase: body.AuthDatabase,
-		Username:     body.Username,
-		Password:     body.Password,
-		Options:      body.Options,
-		ReadOnly:     true,
-		Groups:       body.Groups,
+		ID:            savedID,
+		Name:          body.Name,
+		Host:          body.Host,
+		Port:          body.Port,
+		Database:      body.Database,
+		AuthDatabase:  body.AuthDatabase,
+		Username:      body.Username,
+		Password:      body.Password,
+		Options:       body.Options,
+		ReadOnly:      true,
+		Groups:        body.Groups,
+		RetryDisabled: body.RetryDisabled,
 	}
 	var saved config.Connection
 	var exists bool
@@ -939,12 +988,19 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		raw := err.Error()
-		s.audit.add(auditEntry{
-			At: time.Now(), Username: viewerOf(r).Username,
-			Action: "connection test failed", Detail: auditErrorDetail(conn.Name, raw),
-		})
+		logAuditFailure(s.audit.add(auditEntry{
+			At: time.Now(), Username: viewerOf(r).Username, Action: "connection test failed",
+			Target: conn.Name, Detail: auditErrorDetail(conn.Name, raw),
+			Metadata: map[string]any{"connection": conn.Name, "duration_ms": time.Since(started).Milliseconds()},
+		}))
 		result["error"] = raw
 		result = withHelp(result, raw)
+	} else {
+		logAuditFailure(s.audit.add(auditEntry{
+			At: time.Now(), Username: viewerOf(r).Username, Action: "connection test passed",
+			Target: conn.Name, Detail: "connection test passed on " + conn.Name,
+			Metadata: map[string]any{"connection": conn.Name, "duration_ms": time.Since(started).Milliseconds()},
+		}))
 	}
 	writeJSON(w, http.StatusOK, result)
 }
@@ -1052,6 +1108,10 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: me.Username, Action: "script saved", Target: id, Detail: name,
+		Metadata: map[string]any{"script_id": id, "script_name": name, "new": scriptID == ""},
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
@@ -1065,10 +1125,14 @@ func (s *Server) handleScriptDelete(w http.ResponseWriter, r *http.Request) {
 	me := viewerOf(r)
 	id := strings.TrimSpace(body.ID)
 	s.mu.Lock()
-	if existing, found := s.cfg.FindScript(id); found && !canEditScript(me, existing) {
-		s.mu.Unlock()
-		writeError(w, http.StatusForbidden, "only the person who saved it can delete it")
-		return
+	scriptName := ""
+	if existing, found := s.cfg.FindScript(id); found {
+		if !canEditScript(me, existing) {
+			s.mu.Unlock()
+			writeError(w, http.StatusForbidden, "only the person who saved it can delete it")
+			return
+		}
+		scriptName = existing.Name
 	}
 	removed := s.cfg.RemoveScript(id)
 	var err error
@@ -1084,6 +1148,10 @@ func (s *Server) handleScriptDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such script")
 		return
 	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: me.Username, Action: "script deleted", Target: id, Detail: scriptName,
+		Metadata: map[string]any{"script_id": id, "script_name": scriptName},
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1100,6 +1168,16 @@ type runBody struct {
 	// Async returns a job id at once and lets the page read the result through
 	// /api/jobs/<id>. The default false keeps the old one-request answer.
 	Async bool `json:"async"`
+	// TimeoutSeconds overrides the global run timeout for this run only. nil
+	// uses the global setting; a value outside the configured cap gets 400.
+	TimeoutSeconds *int `json:"timeout_seconds"`
+	// Retry turns automatic retries off when false. It is on by default unless
+	// the data source disables it.
+	Retry *bool `json:"retry"`
+	// RetryDisabled is a second way a job can ask for no retries.
+	RetryDisabled bool `json:"retry_disabled"`
+	// ScriptID names the saved script this run came from, when it was saved.
+	ScriptID string `json:"script_id"`
 }
 
 // csvFile reports whether the run writes a plain CSV instead of an Excel file.
@@ -1148,6 +1226,15 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	timeoutSeconds, err := s.runTimeout(body.TimeoutSeconds)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	retry := !conn.RetryDisabled && !body.RetryDisabled
+	if body.Retry != nil {
+		retry = *body.Retry && !conn.RetryDisabled && !body.RetryDisabled
+	}
 	lim := s.jobLimits()
 	jb, err := s.jobs.submit(me.Username, "run", label, conn.Name, lim)
 	if err != nil {
@@ -1157,7 +1244,10 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	p := runParams{
 		me: me, conn: conn, bin: bin, uri: uri, code: code, label: label,
 		csvFile: body.csvFile(), textOption: body.textOption(), lim: lim,
+		timeout: time.Duration(timeoutSeconds) * time.Second, retry: retry,
+		scriptID: strings.TrimSpace(body.ScriptID),
 	}
+	s.jobs.setTimeout(jb, timeoutSeconds)
 	go s.executeRun(jb, p)
 	if body.Async {
 		writeJSON(w, http.StatusAccepted, map[string]any{
@@ -1185,6 +1275,9 @@ type runParams struct {
 	csvFile    bool
 	textOption mongosh.TextOption
 	lim        jobLimits
+	timeout    time.Duration
+	retry      bool
+	scriptID   string
 }
 
 // executeRun waits for its queue turn, runs mongosh, builds the file and
@@ -1220,7 +1313,11 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	// The run timeout starts when the job starts running, not while it waits in
 	// the queue. A closed page does not cancel it: only the timeout, an explicit
 	// cancel, or a shutdown stops it.
-	timeout := s.timeout()
+	timeout := p.timeout
+	if timeout <= 0 {
+		timeout = s.timeout()
+	}
+	s.jobs.setTimeout(jb, int(timeout/time.Second))
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	s.jobs.setCancel(jb, cancel)
@@ -1229,7 +1326,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	started := time.Now()
 	exportedRows := 0
 	defer func() { s.metrics.recordExportRun(time.Since(started), exportedRows) }()
-	out, runErr := mongosh.Runner{Bin: p.bin, ReadOnly: p.conn.ReadOnly}.RunText(ctx, p.uri, p.code, p.textOption)
+	out, retryCount, runErr := s.runWithRetry(ctx, p, jb)
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
 		if cancelled {
@@ -1251,6 +1348,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 			"log":         logOf(out),
 			"duration_ms": time.Since(started).Milliseconds(),
 			"job_id":      jb.ID,
+			"retry_count": retryCount,
 		}
 		if cancelled {
 			payload["cancelled"] = true
@@ -1331,12 +1429,41 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		return
 	}
 	markdown := []byte(export.Markdown(columns, out.Rows))
-	if err := s.runs.addWithRows(record, buffer.Bytes(), markdown, canonical); err != nil {
+	need := uint64(buffer.Len() + len(markdown) + len(canonical) + 4096)
+	if err := s.checkDiskSpace(need); err != nil {
+		_ = s.runs.addFailed(record, err.Error())
+		status = http.StatusInsufficientStorage
+		payload = map[string]any{"ok": false, "error": err.Error(), "job_id": jb.ID, "failed": true}
+		return
+	}
+	if err := s.runs.begin(record); err != nil {
 		status = http.StatusInternalServerError
 		payload = map[string]any{"ok": false, "error": "cannot save the file: " + err.Error()}
 		return
 	}
+	if err := s.runs.addWithRows(record, buffer.Bytes(), markdown, canonical); err != nil {
+		reason := "cannot save the file: " + err.Error()
+		_ = s.runs.failRun(record.ID, reason)
+		status = http.StatusInternalServerError
+		payload = map[string]any{"ok": false, "error": reason}
+		return
+	}
 	exportedRows = len(out.Rows)
+	fileType := "xlsx"
+	if csvFile {
+		fileType = "csv"
+	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: p.me.Username, Action: "export completed", Target: record.ID,
+		Detail: fmt.Sprintf("run %s on %s: %d rows, %d columns, %s file", record.ID, p.conn.Name, len(out.Rows), len(columns), fileType),
+		Metadata: map[string]any{
+			"run_id": record.ID, "connection": p.conn.Name,
+			"script_id": p.scriptID, "script_name": label,
+			"rows": len(out.Rows), "columns": len(columns),
+			"file_type": fileType, "duration_ms": record.DurationMS,
+			"retry_count": retryCount,
+		},
+	}))
 
 	finalState = jobDone
 	status = http.StatusOK
@@ -1348,6 +1475,7 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		"rows":          export.Records(out.Rows, columns, s.previewRows()),
 		"row_count":     len(out.Rows),
 		"log":           out.Log,
+		"retry_count":   retryCount,
 		"text_fallback": out.TextFallback,
 		"download":      "/api/runs/" + record.ID + "/csv",
 		"download_md":   "/api/runs/" + record.ID + "/md",
@@ -1637,6 +1765,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		}
 		if headers, rows, ok := s.rebuiltRunTable(record); ok {
 			body := []byte(export.Markdown(headers, rows))
+			s.auditDownload(r, record, "markdown")
 			serveRunDownload(w, r, record, markdownDownloadName(record), "text/markdown; charset=utf-8", body)
 			return
 		}
@@ -1646,6 +1775,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer file.Close()
+		s.auditDownload(r, record, "markdown")
 		name := markdownDownloadName(record)
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
@@ -1662,6 +1792,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 			err = export.Write(&buffer, headers, rows, false)
 		}
 		if err == nil {
+			s.auditDownload(r, record, "csv")
 			serveRunDownload(w, r, record, downloadName(record), record.contentType(), buffer.Bytes())
 			return
 		}
@@ -1673,11 +1804,29 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	s.auditDownload(r, record, "csv")
 
 	w.Header().Set("Content-Type", record.contentType())
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName(record)))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, downloadName(record), record.StartedAt, file)
+}
+
+// auditDownload records who downloaded which run and in which file type,
+// without row values or connection strings.
+func (s *Server) auditDownload(r *http.Request, record runRecord, kind string) {
+	if r.Method != http.MethodGet {
+		return
+	}
+	fileType := kind
+	if kind == "csv" && record.Excel {
+		fileType = "xlsx"
+	}
+	logAuditFailure(s.audit.add(auditEntry{
+		At: time.Now(), Username: viewerOf(r).Username, Action: "file downloaded", Target: record.ID,
+		Detail:   fmt.Sprintf("downloaded run %s as %s", record.ID, fileType),
+		Metadata: map[string]any{"run_id": record.ID, "connection": record.Connection, "file_type": fileType},
+	}))
 }
 
 func downloadBase(record runRecord) string {
@@ -1726,12 +1875,24 @@ type settingsBody struct {
 	AuditDays           int    `json:"audit_days"`
 	MaxRows             int    `json:"max_rows"`
 	TimeoutSeconds      int    `json:"timeout_seconds"`
+	MaxTimeoutSeconds   int    `json:"max_timeout_seconds"`
 	MaxWorkers          int    `json:"max_workers"`
 	QueueLimit          int    `json:"queue_limit"`
 	MaxQueueWaitSeconds int    `json:"max_queue_wait_seconds"`
 	MaxPerUser          int    `json:"max_per_user"`
 	CompanyName         string `json:"company_name"`
 	HelpEmail           string `json:"help_email"`
+	WeekStart           string `json:"week_start"`
+
+	AuditForwardEnabled   *bool   `json:"audit_forward_enabled"`
+	AuditSyslogAddr       *string `json:"audit_syslog_addr"`
+	AuditSyslogTLS        *bool   `json:"audit_syslog_tls"`
+	AuditSyslogCAFile     *string `json:"audit_syslog_ca_file"`
+	AuditSyslogCertFile   *string `json:"audit_syslog_cert_file"`
+	AuditSyslogKeyFile    *string `json:"audit_syslog_key_file"`
+	AuditWebhookURL       *string `json:"audit_webhook_url"`
+	AuditWebhookSecret    *string `json:"audit_webhook_secret"`
+	AuditWebhookAllowHTTP *bool   `json:"audit_webhook_allow_http"`
 }
 
 // handleSettingsSave stores the server-wide settings: sign-in, history, run
@@ -1789,6 +1950,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "allow a run timeout of 1 to 3600 seconds")
 		return
 	}
+	maxTimeoutSeconds := body.MaxTimeoutSeconds
+	if maxTimeoutSeconds == 0 {
+		maxTimeoutSeconds = config.DefaultMaxTimeoutSeconds
+	}
+	if maxTimeoutSeconds < 1 || maxTimeoutSeconds > 3600 || maxTimeoutSeconds < timeoutSeconds {
+		writeError(w, http.StatusBadRequest, "allow a maximum run timeout of "+strconv.Itoa(timeoutSeconds)+" to 3600 seconds")
+		return
+	}
 	maxWorkers, queueLimit := body.MaxWorkers, body.QueueLimit
 	maxQueueWait, maxPerUser := body.MaxQueueWaitSeconds, body.MaxPerUser
 	if maxWorkers == 0 {
@@ -1819,6 +1988,44 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "allow 1 to 16 queued or running jobs per account")
 		return
 	}
+	s.mu.Lock()
+	forward := forwardSettingsFromConfig(s.cfg)
+	s.mu.Unlock()
+	if body.AuditForwardEnabled != nil {
+		forward.Enabled = *body.AuditForwardEnabled
+	}
+	if body.AuditSyslogAddr != nil {
+		forward.SyslogAddr = strings.TrimSpace(*body.AuditSyslogAddr)
+	}
+	if body.AuditSyslogTLS != nil {
+		forward.SyslogTLS = *body.AuditSyslogTLS
+	}
+	if body.AuditSyslogCAFile != nil {
+		forward.SyslogCAFile = strings.TrimSpace(*body.AuditSyslogCAFile)
+	}
+	if body.AuditSyslogCertFile != nil {
+		forward.SyslogCertFile = strings.TrimSpace(*body.AuditSyslogCertFile)
+	}
+	if body.AuditSyslogKeyFile != nil {
+		forward.SyslogKeyFile = strings.TrimSpace(*body.AuditSyslogKeyFile)
+	}
+	if body.AuditWebhookURL != nil {
+		forward.WebhookURL = strings.TrimSpace(*body.AuditWebhookURL)
+	}
+	if body.AuditWebhookSecret != nil {
+		forward.WebhookSecret = strings.TrimSpace(*body.AuditWebhookSecret)
+	}
+	if body.AuditWebhookAllowHTTP != nil {
+		forward.WebhookAllowHTTP = *body.AuditWebhookAllowHTTP
+	}
+	if forward.SyslogTLS && strings.HasPrefix(forward.SyslogAddr, "udp://") {
+		writeError(w, http.StatusBadRequest, "syslog TLS needs a TCP address, not udp://")
+		return
+	}
+	if err := validateForwardSettings(forward); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	companyName := strings.TrimSpace(body.CompanyName)
 	if utf8.RuneCountInString(companyName) > 60 {
 		writeError(w, http.StatusBadRequest, "the company name is at most 60 characters")
@@ -1827,6 +2034,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	helpEmail := strings.TrimSpace(body.HelpEmail)
 	if utf8.RuneCountInString(helpEmail) > 120 || (helpEmail != "" && !validHelpEmail(helpEmail)) {
 		writeError(w, http.StatusBadRequest, "give a help address with an @ in it, or leave it empty")
+		return
+	}
+	weekStart := strings.ToLower(strings.TrimSpace(body.WeekStart))
+	if weekStart == "" {
+		weekStart = config.DefaultWeekStart
+	}
+	if !config.ValidWeekStart(weekStart) {
+		writeError(w, http.StatusBadRequest, "pick Monday, Sunday, or Saturday as the start of the week")
 		return
 	}
 	me := viewerOf(r)
@@ -1845,27 +2060,43 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows
 	s.cfg.TimeoutSeconds = timeoutSeconds
+	s.cfg.MaxTimeoutSeconds = maxTimeoutSeconds
 	s.cfg.MaxWorkers = maxWorkers
 	s.cfg.QueueLimit = queueLimit
 	s.cfg.MaxQueueWaitSeconds = maxQueueWait
 	s.cfg.MaxPerUser = maxPerUser
 	s.cfg.CompanyName = companyName
 	s.cfg.HelpEmail = helpEmail
+	s.cfg.WeekStart = weekStart
+	s.cfg.AuditForwardEnabled = forward.Enabled
+	s.cfg.AuditSyslogAddr = forward.SyslogAddr
+	s.cfg.AuditSyslogTLS = forward.SyslogTLS
+	s.cfg.AuditSyslogCAFile = forward.SyslogCAFile
+	s.cfg.AuditSyslogCertFile = forward.SyslogCertFile
+	s.cfg.AuditSyslogKeyFile = forward.SyslogKeyFile
+	s.cfg.AuditWebhookURL = forward.WebhookURL
+	s.cfg.AuditWebhookSecret = forward.WebhookSecret
+	s.cfg.AuditWebhookAllowHTTP = forward.WebhookAllowHTTP
 	err := s.cfg.Save()
 	idleMinutes, keepDays := s.cfg.IdleMinutes, s.cfg.KeepDays
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
 	signinAttempts, signinLockMinutes, auditDays := s.cfg.SigninAttempts, s.cfg.SigninLockMinutes, s.cfg.AuditDays
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
 	timeoutSeconds = s.cfg.TimeoutSeconds
+	maxTimeoutSeconds = s.cfg.MaxTimeoutSeconds
 	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
+	weekStart = config.NormalizeWeekStart(s.cfg.WeekStart)
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
 		return
 	}
 	s.attempts.setWindow(time.Duration(signinLockMinutes) * time.Minute)
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Detail: "sign-in, history and queue rules"})
+	if s.forwarder != nil {
+		s.forwarder.Update(forward)
+	}
+	_ = s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Target: "settings", Detail: "sign-in, history, queue, date and audit forwarding rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                     true,
 		"idle_minutes":           idleMinutes,
@@ -1877,11 +2108,13 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"audit_days":             auditDays,
 		"max_rows":               maxRows,
 		"timeout_seconds":        timeoutSeconds,
+		"max_timeout_seconds":    maxTimeoutSeconds,
 		"max_workers":            maxWorkers,
 		"queue_limit":            queueLimit,
 		"max_queue_wait_seconds": maxQueueWait,
 		"max_per_user":           maxPerUser,
 		"company_name":           company,
+		"week_start":             weekStart,
 	})
 }
 
@@ -1898,7 +2131,44 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	days := s.cfg.AuditDays
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"entries": s.audit.entries(days)})
+	entries := s.audit.entries(days)
+	chain := VerifyAuditFile(s.audit.path)
+	var forwarding auditForwardStats
+	if s.forwarder != nil {
+		forwarding = s.forwarder.Stats()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries": entries, "chain": chain, "forwarding": forwarding,
+	})
+}
+
+// handleAuditForwardTest sends one test event to the configured syslog or
+// webhook target. It never changes the local chain.
+func (s *Server) handleAuditForwardTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can test audit forwarding")
+		return
+	}
+	if r.ContentLength != 0 {
+		var body struct{}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+	}
+	if s.forwarder == nil {
+		writeError(w, http.StatusBadRequest, "audit forwarding is not available")
+		return
+	}
+	if err := s.forwarder.testDelivery(r.Context(), me.Username); err != nil {
+		writeError(w, http.StatusBadGateway, "cannot send the test event: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": "audit forwarding test"})
 }
 
 // handleAuditCSV downloads the activity log shown on the page, as one CSV file.
@@ -1919,7 +2189,7 @@ func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
 
 	var body bytes.Buffer
 	writer := csv.NewWriter(&body)
-	if err := writer.Write([]string{"When", "Who", "What", "Detail"}); err != nil {
+	if err := writer.Write([]string{"When", "Who", "What", "Detail", "Seq", "Target", "Prev hash", "Hash"}); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
 		return
 	}
@@ -1928,7 +2198,11 @@ func (s *Server) handleAuditCSV(w http.ResponseWriter, r *http.Request) {
 		if !entry.At.IsZero() {
 			when = entry.At.Format(time.RFC3339)
 		}
-		if err := writer.Write([]string{when, entry.Username, entry.Action, entry.Detail}); err != nil {
+		target := entry.Target
+		if target == "" {
+			target = entry.Detail
+		}
+		if err := writer.Write([]string{when, entry.Username, entry.Action, entry.Detail, strconv.FormatUint(entry.Seq, 10), target, entry.PrevHash, entry.Hash}); err != nil {
 			writeError(w, http.StatusInternalServerError, "cannot make the CSV file: "+err.Error())
 			return
 		}
@@ -2040,12 +2314,20 @@ func (s *Server) handleAuditClear(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot clear the activity log: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "activity log cleared"})
+	if err := s.audit.add(auditEntry{
+		At: time.Now(), Username: me.Username, Action: "activity log cleared",
+		Target: "activity log", Detail: "earlier entries were removed; a signed checkpoint keeps the chain verifiable",
+		Metadata: map[string]any{"cleared": true},
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "the activity log was cleared but its checkpoint entry could not be written: "+err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handleBackup copies config.json to a dated file beside it, so the passwords and
-// the accounts can be kept after a bad change.
+// the accounts can be kept after a bad change. An optional passphrase writes an
+// AES-256-GCM encrypted backup instead of a plain config file.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -2055,6 +2337,16 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	if !me.isAdmin() {
 		writeError(w, http.StatusForbidden, "only an administrator can make a backup")
 		return
+	}
+	passphrase := ""
+	if r.ContentLength != 0 {
+		var body struct {
+			Passphrase string `json:"passphrase"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		passphrase = body.Passphrase
 	}
 	dir, err := config.Dir()
 	if err != nil {
@@ -2080,7 +2372,16 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot copy the key beside the backup: "+err.Error())
 		return
 	}
+	encrypted := strings.TrimSpace(passphrase) != ""
 	name := "config-" + time.Now().Format("20060102-150405") + ".json"
+	if encrypted {
+		data, err = encryptBackup(data, passphrase)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "cannot encrypt the backup: "+err.Error())
+			return
+		}
+		name += ".enc"
+	}
 	target := filepath.Join(backupDir, name)
 	if err := os.WriteFile(target, data, 0o600); err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err.Error())
@@ -2098,7 +2399,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		detail += " with " + filepath.Base(keyPath)
 	}
 	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: detail})
-	answer := map[string]any{"ok": true, "path": target, "at": stamp(info.ModTime())}
+	answer := map[string]any{"ok": true, "path": target, "at": stamp(info.ModTime()), "encrypted": encrypted}
 	if keyPath != "" {
 		answer["key"] = keyPath
 	}
@@ -2108,8 +2409,9 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 // backupFile is one saved copy of the config: its name in the backups folder
 // and when it was made.
 type backupFile struct {
-	name string
-	at   time.Time
+	name      string
+	at        time.Time
+	encrypted bool
 }
 
 // listBackups lists the saved config copies, newest first. Only files with
@@ -2134,7 +2436,7 @@ func listBackups() []backupFile {
 		if err != nil {
 			continue
 		}
-		out = append(out, backupFile{name: entry.Name(), at: info.ModTime()})
+		out = append(out, backupFile{name: entry.Name(), at: info.ModTime(), encrypted: strings.HasSuffix(entry.Name(), ".enc")})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
 	return out
@@ -2143,10 +2445,19 @@ func listBackups() []backupFile {
 // validBackupName says whether name is exactly a backup file name. It takes
 // no path, so a name from the page cannot step outside the backups folder.
 func validBackupName(name string) bool {
-	if filepath.Base(name) != name || !strings.HasPrefix(name, "config-") || !strings.HasSuffix(name, ".json") {
+	if filepath.Base(name) != name || !strings.HasPrefix(name, "config-") {
 		return false
 	}
-	_, err := time.Parse(backupNameTime, strings.TrimSuffix(strings.TrimPrefix(name, "config-"), ".json"))
+	base := name
+	switch {
+	case strings.HasSuffix(base, ".json.enc"):
+		base = strings.TrimSuffix(base, ".json.enc")
+	case strings.HasSuffix(base, ".json"):
+		base = strings.TrimSuffix(base, ".json")
+	default:
+		return false
+	}
+	_, err := time.Parse(backupNameTime, strings.TrimPrefix(base, "config-"))
 	return err == nil
 }
 
@@ -2154,7 +2465,8 @@ func validBackupName(name string) bool {
 const backupNameTime = "20060102-150405"
 
 type backupRestoreBody struct {
-	Name string `json:"name"`
+	Name       string `json:"name"`
+	Passphrase string `json:"passphrase"`
 }
 
 // handleBackupRestore puts a saved copy back as the config. It is the harsh
@@ -2199,15 +2511,27 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot read the backup: "+err.Error())
 		return
 	}
+	if strings.HasSuffix(name, ".enc") {
+		if strings.TrimSpace(body.Passphrase) == "" {
+			writeError(w, http.StatusBadRequest, "this backup is encrypted; enter its passphrase")
+			return
+		}
+		plain, err := decryptBackup(data, body.Passphrase)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "cannot open this encrypted backup: "+err.Error())
+			return
+		}
+		data = plain
+	}
 	// The copy must be a config before it may replace the live one. Parsing
-	// proves the shape; Load below proves the rest, before the swap.
+	// proves the shape; LoadData below proves the rest, before the swap.
 	var probe json.RawMessage
 	if err := json.Unmarshal(data, &probe); err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		writeError(w, http.StatusBadRequest, "that backup is not a config file; nothing was restored")
 		return
 	}
 	backupPath := filepath.Join(dir, "config.json")
-	restored, err := config.Load(path)
+	restored, err := config.LoadData(data, path)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "that backup is not a config file; nothing was restored")
 		return
@@ -2292,7 +2616,11 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.attempts.setWindow(time.Duration(lockMinutes) * time.Minute)
 	s.endAllSessions()
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup restored", Detail: name})
+	detail := name
+	if strings.HasSuffix(name, ".enc") {
+		detail += " (encrypted)"
+	}
+	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup restored", Detail: detail})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name, "kept": safetyName})
 }
 
@@ -2324,7 +2652,7 @@ func latestBackupTime() time.Time {
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasPrefix(name, "config-") || !strings.HasSuffix(name, ".json") {
+		if !validBackupName(name) {
 			continue
 		}
 		info, err := entry.Info()
@@ -2402,6 +2730,54 @@ func (s *Server) timeout() time.Duration {
 		seconds = config.DefaultTimeoutSeconds
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// runTimeout validates an optional per-run timeout against the configured cap.
+func (s *Server) runTimeout(requested *int) (int, error) {
+	s.mu.Lock()
+	def := s.cfg.TimeoutSeconds
+	max := s.cfg.MaxTimeoutSeconds
+	s.mu.Unlock()
+	if def <= 0 {
+		def = config.DefaultTimeoutSeconds
+	}
+	if max <= 0 || max > 3600 {
+		max = config.DefaultMaxTimeoutSeconds
+	}
+	if requested == nil {
+		if def > max {
+			return max, nil
+		}
+		return def, nil
+	}
+	if *requested < 1 || *requested > max {
+		return 0, fmt.Errorf("the run timeout must be from 1 to %d seconds", max)
+	}
+	return *requested, nil
+}
+
+// checkDiskSpace refuses an export when the free space left after writing it
+// would be below the reserve. If free space cannot be read, the run continues.
+func (s *Server) checkDiskSpace(need uint64) error {
+	if s.freeSpace == nil {
+		return nil
+	}
+	free, err := s.freeSpace(s.dataDir)
+	if err != nil {
+		return nil
+	}
+	const reserve = 4 << 20
+	if free < need+reserve {
+		return diskError(need+reserve, free)
+	}
+	return nil
+}
+
+// weekStart is the first day of a UTC week in Shape summary date groups.
+func (s *Server) weekStart() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return config.NormalizeWeekStart(s.cfg.WeekStart)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {

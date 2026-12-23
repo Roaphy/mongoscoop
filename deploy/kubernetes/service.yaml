@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongoscoop
+  labels:
+    app.kubernetes.io/name: mongoscoop
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mongoscoop
+  ports:
+    - name: http
+      port: 8787
+      targetPort: http

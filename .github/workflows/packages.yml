@@ -104,6 +104,17 @@ jobs:
           test -f /usr/lib/systemd/system/mongoscoop.service
           test -f /usr/share/applications/mongoscoop.desktop
 
+          # Startup preflight requires a working mongosh. The package test has
+          # no MongoDB, so install a guard that answers --version and refuses
+          # every other call.
+          cat > /usr/local/bin/mongosh <<'MONGOSH_GUARD'
+          #!/bin/sh
+          if [ "$1" = "--version" ]; then echo "2.5.0"; exit 0; fi
+          echo "fake mongosh must not run" >&2
+          exit 1
+          MONGOSH_GUARD
+          chmod +x /usr/local/bin/mongosh
+
           MONGOSCOOP_HOME=/tmp/mongoscoop-home /usr/bin/mongoscoop gui --port 8099 --open=false \
             > /tmp/mongoscoop.log 2>&1 &
           pid=$!
@@ -224,6 +235,17 @@ jobs:
           test -f /usr/share/applications/mongoscoop.desktop
           test -f /usr/share/doc/mongoscoop/copyright
           test -f /usr/share/doc/mongoscoop/changelog.Debian.gz
+
+          # Startup preflight requires a working mongosh. The package test has
+          # no MongoDB, so install a guard that answers --version and refuses
+          # every other call.
+          cat > /usr/local/bin/mongosh <<'MONGOSH_GUARD'
+          #!/bin/sh
+          if [ "$1" = "--version" ]; then echo "2.5.0"; exit 0; fi
+          echo "fake mongosh must not run" >&2
+          exit 1
+          MONGOSH_GUARD
+          chmod +x /usr/local/bin/mongosh
 
           MONGOSCOOP_HOME=/tmp/mongoscoop-home /usr/bin/mongoscoop gui --port 8099 --open=false \
             > /tmp/mongoscoop.log 2>&1 &
@@ -372,11 +394,22 @@ jobs:
             dist/*.rpm
             dist/*.deb
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign the CLI binary and packages
+        run: |
+          set -eux
+          for f in dist/mongoscoop dist/*.rpm dist/*.deb; do
+            cosign sign-blob --yes --bundle "${f}.bundle" "$f"
+          done
+
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: mongoscoop ${{ steps.notes.outputs.version }}
           body_path: ${{ runner.temp }}/body.md
           files: |
             dist/mongoscoop
+            dist/*.bundle
             dist/*.rpm
             dist/*.deb
