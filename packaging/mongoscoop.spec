@@ -96,9 +96,25 @@ exit 0
 
 %changelog
 * Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.1-1
+- Changed: run timeout and retries are set by the administrator in Settings.
+  Standard users can no longer set them per run; a global Retry transient
+  failures switch applies to runs and schedules, and each data source can
+  still disable retries (#101).
+- Changed: the Groups table matches the Users table: search, filter, count,
+  fixed columns, ellipsis for long text and one actions menu on each row
+  (#102).
+- Changed: the Download menu has only Excel or CSV; the Markdown download
+  and the saved .md copy of each run are removed (#104).
 - Fixed: the default operations listener address (ops_addr) is now
   127.0.0.1:9091 instead of 127.0.0.1:9090, so it no longer conflicts
   with Prometheus.
+- Fixed: the Schedule run button, the date box and the repeat list are
+  locked while a script runs (#103, #105).
+- Fixed: an expired job is shown as finished only after its status and
+  result are saved, and the dashboard Expired counter counts it (#108).
+- CI: Docker base images are pinned by multi-arch digest and the GitHub
+  Actions are updated.
+- Docs: the README tour video is recorded again from the 3.2.1 page.
 
 * Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.0-1
 - New: the Shape card has a Summarize tab. Group rows by up to three fields,
