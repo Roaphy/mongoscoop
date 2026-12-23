@@ -1436,16 +1436,18 @@ async function setShare(run, value, select) {
 
 // --- users and groups --------------------------------------------------
 
-// The Users row actions live in one menu per row. The menu is fixed to the
-// page body so the table box cannot clip it, and it closes on Escape, a click
-// outside, or a scroll.
-let userMenu = null;
-let userMenuSeq = 0;
+// --- row actions menus -------------------------------------------------
 
-function closeUserMenu(restoreFocus) {
-  if (!userMenu) return;
-  const { menu, toggle } = userMenu;
-  userMenu = null;
+// The Users and Groups row actions live in one menu per row. The menu is
+// fixed to the page body so the table box cannot clip it, and it closes on
+// Escape, a click outside, or a scroll.
+let rowMenu = null;
+let rowMenuSeq = 0;
+
+function closeRowMenu(restoreFocus) {
+  if (!rowMenu) return;
+  const { menu, toggle } = rowMenu;
+  rowMenu = null;
   menu.remove();
   if (toggle) {
     toggle.setAttribute("aria-expanded", "false");
@@ -1454,7 +1456,7 @@ function closeUserMenu(restoreFocus) {
   }
 }
 
-function positionUserMenu(menu, toggle) {
+function positionRowMenu(menu, toggle) {
   const anchor = toggle.getBoundingClientRect();
   const box = menu.getBoundingClientRect();
   const gap = 6;
@@ -1468,99 +1470,86 @@ function positionUserMenu(menu, toggle) {
   menu.style.top = Math.round(top) + "px";
 }
 
-function openUserActionsMenu(toggle, user) {
-  closeUserMenu(false);
-  const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
-  const inactive = user.active === false;
-  const admins = state.users.filter((u) => u.role === "admin");
-  const activeAdmins = admins.filter((u) => u.active !== false);
-  const lastAdmin = user.role === "admin" && admins.length <= 1;
-  const lastActiveAdmin = user.role === "admin" && !inactive && activeAdmins.length <= 1;
+// rowMenuToggle builds the quiet dots button at the end of a row and wires
+// its click and arrow keys to open the row menu.
+function rowMenuToggle(label, open) {
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "row-menu-toggle";
+  toggle.setAttribute("aria-label", label);
+  toggle.setAttribute("aria-haspopup", "menu");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.title = label;
+  const dots = document.createElement("span");
+  dots.className = "row-menu-dots";
+  dots.setAttribute("aria-hidden", "true");
+  dots.innerHTML =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' +
+    '<circle cx="5" cy="12" r="1.7" />' +
+    '<circle cx="12" cy="12" r="1.7" />' +
+    '<circle cx="19" cy="12" r="1.7" />' +
+    "</svg>";
+  toggle.append(dots);
+  toggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (rowMenu && rowMenu.toggle === toggle) {
+      closeRowMenu(false);
+      return;
+    }
+    open(toggle);
+  });
+  toggle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      open(toggle);
+    }
+  });
+  return toggle;
+}
 
+// openRowActionsMenu builds the fixed popover menu and runs build(addItem,
+// addSeparator) to fill it, so Users and Groups share the same keyboard and
+// close behavior.
+function openRowActionsMenu(toggle, label, build) {
+  closeRowMenu(false);
   const menu = document.createElement("div");
   menu.className = "row-menu";
-  menu.id = "user-menu-" + (++userMenuSeq);
+  menu.id = "row-menu-" + (++rowMenuSeq);
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Actions for " + user.username);
+  menu.setAttribute("aria-label", label);
 
-  const addItem = (label, options = {}) => {
+  const addItem = (text, options = {}) => {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "row-menu-item" + (options.danger ? " danger" : "");
     item.setAttribute("role", "menuitem");
-    item.textContent = label;
+    item.textContent = text;
     if (options.title) item.title = options.title;
     if (options.disabled) {
       item.disabled = true;
       item.setAttribute("aria-disabled", "true");
     } else {
       item.addEventListener("click", () => {
-        closeUserMenu(true);
+        closeRowMenu(true);
         options.run();
       });
     }
     menu.append(item);
   };
-
-  // The account you are signed in with has no Deactivate or Delete action.
-  // The server refuses both; the menu does not offer them.
-  if (!isMe) {
-    const nextActive = inactive;
-    let title = nextActive
-      ? "Let " + user.username + " sign in again"
-      : "Stop " + user.username + " from signing in, even with the right password";
-    let disabled = false;
-    if (!nextActive && lastActiveAdmin) {
-      disabled = true;
-      title = "This is the last administrator who can sign in; make another account an administrator first.";
-    }
-    addItem(nextActive ? "Activate" : "Deactivate", {
-      danger: !nextActive,
-      disabled,
-      title,
-      run: () => setUserActive(user, nextActive, null)
-    });
-  }
-
-  if (user.locked || user.waits_from) {
-    const until = formatStamp(user.locked_until);
-    addItem("Unlock now", {
-      title: until
-        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in."
-        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.",
-      run: () => unlockUser(user)
-    });
-  }
-
-  addItem("Edit", {
-    title: "Edit " + user.username,
-    run: () => openUserForm(user)
-  });
-
-  if (!isMe) {
+  const addSeparator = () => {
     const sep = document.createElement("div");
     sep.className = "row-menu-sep";
     sep.setAttribute("role", "separator");
     menu.append(sep);
-    let disabled = false;
-    let title = "Delete " + user.username;
-    if (lastAdmin) {
-      disabled = true;
-      title = "This is the last administrator account; make another account an administrator first.";
-    }
-    addItem("Delete", {
-      danger: true,
-      disabled,
-      title,
-      run: () => deleteUser(user)
-    });
-  }
+  };
+
+  build(addItem, addSeparator);
 
   document.body.append(menu);
   toggle.setAttribute("aria-controls", menu.id);
   toggle.setAttribute("aria-expanded", "true");
-  userMenu = { menu, toggle };
-  positionUserMenu(menu, toggle);
+  rowMenu = { menu, toggle };
+  positionRowMenu(menu, toggle);
   const items = [...menu.querySelectorAll(".row-menu-item:not(:disabled)")];
   if (items.length) items[0].focus();
 
@@ -1582,25 +1571,87 @@ function openUserActionsMenu(toggle, user) {
       enabled[enabled.length - 1].focus();
     } else if (event.key === "Tab") {
       event.preventDefault();
-      closeUserMenu(true);
+      closeRowMenu(true);
+    }
+  });
+}
+
+function openUserActionsMenu(toggle, user) {
+  const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
+  const inactive = user.active === false;
+  const admins = state.users.filter((u) => u.role === "admin");
+  const activeAdmins = admins.filter((u) => u.active !== false);
+  const lastAdmin = user.role === "admin" && admins.length <= 1;
+  const lastActiveAdmin = user.role === "admin" && !inactive && activeAdmins.length <= 1;
+
+  openRowActionsMenu(toggle, "Actions for " + user.username, (addItem, addSeparator) => {
+    // The account you are signed in with has no Deactivate or Delete action.
+    // The server refuses both; the menu does not offer them.
+    if (!isMe) {
+      const nextActive = inactive;
+      let title = nextActive
+        ? "Let " + user.username + " sign in again"
+        : "Stop " + user.username + " from signing in, even with the right password";
+      let disabled = false;
+      if (!nextActive && lastActiveAdmin) {
+        disabled = true;
+        title = "This is the last administrator who can sign in; make another account an administrator first.";
+      }
+      addItem(nextActive ? "Activate" : "Deactivate", {
+        danger: !nextActive,
+        disabled,
+        title,
+        run: () => setUserActive(user, nextActive, null)
+      });
+    }
+
+    if (user.locked || user.waits_from) {
+      const until = formatStamp(user.locked_until);
+      addItem("Unlock now", {
+        title: until
+          ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in."
+          : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.",
+        run: () => unlockUser(user)
+      });
+    }
+
+    addItem("Edit", {
+      title: "Edit " + user.username,
+      run: () => openUserForm(user)
+    });
+
+    if (!isMe) {
+      addSeparator();
+      let disabled = false;
+      let title = "Delete " + user.username;
+      if (lastAdmin) {
+        disabled = true;
+        title = "This is the last administrator account; make another account an administrator first.";
+      }
+      addItem("Delete", {
+        danger: true,
+        disabled,
+        title,
+        run: () => deleteUser(user)
+      });
     }
   });
 }
 
 document.addEventListener("click", (event) => {
-  if (!userMenu) return;
-  if (userMenu.menu.contains(event.target) || userMenu.toggle.contains(event.target)) return;
-  closeUserMenu(false);
+  if (!rowMenu) return;
+  if (rowMenu.menu.contains(event.target) || rowMenu.toggle.contains(event.target)) return;
+  closeRowMenu(false);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && userMenu) {
+  if (event.key === "Escape" && rowMenu) {
     event.preventDefault();
-    closeUserMenu(true);
+    closeRowMenu(true);
   }
 });
-window.addEventListener("resize", () => closeUserMenu(false));
+window.addEventListener("resize", () => closeRowMenu(false));
 document.addEventListener("scroll", (event) => {
-  if (userMenu && !userMenu.menu.contains(event.target)) closeUserMenu(false);
+  if (rowMenu && !rowMenu.menu.contains(event.target)) closeRowMenu(false);
 }, true);
 
 function usersSearchText(user) {
@@ -1627,7 +1678,7 @@ function userMatchesFilter(user, query, filter) {
 
 function renderUsers() {
   if (!state.me.isAdmin) return;
-  closeUserMenu(false);
+  closeRowMenu(false);
   const table = byId("users");
   table.replaceChildren();
   const search = byId("users-search");
@@ -1751,37 +1802,7 @@ function renderUsers() {
 
     const action = document.createElement("td");
     action.className = "cell-actions";
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "row-menu-toggle";
-    toggle.setAttribute("aria-label", "Actions for " + user.username);
-    toggle.setAttribute("aria-haspopup", "menu");
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.title = "Actions for " + user.username;
-    const dots = document.createElement("span");
-    dots.className = "row-menu-dots";
-    dots.setAttribute("aria-hidden", "true");
-    dots.innerHTML =
-      '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' +
-      '<circle cx="5" cy="12" r="1.7" />' +
-      '<circle cx="12" cy="12" r="1.7" />' +
-      '<circle cx="19" cy="12" r="1.7" />' +
-      "</svg>";
-    toggle.append(dots);
-    toggle.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (userMenu && userMenu.toggle === toggle) {
-        closeUserMenu(false);
-        return;
-      }
-      openUserActionsMenu(toggle, user);
-    });
-    toggle.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        openUserActionsMenu(toggle, user);
-      }
-    });
+    const toggle = rowMenuToggle("Actions for " + user.username, (button) => openUserActionsMenu(button, user));
     action.append(toggle);
     row.append(action);
 
@@ -1790,86 +1811,123 @@ function renderUsers() {
   table.append(body);
 }
 
+function groupsSearchText(group) {
+  return [group.name, group.members.join(" ")].join(" ").toLowerCase();
+}
+
+function openGroupActionsMenu(toggle, group) {
+  const isPublic = group.name.toLowerCase() === "public";
+  openRowActionsMenu(toggle, "Actions for group " + group.name, (addItem, addSeparator) => {
+    addItem("Edit", {
+      title: "Rename the group, or change who is in it",
+      run: () => openGroupForm(group)
+    });
+    addSeparator();
+    // public is the default group: every account has to be in one, so it stays.
+    addItem("Delete", {
+      danger: true,
+      disabled: isPublic,
+      title: isPublic
+        ? "public is the default group; every account has to be in one, so it stays."
+        : "Delete the group; its accounts join public",
+      run: () => deleteGroup(group)
+    });
+  });
+}
+
 function renderGroups() {
   if (!state.me.isAdmin) return;
+  closeRowMenu(false);
   const table = byId("groups");
   table.replaceChildren();
-
-  const head = document.createElement("thead");
-  const headRow = document.createElement("tr");
-  for (const label of ["Group", "Users", "Who", ""]) {
-    const cell = document.createElement("th");
-    cell.textContent = label;
-    headRow.append(cell);
-  }
-  head.append(headRow);
-  table.append(head);
+  const search = byId("groups-search");
+  const filterSelect = byId("groups-filter");
+  const query = search ? search.value : "";
+  const filter = filterSelect ? filterSelect.value : "all";
 
   // Every group the server knows: the ones its accounts are in, and the ones a
   // data source was given, so both can be filled or deleted from here.
-  const groups = new Map();
+  const all = new Map();
   for (const known of state.groups) {
     const clean = (known || "").trim();
-    if (clean) groups.set(clean.toLowerCase(), { name: clean, members: [] });
+    if (clean) all.set(clean.toLowerCase(), { name: clean, members: [] });
   }
   for (const user of state.users) {
     for (const name of user.groups || []) {
       const clean = (name || "").trim();
       if (!clean) continue;
       const key = clean.toLowerCase();
-      if (!groups.has(key)) groups.set(key, { name: clean, members: [] });
-      groups.get(key).members.push(user.username);
+      if (!all.has(key)) all.set(key, { name: clean, members: [] });
+      all.get(key).members.push(user.username);
     }
   }
+  const everyGroup = [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = everyGroup.filter((group) => {
+    if (filter === "used" && !group.members.length) return false;
+    if (filter === "empty" && group.members.length) return false;
+    if (!terms.length) return true;
+    const text = groupsSearchText(group);
+    return terms.every((term) => text.includes(term));
+  });
+  table.classList.toggle("empty", groups.length === 0);
+  const count = byId("groups-count");
+  if (count) {
+    const total = everyGroup.length;
+    count.textContent = groups.length === total
+      ? total + (total === 1 ? " group" : " groups")
+      : groups.length + " of " + total + " groups";
+  }
+
+  const labels = ["Group", "Users", "Who", "Actions"];
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of labels) {
+    const cell = document.createElement("th");
+    cell.setAttribute("scope", "col");
+    cell.textContent = label;
+    if (label === "Actions") cell.className = "cell-actions-head";
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
 
   const body = document.createElement("tbody");
-  if (!groups.size) {
+  if (!groups.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 4;
-    cell.textContent = "No group yet. Press “New group” and tick the accounts that belong to it.";
+    cell.colSpan = labels.length;
+    cell.textContent = everyGroup.length
+      ? "No groups match this search or filter."
+      : "No group yet. Press “New group” and tick the accounts that belong to it.";
     row.append(cell);
     body.append(row);
   }
-  for (const group of [...groups.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const group of groups) {
     const row = document.createElement("tr");
 
     const name = document.createElement("td");
+    name.className = "cell-ellipsis";
     name.textContent = group.name;
+    name.title = group.name;
     row.append(name);
 
-    const count = document.createElement("td");
-    count.textContent = String(group.members.length);
-    row.append(count);
+    const countCell = document.createElement("td");
+    countCell.className = "cell-count";
+    countCell.textContent = String(group.members.length);
+    row.append(countCell);
 
     const who = document.createElement("td");
+    who.className = "cell-ellipsis";
     who.textContent = group.members.join(", ") || "no account";
+    who.title = who.textContent;
     row.append(who);
 
-    const actions = document.createElement("td");
-    const buttons = document.createElement("div");
-    buttons.className = "row-actions";
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "mini ghost";
-    edit.textContent = "Edit";
-    edit.title = "Rename the group, or change who is in it";
-    edit.addEventListener("click", () => openGroupForm(group));
-    buttons.append(edit);
-
-    // public is the default group: every account has to be in one, so it stays.
-    if (group.name.toLowerCase() !== "public") {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "mini danger ghost";
-      remove.textContent = "Delete";
-      remove.title = "Delete the group; its accounts join public";
-      remove.addEventListener("click", () => deleteGroup(group));
-      buttons.append(remove);
-    }
-    actions.append(buttons);
-    row.append(actions);
+    const action = document.createElement("td");
+    action.className = "cell-actions";
+    const toggle = rowMenuToggle("Actions for " + group.name, (button) => openGroupActionsMenu(button, group));
+    action.append(toggle);
+    row.append(action);
 
     body.append(row);
   }
@@ -3227,6 +3285,8 @@ byId("users-filter").addEventListener("change", renderUsers);
 // --- groups -------------------------------------------------------------
 
 byId("group-new").addEventListener("click", () => openGroupForm(null));
+byId("groups-search").addEventListener("input", renderGroups);
+byId("groups-filter").addEventListener("change", renderGroups);
 
 byId("group-form-close").addEventListener("click", () => {
   byId("group-form-card").classList.add("hidden");

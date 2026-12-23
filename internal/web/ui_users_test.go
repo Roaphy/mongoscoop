@@ -34,7 +34,9 @@ func TestUsersTableRedesign(t *testing.T) {
 
 	for _, want := range []string{
 		`function openUserActionsMenu(toggle, user)`,
-		`toggle.setAttribute("aria-label", "Actions for " + user.username)`,
+		`function openRowActionsMenu(toggle, label, build)`,
+		`function rowMenuToggle(label, open)`,
+		`rowMenuToggle("Actions for " + user.username, (button) => openUserActionsMenu(button, user))`,
 		`toggle.setAttribute("aria-haspopup", "menu")`,
 		`toggle.setAttribute("aria-expanded", "false")`,
 		`menu.setAttribute("role", "menu")`,
@@ -43,7 +45,7 @@ func TestUsersTableRedesign(t *testing.T) {
 		`toggle.setAttribute("aria-controls", menu.id)`,
 		`toggle.setAttribute("aria-expanded", "true")`,
 		`event.key === "Escape"`,
-		`closeUserMenu(true)`,
+		`closeRowMenu(true)`,
 		`event.key === "ArrowDown"`,
 		`event.key === "ArrowUp"`,
 		`event.key === "Home"`,
@@ -97,6 +99,69 @@ func TestUsersTableRedesign(t *testing.T) {
 	} {
 		if strings.Contains(style, gone) {
 			t.Errorf("style.css still holds the old Users rule: %s", gone)
+		}
+	}
+}
+
+// The Groups table matches the Users tab: one search/filter bar with a live
+// count, the same fixed layout, and the row actions in one menu per row.
+func TestGroupsTableMatchesUsers(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+	style := boss.get(t, "/assets/style.css").Body.String()
+
+	for _, want := range []string{
+		`id="groups-search"`,
+		`id="groups-filter"`,
+		`id="groups-count"`,
+		`aria-label="Find groups"`,
+		`placeholder="Search groups or accounts"`,
+		`<option value="all">All groups</option>`,
+		`<option value="used">With accounts</option>`,
+		`<option value="empty">No accounts</option>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("index.html does not hold %s", want)
+		}
+	}
+
+	for _, want := range []string{
+		`function openGroupActionsMenu(toggle, group)`,
+		`openRowActionsMenu(toggle, "Actions for group " + group.name, (addItem, addSeparator) => {`,
+		`rowMenuToggle("Actions for " + group.name, (button) => openGroupActionsMenu(button, group))`,
+		`function groupsSearchText(group)`,
+		`filter === "used" && !group.members.length`,
+		`filter === "empty" && group.members.length`,
+		`count.textContent = groups.length === total`,
+		`"No groups match this search or filter."`,
+		`byId("groups-search").addEventListener("input", renderGroups)`,
+		`byId("groups-filter").addEventListener("change", renderGroups)`,
+		`public is the default group; every account has to be in one, so it stays.`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	// The old inline Edit and Delete buttons in every row are gone.
+	for _, gone := range []string{
+		`edit.addEventListener("click", () => openGroupForm(group));`,
+		`remove.addEventListener("click", () => deleteGroup(group));`,
+	} {
+		if strings.Contains(script, gone) {
+			t.Errorf("app.js still holds the old group buttons: %s", gone)
+		}
+	}
+
+	for _, want := range []string{
+		`#groups { table-layout: fixed; width: 100%; min-width: 0; }`,
+		`#groups th:nth-child(4) { width: 8%; }`,
+		`#groups td.cell-ellipsis`,
+		`#groups td.cell-count`,
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("style.css does not hold %s", want)
 		}
 	}
 }
