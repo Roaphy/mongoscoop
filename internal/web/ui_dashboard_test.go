@@ -30,6 +30,8 @@ func TestDashboardAndSchedulingControls(t *testing.T) {
 	for _, want := range []string{
 		`api("/api/schedule", {`,
 		`byId("run-schedule").disabled = busy;`,
+		`byId("run-schedule-at").disabled = busy;`,
+		`byId("run-schedule-repeat").disabled = busy;`,
 		`api("/api/schedules")`,
 		"function repeatTitle(",
 		`api("/api/schedule/cancel", { id: item.id })`,

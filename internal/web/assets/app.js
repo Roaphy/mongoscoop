@@ -144,9 +144,11 @@ function setBusy(busy) {
   // The file type is fixed for the run in flight, so lock it until the run
   // ends or is cancelled.
   byId("run-format").disabled = busy;
-  // A run in flight locks the schedule button too, so a run and a schedule
+  // A run in flight locks the whole schedule row too, so a run and a schedule
   // cannot start at the same time.
   byId("run-schedule").disabled = busy;
+  byId("run-schedule-at").disabled = busy;
+  byId("run-schedule-repeat").disabled = busy;
 }
 
 function option(value, label) {
