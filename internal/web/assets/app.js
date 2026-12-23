@@ -3135,12 +3135,22 @@ byId("conn-select").addEventListener("change", loadShapeDatabases);
 
 // --- scheduled runs and the administrator dashboard --------------------
 
+function repeatTitle(repeat) {
+  switch (repeat) {
+    case "hourly": return "Hourly";
+    case "daily": return "Daily";
+    case "weekly": return "Weekly";
+    case "monthly": return "Monthly";
+    default: return "Once";
+  }
+}
+
 function renderScheduleTable(table, list) {
   if (!table) return;
   table.replaceChildren();
   const labels = ["Script"];
   if (state.me.isAdmin) labels.push("Who");
-  labels.push("Connection", "When", "Format", "");
+  labels.push("Connection", "Next run", "Repeats", "Format", "");
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
   for (const label of labels) {
@@ -3176,6 +3186,9 @@ function renderScheduleTable(table, list) {
     const when = document.createElement("td");
     when.textContent = formatDate(item.run_at);
     row.append(when);
+    const repeat = document.createElement("td");
+    repeat.textContent = repeatTitle(item.repeat);
+    row.append(repeat);
     const format = document.createElement("td");
     format.textContent = String(item.format || "xlsx").toUpperCase();
     row.append(format);
@@ -3366,8 +3379,11 @@ byId("run-schedule").addEventListener("click", async () => {
   }
   const label = byId("script-name").value.trim();
   const connection = currentConnection();
+  const repeat = byId("run-schedule-repeat").value || "once";
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const repeatText = repeat === "once" ? "" : " (" + repeatTitle(repeat).toLowerCase() + ")";
   const question = "Schedule \"" + (label || "unsaved script") + "\" on " +
-    (connection ? connection.name : "this data source") + " for " + at.toLocaleString() + "?";
+    (connection ? connection.name : "this data source") + " for " + at.toLocaleString() + repeatText + "?";
   if (!window.confirm(question)) return;
   setStatus(status, "Scheduling…");
   try {
@@ -3376,10 +3392,12 @@ byId("run-schedule").addEventListener("click", async () => {
       code,
       label,
       format: byId("run-format").value,
-      run_at: at.toISOString()
+      run_at: at.toISOString(),
+      repeat,
+      timezone
     });
     byId("run-schedule-at").value = "";
-    setStatus(status, "Scheduled for " + at.toLocaleString() + ". It will land in History when it finishes.", "good");
+    setStatus(status, "Scheduled" + repeatText + " for " + at.toLocaleString() + ". It will land in History when it finishes.", "good");
     await loadSchedules();
   } catch (error) {
     setStatus(status, error.message, "bad");

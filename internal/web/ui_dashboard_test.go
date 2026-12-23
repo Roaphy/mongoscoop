@@ -19,6 +19,7 @@ func TestDashboardAndSchedulingControls(t *testing.T) {
 		`id="dashboard-schedules"`,
 		`id="run-schedule"`,
 		`id="run-schedule-at"`,
+		`id="run-schedule-repeat"`,
 		`id="schedules"`,
 		`id="schedule-status"`,
 	} {
@@ -29,6 +30,7 @@ func TestDashboardAndSchedulingControls(t *testing.T) {
 	for _, want := range []string{
 		`api("/api/schedule", {`,
 		`api("/api/schedules")`,
+		"function repeatTitle(",
 		`api("/api/schedule/cancel", { id: item.id })`,
 		"function renderScheduleTable(",
 		"async function loadDashboard(",

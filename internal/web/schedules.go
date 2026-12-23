@@ -11,10 +11,101 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata"
 	"unicode/utf8"
 
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
+
+const (
+	repeatOnce    = "once"
+	repeatHourly  = "hourly"
+	repeatDaily   = "daily"
+	repeatWeekly  = "weekly"
+	repeatMonthly = "monthly"
+)
+
+// normalizeRepeat turns empty input into a one-time run. It returns "" when
+// the value is not a repeat choice the server knows.
+func normalizeRepeat(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", repeatOnce:
+		return repeatOnce
+	case repeatHourly, repeatDaily, repeatWeekly, repeatMonthly:
+		return strings.ToLower(strings.TrimSpace(value))
+	default:
+		return ""
+	}
+}
+
+func scheduleLocation(timezone string) *time.Location {
+	timezone = strings.TrimSpace(timezone)
+	if timezone == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// nextOccurrence returns the next run time after one occurrence. It keeps the
+// local clock time in the schedule's time zone across daylight saving changes.
+// A one-time schedule has no next occurrence and returns the zero time.
+func nextOccurrence(rec scheduleRecord, after time.Time) time.Time {
+	repeat := normalizeRepeat(rec.Repeat)
+	if repeat == "" || repeat == repeatOnce {
+		return time.Time{}
+	}
+	loc := scheduleLocation(rec.Timezone)
+	local := after.In(loc)
+	switch repeat {
+	case repeatHourly:
+		return after.UTC().Add(time.Hour)
+	case repeatDaily:
+		return local.AddDate(0, 0, 1).UTC()
+	case repeatWeekly:
+		return local.AddDate(0, 0, 7).UTC()
+	case repeatMonthly:
+		day := rec.DayOfMonth
+		if day <= 0 {
+			day = local.Day()
+		}
+		first := time.Date(local.Year(), local.Month()+1, 1, local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), loc)
+		last := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, loc).Day()
+		if day > last {
+			day = last
+		}
+		return time.Date(first.Year(), first.Month(), day, local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), loc).UTC()
+	}
+	return time.Time{}
+}
+
+// nextScheduledTime returns the first occurrence after now. Missed occurrences
+// while the service was down are skipped instead of run in a burst.
+func nextScheduledTime(rec scheduleRecord, now time.Time) time.Time {
+	repeat := normalizeRepeat(rec.Repeat)
+	if repeat == "" || repeat == repeatOnce {
+		return time.Time{}
+	}
+	if repeat == repeatHourly {
+		next := rec.RunAt.UTC().Add(time.Hour)
+		if !next.After(now) {
+			steps := now.Sub(next)/time.Hour + 1
+			next = next.Add(steps * time.Hour)
+		}
+		return next
+	}
+	next := nextOccurrence(rec, rec.RunAt)
+	for guard := 0; guard < 100000 && !next.IsZero() && !next.After(now); guard++ {
+		next = nextOccurrence(rec, next)
+	}
+	if !next.IsZero() && !next.After(now) {
+		next = nextOccurrence(rec, now)
+	}
+	return next
+}
 
 // scheduleRecord is one run that waits for its time. It holds the script, the
 // owner and the data source, so the server can put it in the same job queue as
@@ -27,6 +118,9 @@ type scheduleRecord struct {
 	ConnectionName string    `json:"connection_name"`
 	Code           string    `json:"code"`
 	Format         string    `json:"format"`
+	Repeat         string    `json:"repeat,omitempty"`
+	Timezone       string    `json:"timezone,omitempty"`
+	DayOfMonth     int       `json:"day_of_month,omitempty"`
 	RunAt          time.Time `json:"run_at"`
 	CreatedAt      time.Time `json:"created_at"`
 }
@@ -119,6 +213,29 @@ func (ss *scheduleStore) add(rec scheduleRecord) error {
 	return ss.save(list)
 }
 
+// advance moves a repeating schedule to its next run. It reports false when
+// the schedule was cancelled or is gone.
+func (ss *scheduleStore) advance(id string, next time.Time) (bool, error) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	list, err := ss.load()
+	if err != nil {
+		return false, err
+	}
+	found := false
+	for i := range list {
+		if list[i].ID == id {
+			list[i].RunAt = next.UTC()
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, nil
+	}
+	return true, ss.save(list)
+}
+
 // remove drops one schedule by id and reports whether it was there.
 func (ss *scheduleStore) remove(id string) (bool, error) {
 	ss.mu.Lock()
@@ -185,12 +302,22 @@ func (ss *scheduleStore) due(now time.Time) []scheduleRecord {
 }
 
 func scheduleView(rec scheduleRecord) map[string]any {
+	repeat := normalizeRepeat(rec.Repeat)
+	if repeat == "" {
+		repeat = repeatOnce
+	}
+	timezone := strings.TrimSpace(rec.Timezone)
+	if timezone == "" {
+		timezone = "UTC"
+	}
 	return map[string]any{
 		"id":         rec.ID,
 		"owner":      rec.Owner,
 		"label":      rec.Label,
 		"connection": rec.ConnectionName,
 		"format":     rec.Format,
+		"repeat":     repeat,
+		"timezone":   timezone,
 		"run_at":     rec.RunAt.UTC().Format(time.RFC3339),
 		"created_at": rec.CreatedAt.UTC().Format(time.RFC3339),
 	}
@@ -223,6 +350,8 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 		Label        string `json:"label"`
 		Format       string `json:"format"`
 		RunAt        string `json:"run_at"`
+		Repeat       string `json:"repeat"`
+		Timezone     string `json:"timezone"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -261,6 +390,24 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "schedule a run at most one year ahead")
 		return
 	}
+	repeat := normalizeRepeat(body.Repeat)
+	if repeat == "" {
+		writeError(w, http.StatusBadRequest, "pick Once, Hourly, Daily, Weekly or Monthly for the repeat")
+		return
+	}
+	timezone := strings.TrimSpace(body.Timezone)
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "pick a valid time zone, for example UTC or Europe/Berlin")
+		return
+	}
+	dayOfMonth := 0
+	if repeat == repeatMonthly {
+		dayOfMonth = runAt.In(loc).Day()
+	}
 	if s.schedules.countOwner(me.Username) >= 50 {
 		writeError(w, http.StatusBadRequest, "each account may schedule up to 50 runs. Cancel one first.")
 		return
@@ -280,6 +427,9 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 		ConnectionName: conn.Name,
 		Code:           code,
 		Format:         format,
+		Repeat:         repeat,
+		Timezone:       timezone,
+		DayOfMonth:     dayOfMonth,
 		RunAt:          runAt.UTC(),
 		CreatedAt:      now.UTC(),
 	}
@@ -287,9 +437,13 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the scheduled run: "+err.Error())
 		return
 	}
+	detail := "run \"" + label + "\" on " + conn.Name + " at " + rec.RunAt.Format(time.RFC3339)
+	if repeat != repeatOnce {
+		detail += " (" + repeat + ", " + timezone + ")"
+	}
 	s.audit.add(auditEntry{
 		At: time.Now(), Username: me.Username, Action: "run scheduled",
-		Detail: "run \"" + label + "\" on " + conn.Name + " at " + rec.RunAt.Format(time.RFC3339),
+		Detail: detail,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "schedule": scheduleView(rec)})
 }
@@ -357,6 +511,10 @@ func (s *Server) runDueSchedules() {
 // startScheduled queues one due schedule. It returns true when the schedule was
 // handled (started or dropped), and false when it has to stay for a later try.
 func (s *Server) startScheduled(rec scheduleRecord) bool {
+	repeat := normalizeRepeat(rec.Repeat)
+	if repeat == "" {
+		repeat = repeatOnce
+	}
 	user, ok := s.findUser(rec.Owner)
 	if !ok || user.Disabled {
 		s.audit.add(auditEntry{
@@ -386,9 +544,25 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 		return true
 	}
 	lim := s.jobLimits()
-	jb, err := s.jobs.submit(me.Username, "run", rec.Label, conn.Name, lim)
-	if err != nil {
-		if errors.Is(err, errUserBusy) || errors.Is(err, errQueueFull) {
+	jb, submitErr := s.jobs.submit(me.Username, "run", rec.Label, conn.Name, lim)
+	if submitErr != nil {
+		if errors.Is(submitErr, errUserBusy) && repeat != repeatOnce {
+			// A repeating schedule skips the occurrence when the previous run
+			// is still active, and moves on to its next time.
+			next := nextScheduledTime(rec, time.Now())
+			if next.IsZero() {
+				_, _ = s.schedules.remove(rec.ID)
+				return true
+			}
+			if advanced, err := s.schedules.advance(rec.ID, next); err == nil && advanced {
+				s.audit.add(auditEntry{
+					At: time.Now(), Username: rec.Owner, Action: "skipped_overlap",
+					Detail: "run \"" + rec.Label + "\" skipped because the previous run is still queued or running",
+				})
+			}
+			return true
+		}
+		if errors.Is(submitErr, errUserBusy) || errors.Is(submitErr, errQueueFull) {
 			return false
 		}
 		return false
@@ -396,10 +570,26 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 	// If the schedule was cancelled while this tick was queuing it, stop the
 	// job again so a cancel is never lost. No executeRun is running for this
 	// job yet, so finish it here to free the worker slot.
-	if removed, err := s.schedules.remove(rec.ID); err != nil || !removed {
-		_, _, _ = s.jobs.cancel(jb.ID, me.Username, true)
-		s.jobs.finish(jb, jobCancelled)
-		return true
+	if repeat == repeatOnce {
+		if removed, err := s.schedules.remove(rec.ID); err != nil || !removed {
+			_, _, _ = s.jobs.cancel(jb.ID, me.Username, true)
+			s.jobs.finish(jb, jobCancelled)
+			return true
+		}
+	} else {
+		next := nextScheduledTime(rec, time.Now())
+		if next.IsZero() {
+			if removed, err := s.schedules.remove(rec.ID); err != nil || !removed {
+				_, _, _ = s.jobs.cancel(jb.ID, me.Username, true)
+				s.jobs.finish(jb, jobCancelled)
+			}
+			return true
+		}
+		if advanced, err := s.schedules.advance(rec.ID, next); err != nil || !advanced {
+			_, _, _ = s.jobs.cancel(jb.ID, me.Username, true)
+			s.jobs.finish(jb, jobCancelled)
+			return true
+		}
 	}
 	p := runParams{
 		me: me, conn: conn, bin: bin, uri: uri,
