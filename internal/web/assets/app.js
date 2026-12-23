@@ -1029,24 +1029,239 @@ async function setShare(run, value, select) {
 
 // --- users and groups --------------------------------------------------
 
+// The Users row actions live in one menu per row. The menu is fixed to the
+// page body so the table box cannot clip it, and it closes on Escape, a click
+// outside, or a scroll.
+let userMenu = null;
+let userMenuSeq = 0;
+
+function closeUserMenu(restoreFocus) {
+  if (!userMenu) return;
+  const { menu, toggle } = userMenu;
+  userMenu = null;
+  menu.remove();
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.removeAttribute("aria-controls");
+    if (restoreFocus && toggle.isConnected) toggle.focus();
+  }
+}
+
+function positionUserMenu(menu, toggle) {
+  const anchor = toggle.getBoundingClientRect();
+  const box = menu.getBoundingClientRect();
+  const gap = 6;
+  const margin = 8;
+  let left = anchor.right - box.width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - box.width - margin));
+  let top = anchor.bottom + gap;
+  if (top + box.height > window.innerHeight - margin) top = anchor.top - box.height - gap;
+  top = Math.max(margin, Math.min(top, window.innerHeight - box.height - margin));
+  menu.style.left = Math.round(left) + "px";
+  menu.style.top = Math.round(top) + "px";
+}
+
+function openUserActionsMenu(toggle, user) {
+  closeUserMenu(false);
+  const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
+  const inactive = user.active === false;
+  const admins = state.users.filter((u) => u.role === "admin");
+  const activeAdmins = admins.filter((u) => u.active !== false);
+  const lastAdmin = user.role === "admin" && admins.length <= 1;
+  const lastActiveAdmin = user.role === "admin" && !inactive && activeAdmins.length <= 1;
+
+  const menu = document.createElement("div");
+  menu.className = "row-menu";
+  menu.id = "user-menu-" + (++userMenuSeq);
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Actions for " + user.username);
+
+  const addItem = (label, options = {}) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "row-menu-item" + (options.danger ? " danger" : "");
+    item.setAttribute("role", "menuitem");
+    item.textContent = label;
+    if (options.title) item.title = options.title;
+    if (options.disabled) {
+      item.disabled = true;
+      item.setAttribute("aria-disabled", "true");
+    } else {
+      item.addEventListener("click", () => {
+        closeUserMenu(true);
+        options.run();
+      });
+    }
+    menu.append(item);
+  };
+
+  // The account you are signed in with has no Deactivate or Delete action.
+  // The server refuses both; the menu does not offer them.
+  if (!isMe) {
+    const nextActive = inactive;
+    let title = nextActive
+      ? "Let " + user.username + " sign in again"
+      : "Stop " + user.username + " from signing in, even with the right password";
+    let disabled = false;
+    if (!nextActive && lastActiveAdmin) {
+      disabled = true;
+      title = "This is the last administrator who can sign in; make another account an administrator first.";
+    }
+    addItem(nextActive ? "Activate" : "Deactivate", {
+      danger: !nextActive,
+      disabled,
+      title,
+      run: () => setUserActive(user, nextActive, null)
+    });
+  }
+
+  if (user.locked || user.waits_from) {
+    const until = formatStamp(user.locked_until);
+    addItem("Unlock now", {
+      title: until
+        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in."
+        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.",
+      run: () => unlockUser(user)
+    });
+  }
+
+  addItem("Edit", {
+    title: "Edit " + user.username,
+    run: () => openUserForm(user)
+  });
+
+  if (!isMe) {
+    const sep = document.createElement("div");
+    sep.className = "row-menu-sep";
+    sep.setAttribute("role", "separator");
+    menu.append(sep);
+    let disabled = false;
+    let title = "Delete " + user.username;
+    if (lastAdmin) {
+      disabled = true;
+      title = "This is the last administrator account; make another account an administrator first.";
+    }
+    addItem("Delete", {
+      danger: true,
+      disabled,
+      title,
+      run: () => deleteUser(user)
+    });
+  }
+
+  document.body.append(menu);
+  toggle.setAttribute("aria-controls", menu.id);
+  toggle.setAttribute("aria-expanded", "true");
+  userMenu = { menu, toggle };
+  positionUserMenu(menu, toggle);
+  const items = [...menu.querySelectorAll(".row-menu-item:not(:disabled)")];
+  if (items.length) items[0].focus();
+
+  menu.addEventListener("keydown", (event) => {
+    const enabled = [...menu.querySelectorAll(".row-menu-item:not(:disabled)")];
+    if (!enabled.length) return;
+    const index = enabled.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      enabled[(index + 1 + enabled.length) % enabled.length].focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      enabled[(index - 1 + enabled.length) % enabled.length].focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      enabled[0].focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      enabled[enabled.length - 1].focus();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      closeUserMenu(true);
+    }
+  });
+}
+
+document.addEventListener("click", (event) => {
+  if (!userMenu) return;
+  if (userMenu.menu.contains(event.target) || userMenu.toggle.contains(event.target)) return;
+  closeUserMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && userMenu) {
+    event.preventDefault();
+    closeUserMenu(true);
+  }
+});
+window.addEventListener("resize", () => closeUserMenu(false));
+document.addEventListener("scroll", (event) => {
+  if (userMenu && !userMenu.menu.contains(event.target)) closeUserMenu(false);
+}, true);
+
+function usersSearchText(user) {
+  const role = user.role === "admin" ? "administrator admin" : "standard user";
+  const status = user.active === false ? "not active inactive" : "active";
+  const lock = user.locked ? "locked timed" : (user.waits_from ? "computer wait" : "");
+  const password = user.must_change_password ? "must be changed must change" : "set";
+  return [user.username, role, (user.groups || []).join(" "), status, lock, password]
+    .join(" ")
+    .toLowerCase();
+}
+
+function userMatchesFilter(user, query, filter) {
+  if (filter === "admins" && user.role !== "admin") return false;
+  if (filter === "standard" && user.role === "admin") return false;
+  if (filter === "inactive" && user.active !== false) return false;
+  if (filter === "locked" && !(user.locked || user.waits_from)) return false;
+  if (filter === "must_change" && !user.must_change_password) return false;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const text = usersSearchText(user);
+  return terms.every((term) => text.includes(term));
+}
+
 function renderUsers() {
   if (!state.me.isAdmin) return;
+  closeUserMenu(false);
   const table = byId("users");
   table.replaceChildren();
-  table.classList.toggle("empty", state.users.length === 0);
+  const search = byId("users-search");
+  const filterSelect = byId("users-filter");
+  const query = search ? search.value : "";
+  const filter = filterSelect ? filterSelect.value : "all";
+  const users = state.users.filter((user) => userMatchesFilter(user, query, filter));
+  table.classList.toggle("empty", users.length === 0);
+  const count = byId("users-count");
+  if (count) {
+    const total = state.users.length;
+    count.textContent = users.length === total
+      ? total + (total === 1 ? " user" : " users")
+      : users.length + " of " + total + " users";
+  }
 
+  const labels = ["User", "Type", "Group", "Created", "Password", "Status", "Actions"];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["User", "Type", "Group", "Created", "Password", "Status", ""]) {
+  for (const label of labels) {
     const cell = document.createElement("th");
+    cell.setAttribute("scope", "col");
     cell.textContent = label;
+    if (label === "Actions") cell.className = "cell-actions-head";
     headRow.append(cell);
   }
   head.append(headRow);
   table.append(head);
 
   const body = document.createElement("tbody");
-  for (const user of state.users) {
+  if (!users.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = labels.length;
+    cell.textContent = state.users.length
+      ? "No users match this search or filter."
+      : "No users yet.";
+    row.append(cell);
+    body.append(row);
+  }
+  for (const user of users) {
     const row = document.createElement("tr");
 
     const name = document.createElement("td");
@@ -1056,10 +1271,10 @@ function renderUsers() {
     row.append(name);
 
     const role = document.createElement("td");
-    const badge = document.createElement("span");
-    badge.className = "badge" + (user.role === "admin" ? " admin" : "");
-    badge.textContent = user.role === "admin" ? "Administrator" : "Standard user";
-    role.append(badge);
+    const roleLabel = document.createElement("span");
+    roleLabel.className = "role-label" + (user.role === "admin" ? " admin" : "");
+    roleLabel.textContent = user.role === "admin" ? "Administrator" : "Standard user";
+    role.append(roleLabel);
     row.append(role);
 
     const group = document.createElement("td");
@@ -1070,17 +1285,28 @@ function renderUsers() {
 
     // When the account was made, so an old account is told from a new one.
     const created = document.createElement("td");
-    created.className = "nowrap";
+    created.className = "cell-created nowrap";
     created.textContent = formatStamp(user.created_at) || "—";
     row.append(created);
 
     const password = document.createElement("td");
-    password.textContent = user.must_change_password ? "must be changed" : "set";
+    password.className = "cell-password";
+    if (user.must_change_password) {
+      const warning = document.createElement("span");
+      warning.className = "badge warn password-warning";
+      warning.textContent = "must be changed";
+      warning.title = "The user has a temporary password and must choose a new one at the next sign-in.";
+      password.append(warning);
+    } else {
+      const value = document.createElement("span");
+      value.className = "plain-value";
+      value.textContent = "set";
+      password.append(value);
+    }
     row.append(password);
 
     // Two different stops, with two different locks under them:
-    // - Not active: an administrator turned the account off. The button
-    //   here turns it on again; Edit has the same tick box.
+    // - Not active: an administrator turned the account off.
     // - Locked (timed): too many wrong passwords for the account. It
     //   opens by itself when the tries leave the lock window;
     //   the tag shows the time.
@@ -1088,8 +1314,6 @@ function renderUsers() {
     //   that computer in its wait. Sign-in asks the computer first, so
     //   Unlock now must clear both locks or the person still cannot sign
     //   in. The tag says so, for an administrator only.
-    // An active account gets a Deactivate button, so turning it off is one
-    // click in the row, not a hunt through the form.
     const inactive = user.active === false;
     const statusCell = document.createElement("td");
     statusCell.className = "cell-status";
@@ -1097,10 +1321,9 @@ function renderUsers() {
     badges.className = "status-badges";
     const stateBadge = document.createElement("span");
     stateBadge.className = "badge " + (inactive ? "inactive" : "active");
-    // The tag must agree with the row button. Only a missing active key is
-    // treated as active, which is also what the server sends for old rows.
-    // Tags stay short and one line high (see style.css): the full time is in
-    // the hover text, so a locked row cannot stretch the table.
+    // Only a missing active key is treated as active, which is also what the
+    // server sends for old rows. Tags stay short and one line high (see
+    // style.css): the full time is in the hover text.
     stateBadge.textContent = inactive ? "Not active" : "Active";
     badges.append(stateBadge);
     if (user.locked || user.waits_from) {
@@ -1121,63 +1344,38 @@ function renderUsers() {
 
     const action = document.createElement("td");
     action.className = "cell-actions";
-    const buttons = document.createElement("div");
-    buttons.className = "row-actions";
-
-    // Turn on / turn off, in the row. Your own account has no button: the
-    // server refuses to turn off the account you are signed in with, and
-    // the form says the same. The last working administrator is refused
-    // there too, and the answer is shown under the table.
-    const isMe = user.username.toLowerCase() === state.me.username.toLowerCase();
-    if (!isMe) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = inactive ? "mini primary" : "mini danger ghost";
-      // The button says what the click will do, and the click sends that
-      // same change. nextActive is the value after the click: on for an
-      // account that is off, off for an account that is on. The words,
-      // the colour and the value all read this one variable, so they
-      // cannot turn against each other.
-      const nextActive = inactive;
-      toggle.textContent = nextActive ? "Activate" : "Deactivate";
-      toggle.title = nextActive
-        ? "Let " + user.username + " sign in again"
-        : "Stop " + user.username + " from signing in, even with the right password";
-      toggle.addEventListener("click", () => setUserActive(user, nextActive, toggle));
-      buttons.append(toggle);
-    }
-
-    if (user.locked || user.waits_from) {
-      const unlock = document.createElement("button");
-      unlock.type = "button";
-      unlock.className = "mini primary";
-      const until = formatStamp(user.locked_until);
-      unlock.textContent = "Unlock now";
-      unlock.title = until
-        ? "Release this timed lock now, before " + until + ". This also clears this account's tries from the computer wait, so the person can sign in. The lock also opens by itself then. Only an administrator can do this."
-        : "Release this lock now. This also clears this account's tries from the computer wait, so the person can sign in.";
-      unlock.addEventListener("click", () => unlockUser(user));
-      buttons.append(unlock);
-    }
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "mini ghost";
-    edit.textContent = "Edit";
-    edit.addEventListener("click", () => openUserForm(user));
-    buttons.append(edit);
-
-    // You cannot delete the account you are signed in with, so it has no button.
-    if (user.username.toLowerCase() !== state.me.username.toLowerCase()) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "mini danger ghost";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", () => deleteUser(user));
-      buttons.append(remove);
-    }
-
-    action.append(buttons);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "row-menu-toggle";
+    toggle.setAttribute("aria-label", "Actions for " + user.username);
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.title = "Actions for " + user.username;
+    const dots = document.createElement("span");
+    dots.className = "row-menu-dots";
+    dots.setAttribute("aria-hidden", "true");
+    dots.innerHTML =
+      '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5" cy="12" r="1.7" />' +
+      '<circle cx="12" cy="12" r="1.7" />' +
+      '<circle cx="19" cy="12" r="1.7" />' +
+      "</svg>";
+    toggle.append(dots);
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (userMenu && userMenu.toggle === toggle) {
+        closeUserMenu(false);
+        return;
+      }
+      openUserActionsMenu(toggle, user);
+    });
+    toggle.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openUserActionsMenu(toggle, user);
+      }
+    });
+    action.append(toggle);
     row.append(action);
 
     body.append(row);
@@ -2428,6 +2626,8 @@ byId("settings-restore").addEventListener("click", async () => {
 });
 
 byId("user-new").addEventListener("click", () => openUserForm(null));
+byId("users-search").addEventListener("input", renderUsers);
+byId("users-filter").addEventListener("change", renderUsers);
 
 // --- groups -------------------------------------------------------------
 

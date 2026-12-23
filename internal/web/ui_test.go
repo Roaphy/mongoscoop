@@ -139,8 +139,8 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		// words read the other way, so Deactivate turned the account on and
 		// said Activated. That flipped form must stay gone.
 		"const nextActive = inactive;",
-		"toggle.textContent = nextActive ? \"Activate\" : \"Deactivate\";",
-		"setUserActive(user, nextActive, toggle)",
+		"addItem(nextActive ? \"Activate\" : \"Deactivate\", {",
+		"setUserActive(user, nextActive, null)",
 		"function renderLastBackup(",
 		"function renderBackupPicks(",
 		`api("/api/backup/restore"`,
@@ -216,28 +216,25 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 			t.Errorf("the stylesheet does not hold %s", want)
 		}
 	}
-	// The Users table stays on one line per row with no overlap: the table
-	// takes the width its cells need (least width 1120px, so the box scrolls
-	// sideways on a narrow screen), every cell is nowrap, and a long user
-	// name or group list is cut with dots at a set width. The old fixed
-	// column widths squeezed the status tags and the row buttons into the
-	// next cell, so they must stay gone.
+	// The Users table uses a fixed layout inside its card, so actions are never
+	// clipped and the page does not scroll sideways. The old wide-table rule
+	// with min-width 1120px must stay gone.
 	for _, want := range []string{
-		"#users { table-layout: auto; min-width: 1120px; }",
+		"#users { table-layout: fixed; width: 100%; min-width: 0; }",
 		"#users th, #users td { white-space: nowrap; vertical-align: middle; padding: 6px 8px; }",
 		"#users td.cell-ellipsis {",
-		"max-width: 190px;",
+		"overflow: hidden;",
 		"text-overflow: ellipsis;",
-		"td.cell-status { white-space: nowrap; vertical-align: middle; }",
-		"flex-wrap: nowrap",
-		"td.cell-actions { white-space: nowrap; vertical-align: middle; }",
+		"td.cell-status { vertical-align: middle; }",
+		"flex-wrap: wrap;",
+		"td.cell-actions { white-space: nowrap; vertical-align: middle; padding-left: 6px; padding-right: 6px; }",
 	} {
 		if !strings.Contains(style, want) {
-			t.Errorf("the stylesheet does not hold the one-line Users row rule: %s", want)
+			t.Errorf("the stylesheet does not hold the fitted Users row rule: %s", want)
 		}
 	}
 	for _, gone := range []string{
-		"#users { table-layout: fixed; }",
+		"#users { table-layout: auto; min-width: 1120px; }",
 		"#users th:nth-child(6), #users td.cell-status { width: 190px; }",
 	} {
 		if strings.Contains(style, gone) {
