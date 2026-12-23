@@ -865,6 +865,75 @@ function groupsOf(run) {
   return owner && owner.groups ? owner.groups : [];
 }
 
+const DOWNLOAD_ARROW_SVG =
+  '<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3v12" />' +
+  '<path d="m7 10 5 5 5-5" />' +
+  '<path d="M5 21h14" />' +
+  '</svg>';
+const FILE_SPREADSHEET_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M8 13h2" />' +
+  '<path d="M14 13h2" />' +
+  '<path d="M8 17h2" />' +
+  '<path d="M14 17h2" />' +
+  '</svg>';
+const FILE_TEXT_SVG =
+  '<svg class="file-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4" />' +
+  '<path d="M10 9H8" />' +
+  '<path d="M16 13H8" />' +
+  '<path d="M16 17H8" />' +
+  '</svg>';
+
+// fileDownloadControl combines the file type and the download action in one
+// quiet control. The whole pill is the link, so there are no nested buttons.
+function fileDownloadControl(run) {
+  const excel = Boolean(run.excel);
+  const format = excel ? "Excel" : "CSV";
+  const link = document.createElement("a");
+  link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
+  link.className = "file-download " + (excel ? "file-download--excel" : "file-download--csv");
+  link.setAttribute("download", "");
+  link.setAttribute("aria-label", "Download " + format + " file");
+  link.title = excel
+    ? "Download Excel file — every value keeps its type"
+    : "Download CSV file — from an older run";
+
+  const typeIcon = document.createElement("span");
+  typeIcon.className = "file-type-icon-wrap";
+  typeIcon.setAttribute("aria-hidden", "true");
+  typeIcon.innerHTML = excel ? FILE_SPREADSHEET_SVG : FILE_TEXT_SVG;
+
+  const label = document.createElement("span");
+  label.className = "file-download-label";
+  label.textContent = format;
+
+  const arrow = document.createElement("span");
+  arrow.className = "file-download-action";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.innerHTML = DOWNLOAD_ARROW_SVG;
+
+  const spinner = document.createElement("span");
+  spinner.className = "file-download-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+
+  link.append(typeIcon, label, arrow, spinner);
+  link.addEventListener("click", () => {
+    if (link.classList.contains("is-loading")) return;
+    link.classList.add("is-loading");
+    link.setAttribute("aria-busy", "true");
+    window.setTimeout(() => {
+      link.classList.remove("is-loading");
+      link.removeAttribute("aria-busy");
+    }, 1200);
+  });
+  return link;
+}
+
 function renderHistory() {
   const table = byId("history");
   const admin = state.me.isAdmin;
@@ -933,35 +1002,12 @@ function renderHistory() {
     const fileBox = document.createElement("div");
     fileBox.className = "file-cell";
 
-    // The tag that says what the file is comes first, then the two buttons on
-    // one line, the same way Edit and Delete sit in the data source table.
-    // Keep this order: the tag stays the first thing in the cell.
+    // The format and the download action are one compact control. Delete
+    // stays separate, as the row action beside it.
+    const link = fileDownloadControl(run);
+    fileBox.append(link);
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
-    // The download is an icon only: the tag beside it already says Excel or
-    // CSV, and the hover text says what the click downloads. The icon is
-    // hidden from screen readers and the link keeps its name for them.
-    const link = document.createElement("a");
-    link.href = "/api/runs/" + encodeURIComponent(run.id) + "/csv";
-    const downloadName = run.excel ? "Download the Excel file of this run" : "Download the CSV file of this run";
-    link.setAttribute("aria-label", downloadName);
-    const icon = document.createElement("span");
-    icon.className = "download-icon";
-    icon.setAttribute("aria-hidden", "true");
-    // The standard download icon: a downward arrow in the top half, over a
-    // clear line at the bottom. The line is a tray base, so the arrow points
-    // into it.
-    icon.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 3v10" />' +
-      '<path d="M6.5 8.5 12 14l5.5-5.5" />' +
-      '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />' +
-      "</svg>";
-    link.append(icon);
-    link.className = "mini ghost download";
-    link.title = downloadName;
-    link.setAttribute("download", "");
-    buttons.append(link);
     if (canManage(run)) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -970,17 +1016,7 @@ function renderHistory() {
       remove.addEventListener("click", () => deleteHistoryRun(run));
       buttons.append(remove);
     }
-
-    // Every new run holds an Excel file, and the tag says so before the buttons.
-    // A run from before that change still holds a CSV.
-    const mark = document.createElement("span");
-    mark.className = "badge";
-    mark.textContent = run.excel ? "Excel" : "CSV";
-    mark.title = run.excel
-      ? "An Excel file: every value keeps its type, so a code and a long number keep every digit"
-      : "A CSV file from an older run";
-
-    fileBox.append(mark, buttons);
+    if (buttons.childElementCount) fileBox.append(buttons);
     linkCell.append(fileBox);
     row.append(linkCell);
 

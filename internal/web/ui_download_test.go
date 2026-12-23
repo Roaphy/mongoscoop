@@ -34,3 +34,44 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 		}
 	}
 }
+
+// The History File column is one quiet format-download control per row with
+// hover, focus, active, loading, and clear screen-reader names.
+func TestHistoryFileDownloadControl(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	script := boss.get(t, "/assets/app.js").Body.String()
+	style := boss.get(t, "/assets/style.css").Body.String()
+	for _, want := range []string{
+		"function fileDownloadControl(run)",
+		`link.className = "file-download " + (excel ? "file-download--excel" : "file-download--csv")`,
+		`link.setAttribute("aria-label", "Download " + format + " file")`,
+		`link.setAttribute("download", "")`,
+		`link.classList.add("is-loading")`,
+		`link.setAttribute("aria-busy", "true")`,
+		`link.removeAttribute("aria-busy")`,
+		`fileBox.append(link)`,
+		`FILE_SPREADSHEET_SVG`,
+		`FILE_TEXT_SVG`,
+		`DOWNLOAD_ARROW_SVG`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+	for _, want := range []string{
+		".file-download",
+		".file-download--excel",
+		".file-download--csv",
+		".file-download:hover",
+		".file-download:active",
+		".file-download:focus-visible",
+		".file-download.is-loading",
+		".file-download-spinner",
+		"prefers-reduced-motion",
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("style.css does not hold %s", want)
+		}
+	}
+}

@@ -359,15 +359,98 @@ button.ghost:hover, a.button.ghost:hover { background: #f3f6f9; color: var(--ink
 button.danger, a.button.danger { color: var(--danger); border-color: #e8cdcb; }
 button.danger.ghost:hover, a.button.danger.ghost:hover { background: #fdf3f2; }
 button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
-/* The File cell of the History table: the two buttons on one line, the same way
-   Edit and Delete sit in the data source table, with the file tag beside them.
-   All of them are one height, so their text shares one base line. */
+/* The File cell of the History table: one quiet format-download control per
+   row. The type icon, word, and download arrow sit in one link, so the file
+   type and action read as one thing. Delete stays a separate row action. */
 .file-cell {
-  display: flex;
+  display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   white-space: nowrap;
+}
+.file-download {
+  --file-bg: #f1f5f9;
+  --file-bg-hover: #e8eef5;
+  --file-bg-active: #dfe7f0;
+  --file-ink: #334155;
+  --file-line: #d9e2ec;
+  --file-line-hover: #bcc9d8;
+  --file-icon: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--file-line);
+  border-radius: 8px;
+  background: var(--file-bg);
+  color: var(--file-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color .14s ease, border-color .14s ease, transform .1s ease;
+}
+/* Subtle format tokens: Excel is a quiet green, CSV a quiet blue. Both keep
+   enough contrast for the label and the focus ring. */
+.file-download--excel {
+  --file-bg: #edf7f1;
+  --file-bg-hover: #e1f1e8;
+  --file-bg-active: #d5eadf;
+  --file-ink: #14583d;
+  --file-line: #cbe4d6;
+  --file-line-hover: #a9d1bd;
+  --file-icon: #1c7a56;
+}
+.file-download--csv {
+  --file-bg: #edf3fa;
+  --file-bg-hover: #e1ebf7;
+  --file-bg-active: #d5e2f2;
+  --file-ink: #1d4f80;
+  --file-line: #cfdff1;
+  --file-line-hover: #acc7e4;
+  --file-icon: #2f6da8;
+}
+.file-download:hover {
+  background: var(--file-bg-hover);
+  border-color: var(--file-line-hover);
+}
+.file-download:active { background: var(--file-bg-active); transform: translateY(1px); }
+.file-download:focus-visible {
+  outline: 2px solid var(--file-ink);
+  outline-offset: 2px;
+}
+.file-download.is-loading { cursor: progress; }
+.file-download .file-type-icon-wrap,
+.file-download .file-download-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  pointer-events: none;
+}
+.file-download .file-type-icon { width: 16px; height: 16px; color: var(--file-icon); display: block; }
+.file-download .file-download-action .download-icon { width: 14px; height: 14px; color: var(--file-ink); opacity: .72; display: block; }
+.file-download .file-download-label { padding-right: 1px; }
+.file-download-spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: file-download-spin .7s linear infinite;
+}
+.file-download.is-loading .file-download-action { display: none; }
+.file-download.is-loading .file-download-spinner { display: inline-block; }
+@keyframes file-download-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .file-download { transition: none; }
+  .file-download-spinner { animation-duration: 1.8s; }
 }
 .file-cell .row-actions {
   display: inline-flex;
@@ -377,41 +460,12 @@ button.mini { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
 .file-cell .row-actions > * {
   display: inline-flex;
   align-items: center;
-  height: 24px;
+  justify-content: center;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
   font-size: 12px;
   line-height: 1;
-}
-/* The History download is a small icon button beside Delete. The tag before
-   it says Excel or CSV, so the link needs no words. It keeps the same height
-   as Delete, and the arrow sits in the middle. */
-.file-cell a.mini.download {
-  text-decoration: none;
-  color: var(--ink);
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 3px 9px;
-  min-width: 34px;
-  justify-content: center;
-}
-.file-cell a.mini.download:hover { background: #f3f6f9; }
-/* The History download arrow: a big, thick drawn arrow inside the button.
-   It fills most of the button height, so it reads at a glance next to the
-   Delete word button. The button keeps the same 24px height as the others. */
-.file-cell .download-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; line-height: 1; pointer-events: none; }
-.file-cell .download-icon svg { width: 22px; height: 22px; display: block; }
-/* The tag: the words stay as they are, centred in the pill, the same width for
-   both kinds so the column reads evenly. */
-.file-cell .badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 24px;
-  min-width: 96px;
-  padding: 0 10px;
-  font-size: 12px;
-  line-height: 1;
-  text-align: center;
 }
 td.cell-file {
   white-space: nowrap;

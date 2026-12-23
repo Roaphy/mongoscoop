@@ -172,20 +172,19 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		`api("/api/user/unlock"`,
 		`byId("user-form-status")`,
 		"async function loadAudit(",
-		// The file tag comes before its two buttons, and stays that way.
-		"fileBox.append(mark, buttons)",
-		// The History download is an icon only, with its name kept for hover
-		// and screen readers. The old words on the link stay gone: the tag
-		// beside it already says Excel or CSV.
-		"icon.className = \"download-icon\"",
-		// The History download is the standard download icon: a downward
-		// arrow over a line at the bottom. The arrow, the tray base line and
-		// the stroke stay, so the icon cannot change back to a plain arrow.
-		"<svg viewBox=",
-		"stroke-width=\"2.6\"",
-		"M12 3v10",
-		"M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
-		"link.className = \"mini ghost download\"", `byId("nav-activity")`,
+		// The File column has one download control per row, with the format
+		// icon and word beside the download arrow. Delete stays separate.
+		"function fileDownloadControl(run)",
+		"fileDownloadControl(run)",
+		"fileBox.append(link)",
+		`link.setAttribute("aria-label", "Download " + format + " file")`,
+		"file-download--excel",
+		"file-download--csv",
+		"file-type-icon",
+		"download-icon",
+		`link.classList.add("is-loading")`,
+		`link.setAttribute("aria-busy", "true")`,
+		`link.removeAttribute("aria-busy")`, `byId("nav-activity")`,
 		// The page watches its own session and says a person is here, so the
 		// idle rule does not sign out a browser that is in use.
 		`new EventSource("/api/session/watch")`,
