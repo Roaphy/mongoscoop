@@ -230,7 +230,15 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 		}
 	}
 	writer := csv.NewWriter(w)
-	if err := writer.Write(columns); err != nil {
+	header := make([]string, len(columns))
+	for i, column := range columns {
+		cell := csvSafe(column)
+		if excel {
+			cell = excelText(cell)
+		}
+		header[i] = cell
+	}
+	if err := writer.Write(header); err != nil {
 		return err
 	}
 	record := make([]string, len(columns))

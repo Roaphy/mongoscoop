@@ -58,6 +58,26 @@ func TestCsvCellsCannotStartAFormula(t *testing.T) {
 	}
 }
 
+// A renamed header that starts like a formula is protected the same way as a
+// cell, so a CSV opened in a spreadsheet runs nothing from the header row.
+func TestCsvHeadersCannotStartAFormula(t *testing.T) {
+	columns := []string{"=SUM(A1:A2)", "@header", "plain"}
+	rows := []map[string]any{{"=SUM(A1:A2)": "1", "@header": "2", "plain": "3"}}
+
+	var body bytes.Buffer
+	if err := Write(&body, columns, rows, false); err != nil {
+		t.Fatal(err)
+	}
+	records := readCSV(t, body.Bytes())
+	if len(records) != 2 {
+		t.Fatalf("the CSV holds %d lines", len(records))
+	}
+	want := []string{"'=SUM(A1:A2)", "'@header", "plain"}
+	if strings.Join(records[0], "|") != strings.Join(want, "|") {
+		t.Errorf("header = %v, want %v", records[0], want)
+	}
+}
+
 // The Excel-friendly file keeps its own rule as well: a code with a leading zero
 // stays text, and a formula-looking value is still stopped.
 func TestExcelFileKeepsZerosAndStopsFormulas(t *testing.T) {
