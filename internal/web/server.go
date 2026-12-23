@@ -457,6 +457,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	if maxTimeout <= 0 || maxTimeout > 3600 {
 		maxTimeout = config.DefaultMaxTimeoutSeconds
 	}
+	retryDisabled := s.cfg.RetryDisabled
 	maxWorkers, queueLimit := s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser := s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	if maxWorkers <= 0 {
@@ -574,6 +575,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"mongosh_bin":              mongoshBin,
 		"timeout_seconds":          timeout,
 		"max_timeout_seconds":      maxTimeout,
+		"retry_disabled":           retryDisabled,
 		"idle_minutes":             idleMinutes,
 		"keep_days":                keepDays,
 		"keep_runs":                keepRuns,
@@ -1168,13 +1170,14 @@ type runBody struct {
 	// Async returns a job id at once and lets the page read the result through
 	// /api/jobs/<id>. The default false keeps the old one-request answer.
 	Async bool `json:"async"`
-	// TimeoutSeconds overrides the global run timeout for this run only. nil
-	// uses the global setting; a value outside the configured cap gets 400.
+	// TimeoutSeconds overrides the run timeout for this run only. Only an
+	// administrator may set it; nil uses the Settings value. A value outside
+	// the configured cap gets 400.
 	TimeoutSeconds *int `json:"timeout_seconds"`
-	// Retry turns automatic retries off when false. It is on by default unless
-	// the data source disables it.
+	// Retry turns automatic retries off when false. Only an administrator may
+	// set it; nil uses the Settings value and the data source rule.
 	Retry *bool `json:"retry"`
-	// RetryDisabled is a second way a job can ask for no retries.
+	// RetryDisabled is a second way an administrator can ask for no retries.
 	RetryDisabled bool `json:"retry_disabled"`
 	// ScriptID names the saved script this run came from, when it was saved.
 	ScriptID string `json:"script_id"`
@@ -1226,14 +1229,27 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if body.TimeoutSeconds != nil && !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can set the run timeout; it is set in Settings")
+		return
+	}
 	timeoutSeconds, err := s.runTimeout(body.TimeoutSeconds)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	retry := !conn.RetryDisabled && !body.RetryDisabled
-	if body.Retry != nil {
-		retry = *body.Retry && !conn.RetryDisabled && !body.RetryDisabled
+	if (body.Retry != nil || body.RetryDisabled) && !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can change retries; they are set in Settings and on the data source")
+		return
+	}
+	retry := !conn.RetryDisabled && !s.retriesDisabled()
+	if retry {
+		if body.Retry != nil {
+			retry = *body.Retry
+		}
+		if body.RetryDisabled {
+			retry = false
+		}
 	}
 	lim := s.jobLimits()
 	jb, err := s.jobs.submit(me.Username, "run", label, conn.Name, lim)
@@ -1876,6 +1892,7 @@ type settingsBody struct {
 	MaxRows             int    `json:"max_rows"`
 	TimeoutSeconds      int    `json:"timeout_seconds"`
 	MaxTimeoutSeconds   int    `json:"max_timeout_seconds"`
+	RetryDisabled       *bool  `json:"retry_disabled"`
 	MaxWorkers          int    `json:"max_workers"`
 	QueueLimit          int    `json:"queue_limit"`
 	MaxQueueWaitSeconds int    `json:"max_queue_wait_seconds"`
@@ -2061,6 +2078,9 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.MaxRows = body.MaxRows
 	s.cfg.TimeoutSeconds = timeoutSeconds
 	s.cfg.MaxTimeoutSeconds = maxTimeoutSeconds
+	if body.RetryDisabled != nil {
+		s.cfg.RetryDisabled = *body.RetryDisabled
+	}
 	s.cfg.MaxWorkers = maxWorkers
 	s.cfg.QueueLimit = queueLimit
 	s.cfg.MaxQueueWaitSeconds = maxQueueWait
@@ -2084,6 +2104,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
 	timeoutSeconds = s.cfg.TimeoutSeconds
 	maxTimeoutSeconds = s.cfg.MaxTimeoutSeconds
+	retryDisabled := s.cfg.RetryDisabled
 	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	weekStart = config.NormalizeWeekStart(s.cfg.WeekStart)
@@ -2096,7 +2117,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if s.forwarder != nil {
 		s.forwarder.Update(forward)
 	}
-	_ = s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Target: "settings", Detail: "sign-in, history, queue, date and audit forwarding rules"})
+	_ = s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Target: "settings", Detail: "sign-in, history, queue, retry, date and audit forwarding rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                     true,
 		"idle_minutes":           idleMinutes,
@@ -2109,6 +2130,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"max_rows":               maxRows,
 		"timeout_seconds":        timeoutSeconds,
 		"max_timeout_seconds":    maxTimeoutSeconds,
+		"retry_disabled":         retryDisabled,
 		"max_workers":            maxWorkers,
 		"queue_limit":            queueLimit,
 		"max_queue_wait_seconds": maxQueueWait,
@@ -2754,6 +2776,14 @@ func (s *Server) runTimeout(requested *int) (int, error) {
 		return 0, fmt.Errorf("the run timeout must be from 1 to %d seconds", max)
 	}
 	return *requested, nil
+}
+
+// retriesDisabled reports whether an administrator turned automatic retries
+// off for the whole server.
+func (s *Server) retriesDisabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.RetryDisabled
 }
 
 // checkDiskSpace refuses an export when the free space left after writing it

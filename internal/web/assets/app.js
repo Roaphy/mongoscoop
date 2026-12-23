@@ -144,8 +144,6 @@ function setBusy(busy) {
   // The file type is fixed for the run in flight, so lock it until the run
   // ends or is cancelled.
   byId("run-format").disabled = busy;
-  byId("run-timeout").disabled = busy;
-  byId("run-retry").disabled = busy;
 }
 
 function option(value, label) {
@@ -480,6 +478,7 @@ async function loadState(connectionId, scriptId) {
     auditWebhookAllowHTTP: Boolean(data.audit_webhook_allow_http),
     timeoutSeconds: Number.isFinite(data.timeout_seconds) && data.timeout_seconds > 0 ? data.timeout_seconds : 300,
     maxTimeoutSeconds: Number.isFinite(data.max_timeout_seconds) && data.max_timeout_seconds > 0 ? data.max_timeout_seconds : 3600,
+    retryDisabled: Boolean(data.retry_disabled),
     maxWorkers: Number.isFinite(data.max_workers) && data.max_workers > 0 ? data.max_workers : 1,
     queueLimit: Number.isFinite(data.queue_limit) && data.queue_limit > 0 ? data.queue_limit : 4,
     maxQueueWaitSeconds: Number.isFinite(data.max_queue_wait_seconds) ? data.max_queue_wait_seconds : 60,
@@ -2215,8 +2214,7 @@ function renderSettings() {
   byId("settings-maxrows").value = String(settings.maxRows);
   byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
   byId("settings-max-timeout").value = String(settings.maxTimeoutSeconds || 3600);
-  byId("run-timeout").max = String(settings.maxTimeoutSeconds || 3600);
-  byId("run-timeout").placeholder = "Default (" + (settings.timeoutSeconds || 300) + ")";
+  byId("settings-retry").checked = !settings.retryDisabled;
   byId("settings-workers").value = String(settings.maxWorkers || 1);
   byId("settings-queue").value = String(settings.queueLimit || 4);
   byId("settings-queuewait").value = String(settings.maxQueueWaitSeconds || 60);
@@ -3009,20 +3007,9 @@ byId("run").addEventListener("click", async () => {
       // and not column_1, column_2.
       text_header: true,
       script_id: editing.scriptId || "",
-      retry: byId("run-retry").checked,
       // Ask for the job id at once; the page polls the job for progress.
       async: true
     };
-    const timeoutText = byId("run-timeout").value.trim();
-    if (timeoutText !== "") {
-      const timeoutValue = Number(timeoutText);
-      const maxTimeout = state.settings.maxTimeoutSeconds || 3600;
-      if (!Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > maxTimeout) {
-        setStatus(byId("run-status"), "The run timeout must be a whole number from 1 to " + maxTimeout + " seconds.", "bad");
-        return;
-      }
-      runBody.timeout_seconds = timeoutValue;
-    }
     const first = await api("/api/run", runBody);
     const result = first.accepted && first.job_id
       ? await waitForJobResult(first.job_id)
@@ -3121,6 +3108,7 @@ byId("settings-save").addEventListener("click", async () => {
       max_rows: maxRows,
       timeout_seconds: timeout,
       max_timeout_seconds: maxTimeout,
+      retry_disabled: !byId("settings-retry").checked,
       max_workers: workers,
       queue_limit: queueLimit,
       max_queue_wait_seconds: queueWait,

@@ -209,13 +209,19 @@ type User struct {
 
 // Config is the whole state file.
 type Config struct {
-	Version           int          `json:"version"`
-	MongoshBin        string       `json:"mongosh_bin"`
-	TimeoutSeconds    int          `json:"timeout_seconds"`
-	MaxTimeoutSeconds int          `json:"max_timeout_seconds"`
-	Connections       []Connection `json:"connections"`
-	Scripts           []Script     `json:"scripts"`
-	Users             []User       `json:"users,omitempty"`
+	Version           int    `json:"version"`
+	MongoshBin        string `json:"mongosh_bin"`
+	TimeoutSeconds    int    `json:"timeout_seconds"`
+	MaxTimeoutSeconds int    `json:"max_timeout_seconds"`
+
+	// RetryDisabled turns off automatic retries for transient failures on every
+	// data source. The default (false) keeps retries on. An administrator sets
+	// it in Settings; a data source can turn retries off on its own.
+	RetryDisabled bool `json:"retry_disabled,omitempty"`
+
+	Connections []Connection `json:"connections"`
+	Scripts     []Script     `json:"scripts"`
+	Users       []User       `json:"users,omitempty"`
 
 	// Bind and Port are where the browser UI listens. They live here so a
 	// packaged install is moved to 0.0.0.0 or another port by editing this file

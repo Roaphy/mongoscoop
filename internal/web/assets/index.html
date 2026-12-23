@@ -257,10 +257,6 @@
           <button id="run" class="primary big" type="button">Run and make the file</button>
           <button id="run-cancel" class="danger ghost hidden" type="button">Cancel run</button>
         </div>
-        <div class="row wrap">
-          <label class="inline-field">Run timeout (seconds)<input id="run-timeout" type="number" min="1" max="3600" placeholder="Default" inputmode="numeric" /></label>
-          <label class="checkbox"><input id="run-retry" type="checkbox" checked /> Retry transient failures</label>
-        </div>
         <div class="row wrap schedule-row">
           <span class="hint">Schedule for later</span>
           <input id="run-schedule-at" type="datetime-local" aria-label="Run at" />
@@ -551,7 +547,8 @@
           <label>Max run timeout seconds<input id="settings-max-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>
           <label>Jobs per account<input id="settings-peruser" type="number" min="1" max="16" inputmode="numeric" /></label>
         </div>
-        <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
+        <label class="checkbox field"><input id="settings-retry" type="checkbox" checked /> Retry transient failures</label>
+        <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run and applies to every run; an administrator may override it for one API run with <strong>timeout_seconds</strong>, up to <strong>Max run timeout seconds</strong>. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. <strong>Retry transient failures</strong> retries a run up to 3 times after a transient network, rate-limit or server error, with a growing wait between tries; turn it off to stop after the first error, and tick <strong>Disable automatic retries</strong> on a data source to turn retries off there. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
         <div class="row wrap form-actions">
           <button id="settings-save" class="primary" type="button">Save settings</button>
         </div>
