@@ -222,6 +222,7 @@
                 <a id="download-md" href="#" download>Markdown file (.md)</a>
               </div>
             </div>
+            <button id="run-columns" class="ghost hidden" type="button">Columns</button>
             <span id="run-summary" class="muted"></span>
           </div>
           <p id="preview-note" class="hint hidden"></p>
@@ -662,6 +663,22 @@
   </footer>
   </main>
 </div>
+
+<dialog id="columns-dialog" class="columns-dialog" aria-labelledby="columns-title">
+  <div class="columns-dialog-head">
+    <div>
+      <h3 id="columns-title">Choose columns</h3>
+      <p class="hint">Tick the columns to keep, change their order, and edit a header name. The file is rebuilt from the saved rows; the query does not run again.</p>
+    </div>
+    <button id="columns-close" class="mini ghost" type="button" aria-label="Close column picker">Close</button>
+  </div>
+  <div class="table-wrap columns-wrap"><table id="columns-table"></table></div>
+  <p id="columns-status" class="status" role="status"></p>
+  <div class="row wrap columns-actions">
+    <button id="columns-save" class="primary" type="button">Save columns</button>
+    <button id="columns-cancel" class="ghost" type="button">Cancel</button>
+  </div>
+</dialog>
 
 <div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
   <form id="password-form" class="gate-card">

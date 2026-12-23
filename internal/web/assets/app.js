@@ -1009,6 +1009,13 @@ function groupsOf(run) {
   return owner && owner.groups ? owner.groups : [];
 }
 
+let columnsEditor = null;
+let runResult = null;
+
+function columnLayoutOf(run) {
+  return run && Array.isArray(run.column_layout) ? run.column_layout : [];
+}
+
 const DOWNLOAD_ARROW_SVG =
   '<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M12 3v12" />' +
@@ -1076,6 +1083,186 @@ function fileDownloadControl(run) {
     }, 1200);
   });
   return link;
+}
+
+function openColumnsEditor(run, result) {
+  const layout = columnLayoutOf(run);
+  if (!layout.length) return;
+  const available = Array.isArray(run.available_columns) && run.available_columns.length
+    ? run.available_columns
+    : layout.map((column) => column.source);
+  const included = new Set(layout.map((column) => column.source));
+  const columns = layout.map((column) => ({ source: column.source, name: column.name, include: true }));
+  for (const source of available) {
+    if (!included.has(source)) columns.push({ source, name: source, include: false });
+  }
+  columnsEditor = { run, result, columns };
+  setStatus(byId("columns-status"), "");
+  byId("columns-save").disabled = false;
+  renderColumnsEditor();
+  const dialog = byId("columns-dialog");
+  if (typeof dialog.showModal === "function") {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function closeColumnsEditor() {
+  const dialog = byId("columns-dialog");
+  if (dialog.open && typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  columnsEditor = null;
+  byId("columns-table").replaceChildren();
+  setStatus(byId("columns-status"), "");
+}
+
+function renderColumnsEditor(focus) {
+  const editor = columnsEditor;
+  if (!editor) return;
+  const table = byId("columns-table");
+  table.replaceChildren();
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of ["Use", "Header name", "Source column", "Order"]) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement("tbody");
+  editor.columns.forEach((column, index) => {
+    const row = document.createElement("tr");
+    if (!column.include) row.className = "column-off";
+
+    const useCell = document.createElement("td");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = column.include;
+    check.setAttribute("aria-label", "Include " + column.source);
+    check.addEventListener("change", () => {
+      column.include = check.checked;
+      row.classList.toggle("column-off", !column.include);
+    });
+    useCell.append(check);
+    row.append(useCell);
+
+    const nameCell = document.createElement("td");
+    const name = document.createElement("input");
+    name.type = "text";
+    name.maxLength = 120;
+    name.value = column.name;
+    name.placeholder = column.source;
+    name.setAttribute("aria-label", "Header name for " + column.source);
+    name.addEventListener("input", () => { column.name = name.value; });
+    nameCell.append(name);
+    row.append(nameCell);
+
+    const sourceCell = document.createElement("td");
+    const source = document.createElement("span");
+    source.className = "column-source";
+    source.textContent = column.source;
+    source.title = column.source;
+    sourceCell.append(source);
+    row.append(sourceCell);
+
+    const orderCell = document.createElement("td");
+    const move = document.createElement("div");
+    move.className = "column-move";
+    const up = document.createElement("button");
+    up.type = "button";
+    up.className = "mini ghost";
+    up.textContent = "↑";
+    up.setAttribute("aria-label", "Move " + column.source + " up");
+    up.dataset.move = "up";
+    up.disabled = index === 0;
+    up.addEventListener("click", () => {
+      if (index === 0) return;
+      [editor.columns[index - 1], editor.columns[index]] = [editor.columns[index], editor.columns[index - 1]];
+      renderColumnsEditor({ dir: "up", index: index - 1 });
+    });
+    const down = document.createElement("button");
+    down.type = "button";
+    down.className = "mini ghost";
+    down.textContent = "↓";
+    down.setAttribute("aria-label", "Move " + column.source + " down");
+    down.dataset.move = "down";
+    down.disabled = index === editor.columns.length - 1;
+    down.addEventListener("click", () => {
+      if (index === editor.columns.length - 1) return;
+      [editor.columns[index + 1], editor.columns[index]] = [editor.columns[index], editor.columns[index + 1]];
+      renderColumnsEditor({ dir: "down", index: index + 1 });
+    });
+    move.append(up, down);
+    orderCell.append(move);
+    row.append(orderCell);
+    body.append(row);
+  });
+  table.append(body);
+
+  if (focus) {
+    const buttons = table.querySelectorAll('button[data-move="' + focus.dir + '"]');
+    const target = buttons[focus.index];
+    if (target && !target.disabled) target.focus();
+  }
+}
+
+async function saveColumnsEditor() {
+  if (!columnsEditor) return;
+  const editor = columnsEditor;
+  const status = byId("columns-status");
+  const included = editor.columns.filter((column) => column.include);
+  if (!included.length) {
+    setStatus(status, "Keep at least one column.", "bad");
+    return;
+  }
+  const seen = new Set();
+  for (const column of included) {
+    const name = column.name.trim();
+    if (!name) {
+      setStatus(status, "Column names cannot be empty.", "bad");
+      return;
+    }
+    if (name.length > 120) {
+      setStatus(status, "Column names are at most 120 characters.", "bad");
+      return;
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
+      setStatus(status, 'Column names must be unique: "' + name + '" is used more than once.', "bad");
+      return;
+    }
+    seen.add(key);
+  }
+  const save = byId("columns-save");
+  save.disabled = true;
+  setStatus(status, "Saving columns…");
+  try {
+    const answer = await api("/api/runs/columns", {
+      id: editor.run.id,
+      columns: included.map((column) => ({ source: column.source, name: column.name.trim() }))
+    });
+    if (answer.run) Object.assign(editor.run, answer.run);
+    if (editor.result && editor.result.run) Object.assign(editor.result.run, answer.run || {});
+    const result = editor.result;
+    closeColumnsEditor();
+    try {
+      await loadState(editing.connectionId, editing.scriptId);
+    } catch (error) {
+      // The layout is saved; the next state refresh reads it.
+    }
+    if (result) {
+      renderResult(result);
+      setStatus(byId("run-status"), "Columns updated. The download uses the new layout.", "good");
+    } else {
+      setStatus(byId("history-status"), "Columns updated. The download uses the new layout.", "good");
+    }
+  } catch (error) {
+    setStatus(status, error.message, "bad");
+    save.disabled = false;
+  }
 }
 
 function renderHistory() {
@@ -1153,6 +1340,16 @@ function renderHistory() {
     const buttons = document.createElement("div");
     buttons.className = "row-actions";
     if (canManage(run)) {
+      if (columnLayoutOf(run).length) {
+        const colsButton = document.createElement("button");
+        colsButton.type = "button";
+        colsButton.className = "mini ghost column-picker";
+        colsButton.textContent = "Columns";
+        colsButton.title = "Choose, reorder, or rename the columns of this run";
+        colsButton.setAttribute("aria-label", "Choose columns for " + (run.label || run.connection || "query"));
+        colsButton.addEventListener("click", () => openColumnsEditor(run, null));
+        buttons.append(colsButton);
+      }
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "mini danger ghost";
@@ -2141,9 +2338,11 @@ function renderLog(lines) {
 }
 
 function renderResult(result) {
+  runResult = result;
   // A run with no rows can come back with no list at all.
   const columns = result.columns || [];
   const rows = result.rows || [];
+  const layout = columnLayoutOf(result.run);
   byId("result").classList.remove("hidden");
   // One Download button holds every format of this run: Excel or CSV, and
   // the Markdown copy when the run saved one.
@@ -2159,7 +2358,18 @@ function renderResult(result) {
   for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
   byId("download-options").classList.add("hidden");
   byId("download").setAttribute("aria-expanded", "false");
-  byId("run-summary").textContent = result.row_count + " row(s) · " + columns.length +
+  byId("run-columns").classList.toggle("hidden", !layout.length);
+  let previewColumns = columns;
+  let previewRows = rows;
+  if (layout.length) {
+    const sourceIndex = new Map(columns.map((column, index) => [column, index]));
+    previewColumns = layout.map((column) => column.name);
+    previewRows = rows.map((values) => layout.map((column) => {
+      const index = sourceIndex.get(column.source);
+      return index === undefined || values[index] === undefined ? "" : values[index];
+    }));
+  }
+  byId("run-summary").textContent = result.row_count + " row(s) · " + previewColumns.length +
     " column(s) · " + formatMs(result.run.duration_ms);
   const note = byId("preview-note");
   if (result.text_fallback) {
@@ -2174,7 +2384,7 @@ function renderResult(result) {
     note.classList.add("hidden");
     note.textContent = "";
   }
-  renderPreview(columns, rows);
+  renderPreview(previewColumns, previewRows);
   renderLog(result.log);
 }
 
@@ -2199,6 +2409,13 @@ document.addEventListener("click", () => {
   const button = byId("download");
   if (button) button.setAttribute("aria-expanded", "false");
 });
+byId("run-columns").addEventListener("click", () => {
+  if (runResult && runResult.run) openColumnsEditor(runResult.run, runResult);
+});
+byId("columns-save").addEventListener("click", saveColumnsEditor);
+byId("columns-close").addEventListener("click", closeColumnsEditor);
+byId("columns-cancel").addEventListener("click", closeColumnsEditor);
+byId("columns-dialog").addEventListener("close", () => { columnsEditor = null; });
 
 // --- the controls ------------------------------------------------------
 
@@ -2702,6 +2919,8 @@ byId("run").addEventListener("click", async () => {
       renderLog(result.log);
       byId("result").classList.remove("hidden");
       byId("download-menu").classList.add("hidden");
+      byId("run-columns").classList.add("hidden");
+      runResult = null;
       renderPreview([], []);
       return;
     }

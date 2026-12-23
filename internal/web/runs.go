@@ -36,6 +36,12 @@ type runRecord struct {
 
 	// Markdown says a Markdown copy of the table is saved beside the file.
 	Markdown bool `json:"markdown,omitempty"`
+
+	// ColumnLayout is the current export layout: the source columns to keep,
+	// their order and their header names. AvailableColumns lists every source
+	// column the run has, so an omitted column can be added back later.
+	ColumnLayout     []runColumn `json:"column_layout,omitempty"`
+	AvailableColumns []string    `json:"available_columns,omitempty"`
 }
 
 // runStore keeps the CSV files and one index beside them. The administrator sets
@@ -90,6 +96,9 @@ func (rs *runStore) trim(limit int) (int, error) {
 func (rs *runStore) csvPath(id string) string  { return filepath.Join(rs.dir, id+".csv") }
 func (rs *runStore) xlsxPath(id string) string { return filepath.Join(rs.dir, id+".xlsx") }
 func (rs *runStore) mdPath(id string) string   { return filepath.Join(rs.dir, id+".md") }
+func (rs *runStore) rowsPath(id string) string {
+	return filepath.Join(rs.dir, id+".rows.json")
+}
 
 // path is the file of a run: the Excel file, or the CSV of a run from before the
 // page wrote Excel files.
@@ -100,11 +109,12 @@ func (rs *runStore) path(record runRecord) string {
 	return rs.csvPath(record.ID)
 }
 
-// removeRun deletes the file of a run, in either form.
+// removeRun deletes the file of a run, in either form, and its private rows.
 func (rs *runStore) removeRun(id string) {
 	_ = os.Remove(rs.xlsxPath(id))
 	_ = os.Remove(rs.csvPath(id))
 	_ = os.Remove(rs.mdPath(id))
+	_ = os.Remove(rs.rowsPath(id))
 }
 
 func (rs *runStore) list() ([]runRecord, error) {
@@ -136,7 +146,18 @@ func (rs *runStore) saveIndex(runs []runRecord) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(rs.indexPath(), append(data, '\n'), 0o600)
+	// Write a new copy and swap it in, so a failed save leaves the old index
+	// and the previous download layout working.
+	tmp := rs.indexPath() + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, rs.indexPath()); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func (rs *runStore) add(record runRecord, file []byte) error {
@@ -145,6 +166,12 @@ func (rs *runStore) add(record runRecord, file []byte) error {
 
 // addWithMarkdown stores the run file and, when given, its Markdown copy.
 func (rs *runStore) addWithMarkdown(record runRecord, file, markdown []byte) error {
+	return rs.addWithRows(record, file, markdown, nil)
+}
+
+// addWithRows stores the run file, its Markdown copy and its private canonical
+// rows. Each file is mode 0600 inside the private runs folder.
+func (rs *runStore) addWithRows(record runRecord, file, markdown, rows []byte) error {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
@@ -154,8 +181,20 @@ func (rs *runStore) addWithMarkdown(record runRecord, file, markdown []byte) err
 	if err := os.WriteFile(rs.path(record), file, 0o600); err != nil {
 		return err
 	}
+	cleanup := func() {
+		_ = os.Remove(rs.path(record))
+		_ = os.Remove(rs.mdPath(record.ID))
+		_ = os.Remove(rs.rowsPath(record.ID))
+	}
 	if len(markdown) > 0 {
 		if err := os.WriteFile(rs.mdPath(record.ID), markdown, 0o600); err != nil {
+			cleanup()
+			return err
+		}
+	}
+	if len(rows) > 0 {
+		if err := os.WriteFile(rs.rowsPath(record.ID), rows, 0o600); err != nil {
+			cleanup()
 			return err
 		}
 	}
@@ -172,7 +211,11 @@ func (rs *runStore) addWithMarkdown(record runRecord, file, markdown []byte) err
 		}
 		runs = runs[:limit]
 	}
-	return rs.saveIndex(runs)
+	if err := rs.saveIndex(runs); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }
 
 // deleteMatching drops every record the predicate accepts, removes its CSV and
@@ -276,6 +319,30 @@ func (rs *runStore) dropGroup(name string) (int, error) {
 		return 0, nil
 	}
 	return changed, rs.saveIndex(runs)
+}
+
+// setColumnLayout saves the column layout of a finished run without touching
+// its canonical rows or its files. A failed index save leaves the old layout.
+func (rs *runStore) setColumnLayout(id string, layout []runColumn) (runRecord, bool, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+
+	runs, err := rs.load()
+	if err != nil {
+		return runRecord{}, false, err
+	}
+	for i := range runs {
+		if runs[i].ID != id {
+			continue
+		}
+		runs[i].ColumnLayout = layout
+		runs[i].Columns = len(layout)
+		if err := rs.saveIndex(runs); err != nil {
+			return runRecord{}, false, err
+		}
+		return runs[i], true, nil
+	}
+	return runRecord{}, false, nil
 }
 
 // setVisibility records who a run is shared with and keeps the CSV where it is.
