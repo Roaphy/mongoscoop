@@ -25,7 +25,7 @@ func shapeOf() *Shape {
 				Samples: []string{"new", "paid", "void", "part"}},
 			{Path: "tags", Seen: 410, Types: map[string]int{"list": 410, "[]text": 900}},
 			{Path: "items", Seen: 1000, Types: map[string]int{"list": 1000, "[]object": 3400}},
-			{Path: "items[].sku", Seen: 2600, Types: map[string]int{"text": 2600}, Distinct: 20},
+			{Path: "items.sku", Seen: 2600, Types: map[string]int{"text": 2600}, Distinct: 20},
 		},
 	}
 	return buildShape("sales", "orders", raw, time.Date(2026, 12, 11, 10, 12, 0, 0, time.UTC))
@@ -56,11 +56,19 @@ func TestShapeLabelsAndTypes(t *testing.T) {
 	if got := found["tags"]; got.Label != "sometimes" {
 		t.Errorf("tags = %+v, want sometimes", got)
 	}
-	if got := found["tags"]; got.Type != "list of text" || got.Doc {
-		t.Errorf("tags = %+v, want a list of text", got)
+	if got := found["tags"]; got.Type != "array of text" || got.Doc {
+		t.Errorf("tags = %+v, want an array of text", got)
 	}
-	if got := found["items"]; !got.Doc || got.Type != "list of object" || got.Kind != "list" {
-		t.Errorf("items = %+v, want a list of objects", got)
+	if got := found["items"]; !got.Doc || got.Type != "array of object" || got.Kind != "list" {
+		t.Errorf("items = %+v, want an array of objects", got)
+	}
+	for _, field := range shape.Fields {
+		if strings.Contains(field.Path, "[]") {
+			t.Errorf("field path %q still carries []", field.Path)
+		}
+	}
+	if got := found["items.sku"]; got.Path != "items.sku" {
+		t.Errorf("the field inside the array = %+v, want the plain path items.sku", got)
 	}
 	if found["created_at"].Kind != "date" {
 		t.Errorf("created_at kind = %q, want date", found["created_at"].Kind)
@@ -96,7 +104,7 @@ func TestShapeDDL(t *testing.T) {
 		"orders\n",
 		"orders.customer\n",
 		"orders.items\n",
-		"items[].sku",
+		"items.sku",
 		"always",
 	} {
 		if !strings.Contains(ddl, want) {
@@ -106,9 +114,9 @@ func TestShapeDDL(t *testing.T) {
 	if strings.Index(ddl, "orders.customer\n") > strings.Index(ddl, "customer.name") {
 		t.Errorf("customer.name is printed before its own box:\n%s", ddl)
 	}
-	// A field of a list belongs in the block of the list, not in the collection.
-	if strings.Index(ddl, "orders.items\n") > strings.Index(ddl, "items[].sku") {
-		t.Errorf("items[].sku is printed before its own box:\n%s", ddl)
+	// A field of an array belongs in the block of the array, not in the collection.
+	if strings.Index(ddl, "orders.items\n") > strings.Index(ddl, "items.sku") {
+		t.Errorf("items.sku is printed before its own box:\n%s", ddl)
 	}
 }
 

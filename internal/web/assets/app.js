@@ -2760,7 +2760,7 @@ function renderShape() {
     kind.className = "hint";
     kind.textContent = block.kind === "collection"
       ? "collection"
-      : block.parent + " → " + (block.kind === "list" ? "list of objects" : "object");
+      : block.parent + " → " + (block.kind === "list" ? "array of objects" : "object");
     box.append(name, kind);
     map.append(box);
   }

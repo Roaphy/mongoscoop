@@ -243,15 +243,16 @@ func buildField(raw rawField, sampled int) Field {
 		field.Type, field.Kind, field.Doc = "object", "object", true
 	case "list":
 		inner := mostCommon(elements)
+		secondInner := secondCommon(elements)
 		field.Kind = "list"
 		field.Doc = inner == "object"
-		switch inner {
-		case "":
-			field.Type = "list"
-		case "object":
-			field.Type = "list of object"
+		switch {
+		case inner == "":
+			field.Type = "array"
+		case secondInner != "":
+			field.Type = "array of " + inner + " or " + secondInner
 		default:
-			field.Type = "list of " + inner
+			field.Type = "array of " + inner
 		}
 	case "id":
 		field.Kind, field.Type = "text", "id"
@@ -326,6 +327,24 @@ func mostCommon(counts map[string]int) string {
 		}
 	}
 	return best
+}
+
+// secondCommon is the next most common key, or "" when there is no other.
+func secondCommon(counts map[string]int) string {
+	best, second, top, next := "", "", 0, 0
+	for kind, count := range counts {
+		switch {
+		case count > top:
+			second, next = best, top
+			best, top = kind, count
+		case count > next:
+			second, next = kind, count
+		}
+	}
+	if second == best {
+		return ""
+	}
+	return second
 }
 
 // blocksOf makes the boxes of the diagram: the collection, then every object
@@ -535,7 +554,7 @@ function __mcs_walk(obj, prefix, depth) {
       for (let j = 0; j < value.length && j < 20; j++) {
         const inner = __mcs_type(value[j]);
         rec.types["[]" + inner] = (rec.types["[]" + inner] || 0) + 1;
-        if (inner === "object") __mcs_walk(value[j], path + "[]", depth + 1);
+        if (inner === "object") __mcs_walk(value[j], path, depth + 1);
       }
       continue;
     }
