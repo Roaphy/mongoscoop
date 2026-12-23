@@ -270,10 +270,11 @@ func (m *jobManager) waitForStart(j *job, maxWait time.Duration) error {
 	case <-timeout:
 		m.mu.Lock()
 		if j.State == jobQueued {
+			// Leave the queue at once so the next job can take the place, but
+			// leave the final state to finishWithResult. The state, status and
+			// result are then recorded in one step, so a page polling the job
+			// never sees it expired before its answer is saved.
 			m.removeQueuedLocked(j)
-			j.State = jobExpired
-			j.FinishedAt = m.now()
-			m.releaseActiveLocked(j)
 			closeStarted(j)
 			m.mu.Unlock()
 			return errQueueWait
