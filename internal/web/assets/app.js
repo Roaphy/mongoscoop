@@ -3130,6 +3130,8 @@ function renderFilterRows() {
 
     line.append(fieldSelect, operatorSelect, value, remove);
     host.append(line);
+    upgradeSearchable(fieldSelect, "Search a field");
+    refreshSearchable(fieldSelect);
   });
 
   updateFilterCode();
