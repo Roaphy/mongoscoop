@@ -325,6 +325,7 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 
 	for _, want := range []string{
 		`<label>Run timeout seconds<input id="settings-timeout" type="number" min="1" max="3600" inputmode="numeric" /></label>`,
+		`<label class="checkbox field"><input id="settings-retry" type="checkbox" checked /> Retry transient failures</label>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the Settings page is missing %s", want)
@@ -333,12 +334,13 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 	jobsAt := strings.Index(page, `<h3>Jobs and queue</h3>`)
 	timeoutAt := strings.Index(page, `id="settings-timeout"`)
 	perUserAt := strings.Index(page, `id="settings-peruser"`)
+	retryAt := strings.Index(page, `id="settings-retry"`)
 	saveAt := strings.Index(page, `id="settings-save"`)
 	backupAt := strings.Index(page, `<h3>Backup</h3>`)
-	if jobsAt < 0 || timeoutAt < 0 || perUserAt < 0 || saveAt < 0 || backupAt < 0 {
+	if jobsAt < 0 || timeoutAt < 0 || perUserAt < 0 || retryAt < 0 || saveAt < 0 || backupAt < 0 {
 		t.Fatal("the Settings page is missing the Jobs and queue card or its controls")
 	}
-	if jobsAt > timeoutAt || timeoutAt > perUserAt || perUserAt > saveAt || saveAt > backupAt {
+	if jobsAt > timeoutAt || timeoutAt > perUserAt || perUserAt > retryAt || retryAt > saveAt || saveAt > backupAt {
 		t.Error("Save settings is not after the Jobs and queue fields and before Backup")
 	}
 
@@ -348,6 +350,9 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 		`byId("settings-timeout").value = String(settings.timeoutSeconds || 300);`,
 		`wholeNumber("settings-timeout", 1, 3600, "The run timeout")`,
 		"timeout_seconds: timeout,",
+		"retryDisabled: Boolean(data.retry_disabled),",
+		`byId("settings-retry").checked = !settings.retryDisabled;`,
+		`retry_disabled: !byId("settings-retry").checked,`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
@@ -364,7 +369,7 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 	page := boss.get(t, "/").Body.String()
 	// The Run card has one button and no boxes: every run is an Excel file, and
 	// printed text always has a header line.
-	for _, gone := range []string{`id="excel"`, `id="text-header"`, `id="settings-excel"`} {
+	for _, gone := range []string{`id="excel"`, `id="text-header"`, `id="settings-excel"`, `id="run-timeout"`, `id="run-retry"`} {
 		if strings.Contains(page, gone) {
 			t.Errorf("the page still holds %s", gone)
 		}
@@ -424,6 +429,12 @@ func TestExportCardHoldsTheNewOptions(t *testing.T) {
 	}
 	if strings.Contains(script, `lines.push("  .limit(1000)")`) {
 		t.Error("the generated query still hardcodes a limit of 1000")
+	}
+	// Timeout and retries are administrator settings, not controls on the Run card.
+	for _, gone := range []string{`byId("run-timeout")`, `byId("run-retry")`, "runBody.timeout_seconds"} {
+		if strings.Contains(script, gone) {
+			t.Errorf("app.js still holds %s", gone)
+		}
 	}
 	orderAt := strings.Index(script, `.sort({ `)
 	limitAt := strings.Index(script, `lines.push("  .limit(" + Number(shapeState.limit) + ")")`)

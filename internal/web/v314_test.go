@@ -71,6 +71,19 @@ func TestRunTimeoutOverrideAndCap(t *testing.T) {
 		t.Fatalf("too big timeout: %d %s", tooBig.Code, tooBig.Body)
 	}
 
+	// The timeout is an administrator setting. A standard user cannot override
+	// it for one run, but a run without the field still works.
+	sara := savedUser(t, handler, "sara", "sales")
+	given := saveConnectionFor(t, admin(t, handler), "Sara reporting", "sales")
+	forbidden := sara.post(t, "/api/run", `{"connection_id":"`+given+`","code":"// FAKE_ROWS","timeout_seconds":30}`)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("standard user timeout override: %d %s", forbidden.Code, forbidden.Body)
+	}
+	allowed := sara.post(t, "/api/run", `{"connection_id":"`+given+`","code":"// FAKE_ROWS"}`)
+	if allowed.Code != http.StatusOK || !strings.Contains(allowed.Body.String(), `"ok":true`) {
+		t.Fatalf("standard user run with the Settings timeout: %d %s", allowed.Code, allowed.Body)
+	}
+
 	started := time.Now()
 	slow := post(t, handler, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_SLOW","timeout_seconds":1}`)
 	if slow.Code != http.StatusOK {
@@ -155,6 +168,46 @@ func TestTransientFailuresRetryAndHonorOverrides(t *testing.T) {
 	}
 	if left, _ := os.ReadFile(countFile); strings.TrimSpace(string(left)) != "4" {
 		t.Fatalf("retries ran with retry:false; remaining = %q", left)
+	}
+
+	// A standard user cannot change retries for a run.
+	sara := savedUser(t, handler, "sara", "sales")
+	given := saveConnectionFor(t, admin(t, handler), "Sara reporting", "sales")
+	if err := os.WriteFile(countFile, []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"connection_id":"` + given + `","code":"// FAKE_TRANSIENT","retry":false}`,
+		`{"connection_id":"` + given + `","code":"// FAKE_TRANSIENT","retry_disabled":true}`,
+	} {
+		if rec := sara.post(t, "/api/run", body); rec.Code != http.StatusForbidden {
+			t.Fatalf("standard user retry override: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := sara.post(t, "/api/run", `{"connection_id":"`+given+`","code":"// FAKE_TRANSIENT"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("standard user run: %d %s", rec.Code, rec.Body)
+	}
+
+	// The administrator turns retries off for the whole server in Settings.
+	if err := os.WriteFile(countFile, []byte("5"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	savedSettings := post(t, handler, "/api/settings", `{"retry_disabled":true}`)
+	if savedSettings.Code != http.StatusOK || !strings.Contains(savedSettings.Body.String(), `"retry_disabled":true`) {
+		t.Fatalf("save retry_disabled: %d %s", savedSettings.Code, savedSettings.Body)
+	}
+	if state := get(t, handler, "/api/state").Body.String(); !strings.Contains(state, `"retry_disabled":true`) {
+		t.Fatalf("state lacks retry_disabled true: %s", state)
+	}
+	off := post(t, handler, "/api/run", `{"connection_id":"`+id+`","code":"// FAKE_TRANSIENT"}`)
+	if !strings.Contains(off.Body.String(), `"retry_count":0`) {
+		t.Fatalf("server retry_disabled body = %s", off.Body)
+	}
+	if left, _ := os.ReadFile(countFile); strings.TrimSpace(string(left)) != "4" {
+		t.Fatalf("retries ran with server retry_disabled; remaining = %q", left)
+	}
+	if rec := post(t, handler, "/api/settings", `{"retry_disabled":false}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"retry_disabled":false`) {
+		t.Fatalf("re-enable retries: %d %s", rec.Code, rec.Body)
 	}
 
 	// Saving retry_disabled on the connection also turns retries off.
