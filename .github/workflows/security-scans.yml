@@ -29,6 +29,6 @@ jobs:
         docker run --rm -v "$PWD":/src -w /src rockylinux:9 bash -c 'dnf -y install --setopt=install_weak_deps=False rpm-build tar gzip findutils shadow-utils systemd systemd-rpm-macros >/dev/null && MONGOSCOOP_BIN=dist/mongoscoop packaging/build-rpm.sh'
       deb_build_command: |
         set -eux
-        packaging/build-deb.sh
+        bash packaging/build-deb.sh
       rpm_images: rockylinux:9,rockylinux:8
       deb_images: ubuntu:22.04
