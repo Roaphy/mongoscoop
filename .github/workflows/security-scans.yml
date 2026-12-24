@@ -14,7 +14,9 @@ permissions: read-all
 jobs:
   go-security:
     name: Go security scans
-    uses: Roaphy/.github/.github/workflows/go-security.yml@main
+    # Pinned to the Roaphy/.github main commit with the DEB scan image fix.
+    # Bump this SHA when the shared workflow changes.
+    uses: Roaphy/.github/.github/workflows/go-security.yml@84f60640026f3d7999253583c3b575c7cd8d04bf
     permissions:
       contents: read
       security-events: write
