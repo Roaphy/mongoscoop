@@ -1,0 +1,34 @@
+name: security scans
+
+# Non-blocking Go security checks: govulncheck, container image scan and
+# RPM/DEB package scan. The shared logic lives in Roaphy/.github. Results are
+# uploaded to GitHub Code Scanning as SARIF and never block a pull request.
+on:
+  pull_request:
+  schedule:
+    - cron: '45 6 * * 1'
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  go-security:
+    name: Go security scans
+    uses: Roaphy/.github/.github/workflows/go-security.yml@main
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      govulncheck: true
+      scan_container: true
+      scan_packages: true
+      rpm_build_command: |
+        set -eux
+        mkdir -p dist
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/mongoscoop ./cmd/mongoscoop
+        docker run --rm -v "$PWD":/src -w /src rockylinux:9 bash -c 'dnf -y install --setopt=install_weak_deps=False rpm-build tar gzip findutils shadow-utils systemd systemd-rpm-macros >/dev/null && MONGOSCOOP_BIN=dist/mongoscoop packaging/build-rpm.sh'
+      deb_build_command: |
+        set -eux
+        packaging/build-deb.sh
+      rpm_images: rockylinux:9,rockylinux:8
+      deb_images: ubuntu:22.04
