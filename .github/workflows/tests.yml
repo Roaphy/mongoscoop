@@ -161,7 +161,7 @@ jobs:
           }
           rows=$(awk -F, 'NR > 1 { n++ } END { print n }' test/out.csv)
           echo "data rows: $rows"
-          test "$rows" = 12 || {
-            echo "::error title=demo rows::expected 12 months, got $rows"
+          test "$rows" = 24 || {
+            echo "::error title=demo rows::expected 24 months, got $rows"
             exit 1
           }
