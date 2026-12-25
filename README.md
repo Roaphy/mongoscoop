@@ -75,7 +75,7 @@ It listens on `http://127.0.0.1:8787` by default. It keeps its config in `~/.con
 
 ### Docker and containers
 
-The image carries the static `mongoscoop` binary and `mongosh`. Multi-architecture images (`linux/amd64` and `linux/arm64`) are built on release tags and pushed to GHCR, with build provenance, an SBOM and a keyless cosign signature:
+The image carries the static `mongoscoop` binary and `mongosh`. The build verifies the pinned `mongosh` tarball SHA-256 for each architecture before unpacking it. Multi-architecture images (`linux/amd64` and `linux/arm64`) are built on release tags and pushed to GHCR, with build provenance, an SBOM and a keyless cosign signature:
 
 ```bash
 docker run -d --name mongoscoop -p 127.0.0.1:8787:8787 \
@@ -97,6 +97,8 @@ Each release attaches `container-image.txt` to the GitHub release with `MONGOSCO
 kubectl apply -k deploy/kubernetes
 kubectl port-forward svc/mongoscoop 8787:8787
 ```
+
+The readiness probe calls `/readyz`, which checks that the data folder exists and is writable before Kubernetes sends traffic to the pod. The liveness probe still calls `/healthz`, which checks `mongosh`, the data folder and the port; a failed liveness probe restarts the pod.
 
 ### Host config and secret files
 
@@ -264,6 +266,14 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 
 It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same job queue as an export, so it waits for a free worker and can be cancelled like a run. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
 
+### Check the query plan
+
+Search and Summarize each have a **Check plan** action before **Use in Export**. It runs `explain("executionStats")` through the read-only guard, the job queue and a short time limit. The page shows the winning plan stages, the index used, documents examined, keys examined, rows returned and execution time. Raw plan JSON stays in a collapsed **Technical details** block.
+
+A collection scan (`COLLSCAN`), a blocking sort (`SORT`), a plan that examined more documents than the administrator's threshold (default 100,000; **Settings → Plan warning docs examined**, `0` turns the count warning off), or a missing or stale plan shows a warning in the confirmation before **Run and make the file**. You can still confirm and run. A plan becomes stale when the collection, filter, sort, limit or summary pipeline changes.
+
+When a plan shows a collection scan or blocking sort, the page shows a suggested `createIndex` command with a **Copy** button. mongoscoop never runs it; run it yourself only after review. A saved script made from Shape keeps its structured query descriptor, so **Check plan** still works when you open it later. Free-form JavaScript scripts show "Plan not available for this script" and run normally without a plan gate.
+
 ## History
 
 **History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run has a **Download** menu with Excel (or CSV), and History shows its column count and duration. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
@@ -328,7 +338,43 @@ It listens on `127.0.0.1:8787` by default. Three steps:
 sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
 ```
 
-The page has no TLS of its own. Keep it on loopback, or put it behind a reverse proxy that ends TLS. Behind a proxy on the same machine the sign-in cookie turns `Secure` by itself. The operations listener stays on loopback; do not publish it through the same proxy. Reach the page only through an administrator proxy or a private, authenticated network, and never as an unauthenticated public route.
+### Built-in HTTPS
+
+The page can end TLS itself. Put a PEM certificate chain and its private key on the machine, readable only by the mongoscoop service account, and set both paths in `/var/lib/mongoscoop/config.json`:
+
+```json
+{
+  "bind": "0.0.0.0",
+  "port": 8787,
+  "tls_cert": "/etc/mongoscoop/tls/fullchain.pem",
+  "tls_key": "/etc/mongoscoop/tls/privkey.pem"
+}
+```
+
+When both paths are set, the UI serves HTTPS directly and prints an `https://` address; no proxy is needed. `mongoscoop gui --tls` requires both paths and stops with a clear error when either is missing. One path without the other also stops startup. Restart the service and check it:
+
+```bash
+sudo systemctl restart mongoscoop
+curl -I https://127.0.0.1:8787/
+```
+
+Use `--bind 127.0.0.1` when a proxy on the same machine ends TLS instead. Protect the private key with mode `0600`, owned by the account that runs mongoscoop.
+
+### Behind a reverse proxy
+
+Keep `bind` on `127.0.0.1` and let a proxy end TLS with automatic Let's Encrypt certificates. For example, Caddy:
+
+```
+example.com {
+    reverse_proxy 127.0.0.1:8787 {
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+```
+
+Caddy gets and renews the certificate for `example.com` by itself and forwards `X-Forwarded-Proto: https`. The page trusts that header only when the connection comes from this machine, so the sign-in cookie turns `Secure`; a header sent from another address is ignored. With Traefik, route the host to `http://127.0.0.1:8787` with a Let's Encrypt certificate resolver and keep the same loopback upstream.
+
+The operations listener stays on loopback; do not publish it through the same proxy. Reach the page only behind an administrator proxy or on a private, authenticated network, and never as an unauthenticated public route.
 
 ## Without the browser
 
@@ -381,6 +427,7 @@ Keep both the UI and `/metrics` off public routes. Put the UI behind an administ
 | `the operations listener must use a loopback address` | Set `ops_addr` (or `--ops-addr` / `MONGOSCOOP_OPS_ADDR`) to `127.0.0.1:9091` or `[::1]:9091`. |
 | `Connection refused`, `No such host` or `Server selection timed out` | Check the host, port and network path. Make sure the MongoDB server is running and accepts connections from this machine (check its `bindIp` and firewall). |
 | `SSL`, `TLS` or `certificate` error | Enable TLS with the right connection option (`tls=true` or `ssl=true`), use the host name in the server certificate, and set `tlsCAFile` for a private CA. Do not turn off certificate checks. |
+| `cannot load TLS certificate and key` or `TLS needs both tls_cert and tls_key` | Set both `tls_cert` and `tls_key` in `config.json` to valid PEM files that the mongoscoop service account can read, then restart. |
 | The page does not load | Run `journalctl -u mongoscoop -n 30 --no-pager` and check `bind` and `port`. |
 
 When a run or a connection test fails, the page shows a short title and a "what to do" line. Open **Technical details** under the message to see the raw error. Failed runs and failed connection tests keep the raw error in the Activity log. Saving a data source tests the connection first; a save is refused when the host, login, TLS or network check fails.

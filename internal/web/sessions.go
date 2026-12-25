@@ -144,6 +144,23 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 	return nil
 }
 
+// revokeSessions ends every live browser session of one account. The guard
+// reads the user record on each request; removing the session too makes an old
+// cookie fail at once, without waiting for the idle time.
+func (s *Server) revokeSessions(username string) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return
+	}
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	for key, live := range s.sessions {
+		if strings.EqualFold(live.username, username) {
+			delete(s.sessions, key)
+		}
+	}
+}
+
 // writeSessionCookie hands the browser its cookie with a fresh life. The browser
 // drops a cookie at a fixed time, so it has to be sent again while the person
 // works; without that the cookie ended the idle time after the sign-in, even

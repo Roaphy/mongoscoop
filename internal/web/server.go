@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/schedules", s.handleSchedules)
 	mux.HandleFunc("/api/schedule", s.handleScheduleSave)
 	mux.HandleFunc("/api/schedule/cancel", s.handleScheduleCancel)
+	mux.HandleFunc("/api/explain", s.handleExplain)
 	mux.HandleFunc("/api/shape", s.handleShape)
 	mux.HandleFunc("/api/shape/browse", s.handleShapeBrowse)
 	mux.HandleFunc("/api/shape/summary/script", s.handleSummaryScript)
@@ -429,13 +430,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		scripts = append(scripts, map[string]any{
-			"id":         script.ID,
-			"name":       script.Name,
-			"code":       script.Code,
-			"owner":      script.Owner,
-			"visibility": script.Visibility,
-			"group":      script.Group,
-			"editable":   canEditScript(me, script),
+			"id":              script.ID,
+			"name":            script.Name,
+			"code":            script.Code,
+			"owner":           script.Owner,
+			"visibility":      script.Visibility,
+			"group":           script.Group,
+			"editable":        canEditScript(me, script),
+			"plan_descriptor": script.Plan,
 		})
 	}
 	mongoshBin := s.cfg.MongoshBin
@@ -475,6 +477,10 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
 	weekStart := config.NormalizeWeekStart(s.cfg.WeekStart)
+	explainThreshold := s.cfg.ExplainThreshold
+	if explainThreshold < 0 {
+		explainThreshold = config.DefaultExplainThreshold
+	}
 	users := []map[string]any{}
 	groups := []string{}
 	if me.isAdmin() {
@@ -600,6 +606,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"company_name":             companyName,
 		"help_email":               helpEmail,
 		"week_start":               weekStart,
+		"explain_threshold":        explainThreshold,
 		"last_backup":              lastBackup,
 		"backups":                  backups,
 		"diagnostics":              diagnostics,
@@ -1037,9 +1044,10 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 }
 
 type scriptBody struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Code string `json:"code"`
+	ID   string          `json:"id"`
+	Name string          `json:"name"`
+	Code string          `json:"code"`
+	Plan json.RawMessage `json:"plan_descriptor"`
 }
 
 func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
@@ -1061,6 +1069,19 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scriptID := strings.TrimSpace(body.ID)
+	plan := body.Plan
+	if len(plan) > 0 {
+		if len(plan) > explainMaxScriptPlan {
+			writeError(w, http.StatusBadRequest, "the plan descriptor is too large")
+			return
+		}
+		if bytes.Equal(bytes.TrimSpace(plan), []byte("null")) {
+			plan = nil
+		} else if !json.Valid(plan) {
+			writeError(w, http.StatusBadRequest, "the plan descriptor must be valid JSON")
+			return
+		}
+	}
 
 	me := viewerOf(r)
 	owner := me.Username
@@ -1100,7 +1121,7 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id := s.cfg.PutScript(config.Script{
-		ID: scriptID, Name: name, Code: body.Code,
+		ID: scriptID, Name: name, Code: body.Code, Plan: plan,
 		Owner: owner, Visibility: visibility, Group: group,
 	})
 	err := s.cfg.Save()
@@ -1181,6 +1202,12 @@ type runBody struct {
 	RetryDisabled bool `json:"retry_disabled"`
 	// ScriptID names the saved script this run came from, when it was saved.
 	ScriptID string `json:"script_id"`
+	// PlanDescriptor is the structured Shape query this run came from. A
+	// free-form script sends none and is never gated. When it is present the
+	// caller must confirm the plan warning first, so an API caller cannot skip
+	// the confirmation step.
+	PlanDescriptor json.RawMessage `json:"plan_descriptor,omitempty"`
+	PlanConfirmed  bool            `json:"plan_confirmed,omitempty"`
 }
 
 // csvFile reports whether the run writes a plain CSV instead of an Excel file.
@@ -1216,6 +1243,17 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	label := strings.TrimSpace(body.Label)
 	if utf8.RuneCountInString(label) > 120 {
 		writeError(w, http.StatusBadRequest, "the run label is at most 120 characters")
+		return
+	}
+	if len(body.PlanDescriptor) > explainMaxScriptPlan {
+		writeError(w, http.StatusBadRequest, "the plan descriptor is too large")
+		return
+	}
+	if len(bytes.TrimSpace(body.PlanDescriptor)) > 0 && !bytes.Equal(bytes.TrimSpace(body.PlanDescriptor), []byte("null")) && !body.PlanConfirmed {
+		raw := "check the query plan and confirm the run before exporting this Shape script"
+		writeJSON(w, http.StatusConflict, withHelp(map[string]any{
+			"ok": false, "error": raw, "needs_plan_confirmation": true,
+		}, raw))
 		return
 	}
 	me := viewerOf(r)
@@ -1852,6 +1890,7 @@ func (record runRecord) contentType() string {
 
 type settingsBody struct {
 	IdleMinutes         int    `json:"idle_minutes"`
+	ExplainThreshold    *int   `json:"explain_threshold"`
 	KeepDays            int    `json:"keep_days"`
 	KeepRuns            int    `json:"keep_runs"`
 	PreviewRows         int    `json:"preview_rows"`
@@ -1926,6 +1965,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.MaxRows < 0 || body.MaxRows > 10000000 {
 		writeError(w, http.StatusBadRequest, "allow 0 to 10000000 rows in one run; 0 means no limit")
+		return
+	}
+	if body.ExplainThreshold != nil && (*body.ExplainThreshold < 0 || *body.ExplainThreshold > config.MaxExplainThreshold) {
+		writeError(w, http.StatusBadRequest, "set the plan warning threshold to 0 to 10000000 documents; 0 turns the count warning off")
 		return
 	}
 	timeoutSeconds := body.TimeoutSeconds
@@ -2045,6 +2088,9 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.SigninLockMinutes = signinLockMinutes
 	s.cfg.AuditDays = body.AuditDays
 	s.cfg.MaxRows = body.MaxRows
+	if body.ExplainThreshold != nil {
+		s.cfg.ExplainThreshold = *body.ExplainThreshold
+	}
 	s.cfg.TimeoutSeconds = timeoutSeconds
 	s.cfg.MaxTimeoutSeconds = maxTimeoutSeconds
 	if body.RetryDisabled != nil {
@@ -2071,6 +2117,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	keepRuns, previewRows := s.cfg.KeepRuns, s.cfg.PreviewRows
 	signinAttempts, signinLockMinutes, auditDays := s.cfg.SigninAttempts, s.cfg.SigninLockMinutes, s.cfg.AuditDays
 	maxRows, company := s.cfg.MaxRows, s.cfg.CompanyName
+	explainThreshold := s.cfg.ExplainThreshold
 	timeoutSeconds = s.cfg.TimeoutSeconds
 	maxTimeoutSeconds = s.cfg.MaxTimeoutSeconds
 	retryDisabled := s.cfg.RetryDisabled
@@ -2106,6 +2153,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"max_per_user":           maxPerUser,
 		"company_name":           company,
 		"week_start":             weekStart,
+		"explain_threshold":      explainThreshold,
 	})
 }
 
