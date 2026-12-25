@@ -118,6 +118,7 @@ jobs:
       - name: Publish container-image.txt on the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eux
           # The packages workflow creates the release after its package jobs;
