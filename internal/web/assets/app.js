@@ -129,7 +129,11 @@ function clearHelpDetails(detailsNode, errorNode) {
 const connectionFields = {
   name: "conn-name", host: "conn-host", port: "conn-port",
   database: "conn-db", auth_database: "conn-authdb", username: "conn-user",
-  password: "conn-pass", options: "conn-options", uri: "conn-uri"
+  password: "conn-pass", options: "conn-options", uri: "conn-uri",
+  ssh_host: "conn-ssh-host", ssh_port: "conn-ssh-port", ssh_user: "conn-ssh-user",
+  ssh_auth: "conn-ssh-auth", ssh_password: "conn-ssh-password",
+  ssh_key_path: "conn-ssh-key-path", ssh_passphrase: "conn-ssh-passphrase",
+  ssh_known_hosts: "conn-ssh-known-hosts", ssh_fingerprint: "conn-ssh-fingerprint"
 };
 
 function focusConnectionField(field) {
@@ -618,6 +622,7 @@ function renderConnectionSummary() {
   // A read-only source says so first, then the groups it was given to.
   const note = [];
   if (connection.read_only) note.push("read only");
+  if (connection.ssh_enabled && connection.ssh_where) note.push("SSH " + connection.ssh_where);
   note.push(...(connection.groups || []));
   byId("conn-note").textContent = note.join(", ");
 }
@@ -671,6 +676,12 @@ function renderSources() {
 
     const server = document.createElement("td");
     server.textContent = connection.where || "—";
+    if (connection.ssh_enabled && connection.ssh_where) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "SSH " + connection.ssh_where;
+      server.append(" ", badge);
+    }
     row.append(server);
 
     const database = document.createElement("td");
@@ -855,6 +866,25 @@ function openSourceForm(id) {
     ? "saved — edit the line to replace it"
     : "mongodb://user:pass@host:27017/sales?authSource=admin";
 
+  // The SSH jump host is optional. Saved secrets never come back; an empty
+  // password or passphrase box keeps what the server has.
+  byId("conn-ssh-host").value = connection ? connection.ssh_host || "" : "";
+  byId("conn-ssh-port").value = connection && connection.ssh_port ? connection.ssh_port : "22";
+  byId("conn-ssh-user").value = connection ? connection.ssh_user || "" : "";
+  byId("conn-ssh-auth").value = connection && connection.ssh_auth ? connection.ssh_auth : "key";
+  byId("conn-ssh-key-path").value = connection ? connection.ssh_key_path || "" : "";
+  byId("conn-ssh-known-hosts").value = connection ? connection.ssh_known_hosts || "" : "";
+  byId("conn-ssh-fingerprint").value = connection ? connection.ssh_fingerprint || "" : "";
+  byId("conn-ssh-password").value = "";
+  byId("conn-ssh-password").placeholder = connection && connection.ssh_password_set
+    ? "saved — leave empty to keep it"
+    : "SSH password";
+  byId("conn-ssh-passphrase").value = "";
+  byId("conn-ssh-passphrase").placeholder = connection && connection.ssh_passphrase_set
+    ? "saved — leave empty to keep it"
+    : "optional";
+  byId("conn-ssh").open = Boolean(connection && connection.ssh_enabled);
+
   // A group with no account left in it is still shown, so saving an edit cannot
   // silently unassign a data source. A new source starts with public ticked, the
   // same way a new account starts in public.
@@ -901,6 +931,15 @@ function sourcePayload() {
     groups: pickedConnectionGroups(),
     read_only: true,
     retry_disabled: byId("conn-retry-disabled").checked,
+    ssh_host: byId("conn-ssh-host").value.trim(),
+    ssh_port: byId("conn-ssh-port").value.trim(),
+    ssh_user: byId("conn-ssh-user").value.trim(),
+    ssh_auth: byId("conn-ssh-auth").value,
+    ssh_password: byId("conn-ssh-password").value,
+    ssh_key_path: byId("conn-ssh-key-path").value.trim(),
+    ssh_passphrase: byId("conn-ssh-passphrase").value,
+    ssh_known_hosts: byId("conn-ssh-known-hosts").value.trim(),
+    ssh_fingerprint: byId("conn-ssh-fingerprint").value.trim(),
   };
 }
 

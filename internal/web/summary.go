@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/connect"
 	"github.com/Roaphy/mongoscoop/internal/export"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
@@ -650,7 +651,6 @@ type summaryRequest struct {
 	plan *summaryPlan
 	conn config.Connection
 	bin  string
-	uri  string
 	me   viewer
 }
 
@@ -677,12 +677,11 @@ func (s *Server) summaryPlanForRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the summary limit is at most %d rows on this server", max))
 		return summaryRequest{}, false
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return summaryRequest{}, false
 	}
-	return summaryRequest{plan: plan, conn: conn, bin: bin, uri: uri, me: viewerOf(r)}, true
+	return summaryRequest{plan: plan, conn: conn, bin: bin, me: viewerOf(r)}, true
 }
 
 // handleSummaryScript writes the generated pipeline only. It reads no data,
@@ -751,7 +750,14 @@ func (s *Server) handleSummaryPreview(w http.ResponseWriter, r *http.Request) {
 	s.jobs.setPhase(jb, "running", 0)
 
 	started := time.Now()
-	out, runErr := mongosh.Runner{Bin: req.bin, ReadOnly: req.conn.ReadOnly}.RunText(ctx, req.uri, req.plan.Script, mongosh.TextAuto)
+	out, runErr := func() (*mongosh.Output, error) {
+		uri, release, err := connect.MongoURI(ctx, req.conn, req.bin)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mongosh.Runner{Bin: req.bin, ReadOnly: req.conn.ReadOnly}.RunText(ctx, uri, req.plan.Script, mongosh.TextAuto)
+	}()
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
 		if cancelled {

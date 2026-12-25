@@ -192,6 +192,14 @@ db.getSiblingDB("admin").createUser({
 
 Use `readAnyDatabase` instead of `read` to cover every database. Never give it `readWrite`, `dbAdmin` or `root`. The user lives in `admin`, so the connection needs `authSource=admin`.
 
+### SSH jump host
+
+Under **SSH jump host (optional)** in the data source form, set the bastion host, port (default 22), user and authentication: a password, or a private key path with an optional passphrase. Host-key verification is always required: set a `known_hosts` file, a pinned `SHA256:...` fingerprint, or both. Skipping host-key verification is not an option. An unknown or changed host key fails with the jump host name and the received fingerprint.
+
+SSH needs `mongosh` 1.1.8 or newer. `mongodb+srv://` connection strings are not supported with SSH; use `mongodb://` with the database host and port. The private key file must not be readable by group or other accounts (`chmod 600`).
+
+For an SSH data source, mongoscoop opens a fresh loopback-only SOCKS5 proxy for each operation through an SSH `direct-tcpip` channel and passes `proxyHost`, `proxyPort` and per-tunnel proxy credentials to `mongosh`. The original database host name stays in the connection string, so MongoDB TLS SNI and certificate hostname checks still use it. Every operation (Test, Databases, runs, Shape and previews, scheduled runs and `mongoscoop run`) uses the tunnel; there is no direct fallback. TLS downgrade options such as `tlsAllowInvalidHostnames` are never added. The SSH password, key passphrase and proxy credentials are sealed in `config.json` and never sent back to the browser, written to logs or audit details, or placed in process arguments. The proxy listener and its SSH channels close when the operation ends, fails, is cancelled or times out.
+
 ## Run a query and take the file
 
 Paste normal `mongosh` code in **Export** → **Script**. One function is added: `emit(rows)` is what becomes the file. A query on its own exports nothing, and `print()` goes to **Script output**.

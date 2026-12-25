@@ -534,8 +534,7 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 		_, _ = s.schedules.remove(rec.ID)
 		return true
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		s.audit.add(auditEntry{
 			At: time.Now(), Username: rec.Owner, Action: "scheduled run skipped",
 			Detail: "run \"" + rec.Label + "\": " + err.Error(),
@@ -592,7 +591,7 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 		}
 	}
 	p := runParams{
-		me: me, conn: conn, bin: bin, uri: uri,
+		me: me, conn: conn, bin: bin,
 		code: rec.Code, label: rec.Label,
 		csvFile:    strings.EqualFold(rec.Format, "csv"),
 		textOption: mongosh.TextHeader,

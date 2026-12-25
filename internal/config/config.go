@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/url"
 	"os"
+
+	"github.com/Roaphy/mongoscoop/internal/sshtunnel"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -168,6 +170,22 @@ type Connection struct {
 	// mongodb+srv://), used instead of the fields above. It carries the
 	// password, so it is never sent back to the browser.
 	URIString string `json:"uri,omitempty"`
+
+	// SSH jump host settings are optional. A non-empty SSHHost turns the tunnel
+	// on for this data source; every operation then runs through the loopback
+	// SOCKS5 proxy. The password and passphrase are sealed in the file and
+	// never sent to the browser; the other fields are safe to show.
+	SSHHost          string `json:"ssh_host,omitempty"`
+	SSHPort          string `json:"ssh_port,omitempty"`
+	SSHUser          string `json:"ssh_user,omitempty"`
+	SSHAuth          string `json:"ssh_auth,omitempty"`
+	SSHPassword      string `json:"ssh_password,omitempty"`
+	SSHPassphrase    string `json:"ssh_passphrase,omitempty"`
+	SSHPasswordEnc   string `json:"ssh_password_enc,omitempty"`
+	SSHPassphraseEnc string `json:"ssh_passphrase_enc,omitempty"`
+	SSHKeyPath       string `json:"ssh_key_path,omitempty"`
+	SSHKnownHosts    string `json:"ssh_known_hosts,omitempty"`
+	SSHFingerprint   string `json:"ssh_fingerprint,omitempty"`
 }
 
 // Script is a saved query someone can pick in the UI by name.
@@ -758,6 +776,36 @@ func (c *Connection) normalize() {
 	c.Group = ""
 	c.Owner = ""
 	c.URIString = strings.TrimSpace(c.URIString)
+	c.SSHHost = strings.Trim(strings.TrimSpace(c.SSHHost), "[]")
+	c.SSHPort = strings.TrimSpace(c.SSHPort)
+	c.SSHUser = strings.TrimSpace(c.SSHUser)
+	c.SSHAuth = strings.ToLower(strings.TrimSpace(c.SSHAuth))
+	c.SSHKeyPath = strings.TrimSpace(c.SSHKeyPath)
+	c.SSHKnownHosts = strings.TrimSpace(c.SSHKnownHosts)
+	c.SSHFingerprint = strings.TrimSpace(c.SSHFingerprint)
+	if c.SSHHost == "" {
+		c.SSHPort = ""
+		c.SSHUser = ""
+		c.SSHAuth = ""
+		c.SSHKeyPath = ""
+		c.SSHKnownHosts = ""
+		c.SSHFingerprint = ""
+		c.SSHPassword = ""
+		c.SSHPassphrase = ""
+		c.SSHPasswordEnc = ""
+		c.SSHPassphraseEnc = ""
+	} else {
+		if c.SSHPort == "" {
+			c.SSHPort = "22"
+		}
+		if c.SSHAuth == "" {
+			if c.SSHKeyPath != "" {
+				c.SSHAuth = "key"
+			} else {
+				c.SSHAuth = "password"
+			}
+		}
+	}
 	c.Name = maskConnectionName(strings.TrimSpace(c.Name))
 	c.Name = limitRunes(c.Name, MaxConnectionName)
 	if c.Name == "" {
@@ -773,7 +821,75 @@ func (c *Connection) normalize() {
 // URI is the connection string mongosh is started with: the same shape as
 // mongodb://user:pass@host:port/database?authSource=admin, with the login
 // percent-encoded so a password with @ or : still works.
+// SSHEnabled reports whether this data source uses an SSH jump host.
+func (c Connection) SSHEnabled() bool { return strings.TrimSpace(c.SSHHost) != "" }
+
+// SSHConfig returns the jump host settings for the tunnel package.
+func (c Connection) SSHConfig() sshtunnel.Config {
+	return sshtunnel.Config{
+		Host:        c.SSHHost,
+		Port:        c.SSHPort,
+		User:        c.SSHUser,
+		Auth:        c.SSHAuth,
+		Password:    c.SSHPassword,
+		KeyPath:     c.SSHKeyPath,
+		Passphrase:  c.SSHPassphrase,
+		KnownHosts:  c.SSHKnownHosts,
+		Fingerprint: c.SSHFingerprint,
+	}
+}
+
+// SSHWhere is the readable jump host label for the page and summaries. It
+// carries no password or passphrase.
+func (c Connection) SSHWhere() string {
+	if !c.SSHEnabled() {
+		return ""
+	}
+	port := strings.TrimSpace(c.SSHPort)
+	if port == "" {
+		port = sshtunnel.DefaultPort
+	}
+	host := strings.Trim(strings.TrimSpace(c.SSHHost), "[]")
+	if strings.TrimSpace(c.SSHUser) == "" {
+		return net.JoinHostPort(host, port)
+	}
+	return strings.TrimSpace(c.SSHUser) + "@" + net.JoinHostPort(host, port)
+}
+
+func (c Connection) checkSSHBaseURI(raw string) error {
+	if !c.SSHEnabled() {
+		return nil
+	}
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(lower, "mongodb+srv://") {
+		return errors.New("SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port.")
+	}
+	if parsed, err := url.Parse(raw); err == nil {
+		for key := range parsed.Query() {
+			switch strings.ToLower(key) {
+			case "proxyhost", "proxyport", "proxyusername", "proxypassword":
+				return errors.New("SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection options.")
+			}
+		}
+	}
+	return nil
+}
+
+// URI is the base connection string mongosh is started with. For an SSH data
+// source, use the tunnel to add the loopback proxy options; this base string
+// alone must not be handed to mongosh.
 func (c Connection) URI() (string, error) {
+	raw, err := c.baseURI()
+	if err != nil {
+		return "", err
+	}
+	if err := c.checkSSHBaseURI(raw); err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+func (c Connection) baseURI() (string, error) {
 	if raw := strings.TrimSpace(c.URIString); raw != "" {
 		return checkURIString(raw)
 	}

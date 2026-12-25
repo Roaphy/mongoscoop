@@ -162,7 +162,7 @@ func (c *Config) unseal() error {
 	var err error
 	for i := range c.Connections {
 		conn := &c.Connections[i]
-		if conn.PasswordEnc == "" && conn.URIEnc == "" {
+		if conn.PasswordEnc == "" && conn.URIEnc == "" && conn.SSHPasswordEnc == "" && conn.SSHPassphraseEnc == "" {
 			continue
 		}
 		if key == nil {
@@ -177,6 +177,16 @@ func (c *Config) unseal() error {
 		}
 		if conn.URIEnc != "" {
 			if conn.URIString, err = open(key, conn.URIEnc); err != nil {
+				return err
+			}
+		}
+		if conn.SSHPasswordEnc != "" {
+			if conn.SSHPassword, err = open(key, conn.SSHPasswordEnc); err != nil {
+				return err
+			}
+		}
+		if conn.SSHPassphraseEnc != "" {
+			if conn.SSHPassphrase, err = open(key, conn.SSHPassphraseEnc); err != nil {
 				return err
 			}
 		}
@@ -212,7 +222,7 @@ func (c *Config) sealFields() error {
 	var err error
 	for i := range c.Connections {
 		conn := &c.Connections[i]
-		if conn.Password == "" && conn.URIString == "" {
+		if conn.Password == "" && conn.URIString == "" && conn.SSHPassword == "" && conn.SSHPassphrase == "" {
 			continue
 		}
 		if key == nil {
@@ -231,6 +241,18 @@ func (c *Config) sealFields() error {
 				return err
 			}
 			conn.URIString = ""
+		}
+		if conn.SSHPassword != "" {
+			if conn.SSHPasswordEnc, err = seal(key, conn.SSHPassword); err != nil {
+				return err
+			}
+			conn.SSHPassword = ""
+		}
+		if conn.SSHPassphrase != "" {
+			if conn.SSHPassphraseEnc, err = seal(key, conn.SSHPassphrase); err != nil {
+				return err
+			}
+			conn.SSHPassphrase = ""
 		}
 	}
 	if c.AuditWebhookURL != "" {
