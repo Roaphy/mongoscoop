@@ -182,6 +182,18 @@ func TestLiveReadOnlyGuard(t *testing.T) {
 		`connect();`,
 		`new Mongo("mongodb://localhost/");`,
 		`require("child_process").execSync("echo hacked");`,
+		`require("fs");`,
+		`require("node:fs");`,
+		`require("module");`,
+		`require("process");`,
+		`require("./local-file");`,
+		`process.version;`,
+		`process.getBuiltinModule("fs");`,
+		`module.require("fs");`,
+		`Function("return 1")();`,
+		`globalThis.constructor.constructor("return 1")();`,
+		`globalThis.Function("return 1")();`,
+		`globalThis.process;`,
 		`eval("db.getSiblingDB('mongoscoop_test').widgets.insertOne({ n: 9 })");`,
 	}
 	// Each try gets its own short limit: an uncaught throw in mongosh leaves
