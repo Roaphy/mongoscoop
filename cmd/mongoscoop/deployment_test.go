@@ -64,6 +64,45 @@ func TestGUIFailsPreflightWhenMongoshIsMissing(t *testing.T) {
 	}
 }
 
+func TestKubernetesProbesUseDocumentedEndpoints(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", "kubernetes", "deployment.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	probeBlock := func(name string) string {
+		marker := "          " + name + ":"
+		start := strings.Index(text, marker)
+		if start < 0 {
+			t.Fatalf("manifest has no %s", name)
+		}
+		rest := strings.Split(text[start+len(marker):], "\n")
+		var block strings.Builder
+		for _, line := range rest[1:] {
+			if strings.HasPrefix(line, "          ") && len(line) > 10 && line[10] != ' ' {
+				break
+			}
+			block.WriteString(line)
+			block.WriteByte('\n')
+		}
+		return block.String()
+	}
+	readiness := probeBlock("readinessProbe")
+	if !strings.Contains(readiness, "http://127.0.0.1:9091/readyz") {
+		t.Errorf("readinessProbe does not call /readyz:\n%s", readiness)
+	}
+	if strings.Contains(readiness, "/healthz") {
+		t.Errorf("readinessProbe still calls /healthz:\n%s", readiness)
+	}
+	liveness := probeBlock("livenessProbe")
+	if !strings.Contains(liveness, "http://127.0.0.1:9091/healthz") {
+		t.Errorf("livenessProbe does not call /healthz:\n%s", liveness)
+	}
+	if strings.Contains(liveness, "/readyz") {
+		t.Errorf("livenessProbe calls /readyz:\n%s", liveness)
+	}
+}
+
 func TestGUIPortConflictNamesTheHoldingProcess(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
