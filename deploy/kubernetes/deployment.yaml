@@ -56,10 +56,10 @@ spec:
               mountPath: /run/secrets/mongoscoop
       containers:
         - name: mongoscoop
-          # mongoscoop 3.2.1, pinned to the multi-arch digest. Each release
+          # mongoscoop 3.2.2, pinned to the multi-arch digest. Each release
           # publishes container-image.txt with MONGOSCOOP_VERSION and
           # MONGOSCOOP_IMAGE; use that digest to update this line.
-          image: ghcr.io/roaphy/mongoscoop@sha256:0f5cc8999e982edccc0dfb19edc0520b6d6fae5aa207958343bb3d7c76769de6
+          image: ghcr.io/roaphy/mongoscoop@sha256:f8abfaa3890ed1eec59e25468a9171643ae5ef65b7ed1da8a7fa789441c4021a
           imagePullPolicy: IfNotPresent
           args: ["gui", "--open=false", "--config", "/var/lib/mongoscoop/config.json"]
           env:
