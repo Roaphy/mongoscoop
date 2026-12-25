@@ -19,11 +19,13 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       initContainers:
         - name: seed-config-and-secrets
-          image: busybox:1.36
+          # busybox 1.36, pinned to the multi-arch digest (no mutable tag).
+          image: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
           command:
             - sh
             - -ec
@@ -31,17 +33,16 @@ spec:
               set -eu
               cp /etc/mongoscoop/config.json /var/lib/mongoscoop/config.json
               chmod 0600 /var/lib/mongoscoop/config.json
-              chown 10001:10001 /var/lib/mongoscoop/config.json
-              install -d -m 0700 -o 10001 -g 10001 /run/secrets/mongoscoop
-              install -m 0600 -o 10001 -g 10001 /run/secrets-src/token /run/secrets/mongoscoop/token
-              install -m 0600 -o 10001 -g 10001 /run/secrets-src/metrics-token /run/secrets/mongoscoop/metrics-token
+              install -d -m 0700 /run/secrets/mongoscoop
+              install -m 0600 /run/secrets-src/token /run/secrets/mongoscoop/token
+              install -m 0600 /run/secrets-src/metrics-token /run/secrets/mongoscoop/metrics-token
           securityContext:
-            runAsUser: 0
+            runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
           volumeMounts:
             - name: config-map
               mountPath: /etc/mongoscoop
@@ -55,7 +56,10 @@ spec:
               mountPath: /run/secrets/mongoscoop
       containers:
         - name: mongoscoop
-          image: ghcr.io/roaphy/mongoscoop:latest
+          # mongoscoop 3.2.1, pinned to the multi-arch digest. Each release
+          # publishes container-image.txt with MONGOSCOOP_VERSION and
+          # MONGOSCOOP_IMAGE; use that digest to update this line.
+          image: ghcr.io/roaphy/mongoscoop@sha256:0f5cc8999e982edccc0dfb19edc0520b6d6fae5aa207958343bb3d7c76769de6
           imagePullPolicy: IfNotPresent
           args: ["gui", "--open=false", "--config", "/var/lib/mongoscoop/config.json"]
           env:
@@ -75,7 +79,7 @@ spec:
               drop: ["ALL"]
           readinessProbe:
             exec:
-              command: ["curl", "-fsS", "http://127.0.0.1:9091/healthz"]
+              command: ["curl", "-fsS", "http://127.0.0.1:9091/readyz"]
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
@@ -108,7 +112,9 @@ spec:
         - name: secrets-src
           secret:
             secretName: mongoscoop-secrets
-            defaultMode: 0440
+            # Mounted only in the non-root init container; it copies these into
+            # 0600 files in the private emptyDir below before the main container starts.
+            defaultMode: 0444
         - name: secrets
           emptyDir:
             medium: Memory

@@ -13,17 +13,23 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 ARG MONGOSH_VERSION=2.5.0
+# When MONGOSH_VERSION changes, update both checksums from
+# https://downloads.mongodb.com/compass/mongosh.json before rebuilding.
+ARG MONGOSH_SHA256_X64=d1dfc44f2b4de11c2b66994715c00bcf26eea0e29a763195c2420b262bf38f00
+ARG MONGOSH_SHA256_ARM64=6b73cc51856b035362c366710184c011718915a0b48817722fca512f6ac4cbb4
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl libstdc++6; \
     rm -rf /var/lib/apt/lists/*; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
-      amd64) mongosh_arch=x64 ;; \
-      arm64) mongosh_arch=arm64 ;; \
+      amd64) mongosh_arch=x64; mongosh_sha256="${MONGOSH_SHA256_X64}" ;; \
+      arm64) mongosh_arch=arm64; mongosh_sha256="${MONGOSH_SHA256_ARM64}" ;; \
       *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
+    test -n "$mongosh_sha256"; \
     curl -fsSL "https://downloads.mongodb.com/compass/mongosh-${MONGOSH_VERSION}-linux-${mongosh_arch}.tgz" -o /tmp/mongosh.tgz; \
+    echo "${mongosh_sha256}  /tmp/mongosh.tgz" | sha256sum -c -; \
     tar -xzf /tmp/mongosh.tgz -C /tmp; \
     install -m 0755 /tmp/mongosh-*/bin/mongosh /usr/local/bin/mongosh; \
     rm -rf /tmp/mongosh*; \
