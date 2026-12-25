@@ -374,6 +374,113 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 	}
 }
 
+// Settings keeps optional audit forwarding behind a disclosure, masks secrets,
+// marks unsaved edits, guards restore as a danger zone and reports diagnostics
+// check state in the page.
+func TestSettingsDisclosureSecretHygieneAndDiagnosticsFeedback(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+	style := boss.get(t, "/assets/style.css").Body.String()
+
+	for _, want := range []string{
+		`id="settings-audit-pill" class="status-pill neutral">Optional · Off<`,
+		`id="settings-audit-forward" type="checkbox" role="switch"`,
+		`id="settings-audit-toggle" class="mini ghost hidden"`,
+		`<div id="settings-audit-body" class="audit-forward-body hidden">`,
+		`id="settings-audit-webhook-secret-configured" class="secret-configured hidden"`,
+		`id="settings-audit-webhook-secret-state" class="status-pill good">Configured<`,
+		`id="settings-audit-webhook-secret-replace" class="mini ghost" type="button">Replace<`,
+		`id="settings-audit-webhook-secret-cancel" class="mini ghost secret-cancel hidden" type="button">Keep current secret<`,
+		`id="settings-audit-webhook-secret" type="password" name="mongoscoop-webhook-hmac-secret" placeholder="Optional" autocomplete="new-password"`,
+		`data-reveal="settings-audit-webhook-secret"`,
+		`<label class="checkbox field warning-field">`,
+		`Allow plain HTTP webhook`,
+		`Warning: URL and events travel unencrypted. Use only on a trusted network.`,
+		`id="settings-audit-test" class="ghost" type="button" disabled>Send test event<`,
+		`id="backup-passphrase" type="password" name="mongoscoop-backup-passphrase" autocomplete="new-password"`,
+		`data-reveal="backup-passphrase"`,
+		`id="settings-dirty" class="status-pill warn settings-dirty hidden"`,
+		`id="settings-dirty-inline" class="status-pill warn hidden"`,
+		`id="settings-restore" class="ghost danger" type="button">Restore backup<`,
+		`id="backup-restore-warning" class="hint form-hint">Restoring replaces every account`,
+		`id="backup-restore-status" class="status"`,
+		`placeholder="e.g. it@example.com"`,
+		`Example placeholder only`,
+		`<strong>Locked (timed)</strong>`,
+		`<strong>Computer wait</strong>`,
+		`<summary>How sign-in limits and lock tags work</summary>`,
+		`<summary>How history cleanup works</summary>`,
+		`<summary>How workers, queue waits and retries work</summary>`,
+		`<span class="field-hint">0 = forever</span>`,
+		`id="diagnostics-feedback"`,
+		`id="diagnostics-checked" class="field-hint diagnostics-checked">Last checked: —<`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Settings page is missing %s", want)
+		}
+	}
+	if got := strings.Count(page, "0 = forever"); got < 3 {
+		t.Errorf("retention copy marks 0 = forever %d times, want at least 3", got)
+	}
+	for _, order := range [][2]string{
+		{`id="audit-forward-card"`, `id="settings-jobs-card"`},
+		{`id="settings-jobs-card"`, `id="settings-backup-card"`},
+		{`id="settings-backup-card"`, `id="diagnostics-card"`},
+	} {
+		before := strings.Index(page, order[0])
+		after := strings.Index(page, order[1])
+		if before < 0 || after < 0 || before > after {
+			t.Errorf("the Settings cards are out of order: %s then %s", order[0], order[1])
+		}
+	}
+
+	for _, want := range []string{
+		`function settingsFormSnapshot() {`,
+		`function settingsDirty() {`,
+		`function updateSettingsDirty() {`,
+		`function setSecretVisibility(inputId, visible) {`,
+		`function savedAuditForwardValid() {`,
+		`function renderWebhookSecretState() {`,
+		`function updateAuditForwardUI() {`,
+		`auditFieldsOpen = settings.auditForwardEnabled;`,
+		`settingsBaseline = settingsFormSnapshot();`,
+		`byId("settings-audit-webhook-secret-replace").addEventListener("click"`,
+		`byId("settings-audit-webhook-secret-cancel").addEventListener("click"`,
+		`byId("settings-audit-toggle").addEventListener("click"`,
+		`reason = "Save settings first. The test event uses the saved configuration.";`,
+		`testButton.disabled = reason !== "";`,
+		`state.diagnosticsCheckedAt = new Date().toISOString();`,
+		`checked.textContent = when ? "Last checked: " + when : "Last checked: —";`,
+		`button.textContent = "Checking…";`,
+		`feedback.textContent = report.ok ? "Checks updated: all passed." : "Checks updated: attention needed.";`,
+		`feedback.textContent = "Check failed: " + error.message;`,
+		`const ask = "Restore the backup from "`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js is missing the Settings UX behaviour %s", want)
+		}
+	}
+
+	for _, want := range []string{
+		`.audit-forward-master {`,
+		`.audit-forward-body {`,
+		`.warning-field {`,
+		`.secret-input {`,
+		`.reveal-toggle {`,
+		`.settings-actionbar {`,
+		`.backup-restore-zone {`,
+		`.field-hint {`,
+		`.diagnostics-checked {`,
+		`.settings-dirty {`,
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("style.css is missing the Settings UX style %s", want)
+		}
+	}
+}
+
 // The Run card says how printed text becomes columns, the Script card answers
 // next to its own button, and the search card offers an order that is optional.
 func TestExportCardHoldsTheNewOptions(t *testing.T) {
