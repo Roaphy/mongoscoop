@@ -63,38 +63,6 @@ func TestScheduleCreateListAndCancel(t *testing.T) {
 	_ = server
 }
 
-// Only administrators may create or cancel schedules.
-func TestStandardUserCannotCreateOrCancelSchedule(t *testing.T) {
-	handler := newServer(t, "")
-	boss := admin(t, handler)
-	id := saveConnection(t, handler)
-	sara := savedUser(t, handler, "sara", "sales")
-
-	when := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	if rec := sara.post(t, "/api/schedule", `{"connection_id":"`+id+`","code":"// FAKE_ROWS","run_at":"`+when+`"}`); rec.Code != http.StatusForbidden {
-		t.Fatalf("a standard user creating a schedule: %d %s", rec.Code, rec.Body)
-	}
-
-	rec := boss.post(t, "/api/schedule", `{"connection_id":"`+id+`","code":"// FAKE_ROWS","label":"nightly","run_at":"`+when+`"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("administrator schedule: %d %s", rec.Code, rec.Body)
-	}
-	var created struct {
-		Schedule struct {
-			ID string `json:"id"`
-		} `json:"schedule"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
-	if rec := sara.post(t, "/api/schedule/cancel", `{"id":"`+created.Schedule.ID+`"}`); rec.Code != http.StatusForbidden {
-		t.Fatalf("a standard user cancelling a schedule: %d %s", rec.Code, rec.Body)
-	}
-	if list := boss.get(t, "/api/schedules").Body.String(); !strings.Contains(list, created.Schedule.ID) {
-		t.Errorf("the administrator's schedule disappeared: %s", list)
-	}
-}
-
 // A due schedule enters the same job queue and saves the run in History.
 func TestDueScheduleRunsAndLandsInHistory(t *testing.T) {
 	server, handler := newTestServer(t, "")

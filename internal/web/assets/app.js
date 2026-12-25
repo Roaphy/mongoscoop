@@ -553,9 +553,6 @@ function applyRole() {
   byId("nav-dashboard").classList.toggle("hidden", !admin);
   byId("nav-settings").classList.toggle("hidden", !admin);
   byId("source-new").classList.toggle("hidden", !admin);
-  byId("run-schedule-row").classList.toggle("hidden", !admin);
-  byId("run-schedule-hint").classList.toggle("hidden", !admin);
-  byId("schedules-card").classList.toggle("hidden", !admin);
   byId("sources-hint").textContent = admin
     ? "Every MongoDB the tool may read. Add one, then say who it is for."
     : "The data sources an administrator gave you.";
