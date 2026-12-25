@@ -75,7 +75,7 @@ It listens on `http://127.0.0.1:8787` by default. It keeps its config in `~/.con
 
 ### Docker and containers
 
-The image carries the static `mongoscoop` binary and `mongosh`. Multi-architecture images (`linux/amd64` and `linux/arm64`) are built on release tags and pushed to GHCR, with build provenance, an SBOM and a keyless cosign signature:
+The image carries the static `mongoscoop` binary and `mongosh`. The build verifies the pinned `mongosh` tarball SHA-256 for each architecture before unpacking it. Multi-architecture images (`linux/amd64` and `linux/arm64`) are built on release tags and pushed to GHCR, with build provenance, an SBOM and a keyless cosign signature:
 
 ```bash
 docker run -d --name mongoscoop -p 127.0.0.1:8787:8787 \
