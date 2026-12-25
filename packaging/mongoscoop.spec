@@ -3,7 +3,7 @@ Version:        3.2.2
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
-License:        MIT
+License:        Apache-2.0
 Vendor:         Roaphy
 URL:            https://github.com/Roaphy/mongoscoop
 Source0:        %{name}-%{version}.tar.gz
@@ -86,7 +86,7 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 exit 0
 
 %files
-%license LICENSE
+%license LICENSE NOTICE
 %doc README.md
 %{_bindir}/mongoscoop
 %{_unitdir}/mongoscoop.service

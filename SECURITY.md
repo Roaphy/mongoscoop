@@ -7,7 +7,20 @@ This page lists the security safeguards and repository controls for mongoscoop. 
 Report vulnerabilities privately through GitHub private vulnerability reporting:
 https://github.com/Roaphy/mongoscoop/security/advisories/new
 
-Do not disclose a vulnerability in a public issue. The maintainer aims to answer within 7 days and to agree on a disclosure date within 30 days.
+Do not disclose a vulnerability in a public issue, discussion or pull request. Do not include live secrets, passwords, tokens, private keys, connection strings, customer data or real exploit payloads. Use a minimal description with the affected version, impact and reproduction steps that use dummy values. The maintainer aims to answer within 7 days and to agree on a disclosure date within 30 days.
+
+## Supported versions
+
+Security fixes are made for the latest release line, currently **3.2.x** (latest release: **3.2.2**), and for `main`. Older release lines (`v1.x`, `v2.x`, `v3.0.x`, `v3.1.x`) are not supported and do not receive security patches. Upgrade to the latest release before reporting a problem when possible, and include the exact output of `mongoscoop --version` in the report.
+
+This is a small, maintainer-led project. Community response is best effort unless a separate written support agreement says otherwise.
+
+## Security and support boundary
+
+- **Security reports:** use GitHub private vulnerability reporting at the link above. This is the only channel for vulnerability details.
+- **Community bugs and feature requests:** use public GitHub Issues. Do not include secrets or exploit details.
+- **Installation, upgrade, Kubernetes, TLS hardening, integration and SLA work:** see **Support & Consulting** in [README.md](README.md#support--consulting) (email `ahmedhabeeb556@gmail.com`, subject `[MongoScoop Support]`). This is a separate paid/consulting channel, not a vulnerability disclosure path.
+- **Never send secrets or exploit payloads** to GitHub Issues, the support email or any public channel. Paid support does not change the private reporting process or promise a fix date unless a written agreement says so.
 
 ## Design stance
 
@@ -15,7 +28,9 @@ mongoscoop is a read-only query and export tool. It keeps the surface small:
 
 - it is one Go binary that uses the standard library plus `golang.org/x/crypto/ssh` for SSH jump hosts, with no Node, Python or database driver;
 - it serves one page and one JSON API from the same process;
-- it runs `mongosh` with a read-only guard and a time limit.
+- it runs `mongosh` with a read-only guard and a time limit;
+- shape query synthesis is deterministic and uses no model or outside service; the current release has no AI adapter. Any future AI adapter must be local-only, opt-in, off by default, and must not send credentials, schema samples or exported data to an external service;
+- security comes from clean boundaries, authentication and TLS, the read-only guard, private secret storage, browser rules and the audit chain, not from hidden or obfuscated source code. The source is public and open to review.
 
 The design follows secure coding and reliability practices aligned with OWASP ASVS guidance and ISO/IEC 25010 quality principles. The test layout follows ideas from ISO/IEC/IEEE 29119-4. This is a design alignment only. mongoscoop has no certification, no formal audit approval and no legal compliance claim for these standards.
 
@@ -114,7 +129,7 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   - `go on ubuntu-latest` and `go on windows-latest` run `go vet ./...`, `go test ./...` and `go build ./...`. On Linux they also run `test/security.sh`.
   - `govulncheck` scans the Go code and modules for known vulnerabilities and puts its report in the job summary.
   - `live query against a real MongoDB` uses a MongoDB 7 service and the real `mongosh`. It runs the live tests, seeds demo data and exports a CSV through the CLI. It checks the SHA-256 of the `mongosh` download when MongoDB's index gives one. It also runs the read-only guard test with a MongoDB login that can write.
-  - **Security test list.** `test/security.sh` lists 50 security tests by name. It fails if one of them is deleted or renamed.
+  - **Security test list.** `test/security.sh` lists 65 security tests by name. It fails if one of them is deleted or renamed.
 - **Local check.** `test/check.sh` runs gofmt, the version check between the spec and the code, `go vet ./...`, `go test ./...`, the security test list and a syntax check of `app.js`.
 - **Packages (`packages.yml`).** Runs on push, pull request and manual dispatch. It builds the static Linux `amd64` binary, RPMs in Rocky Linux 8 and Rocky Linux 9 containers, and a deb in an Ubuntu 22.04 container. The RPM and deb jobs install the package, start it, sign in and check the first-password flow. The deb job also checks reinstall, remove and purge. On a `v*` tag, the release job writes the release notes, signs the binary and packages with keyless cosign (`cosign sign-blob --bundle`) and attaches the artifacts with their `.bundle` signatures and build attestations to the GitHub release. Repository operators publish those signed artifacts to the RPM and APT repositories with the verified repository keys.
 - **Container (`container.yml`).** Builds `linux/amd64` and `linux/arm64` images with buildx, pushes them to GHCR with build provenance and an SBOM, and signs the image by digest with keyless cosign. The image carries the static binary and `mongosh`. Kubernetes manifests in `deploy/kubernetes` use a ConfigMap for config and a Secret projected into mode 0600 files for tokens; the process never receives the token values as environment variables.
@@ -127,6 +142,7 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   The attestation records where and how the file was built. It does not prove that the file is free of bugs.
 - **CodeQL (`codeql.yml`).** Runs on push and pull request to `main`, weekly and manual dispatch. It analyzes Go (autobuild) and JavaScript/TypeScript (no build), and uploads results to GitHub code scanning. This explicit workflow replaces CodeQL default setup.
 - **OSV-Scanner (`osv-scanner.yml`).** Runs on push and pull request to `main` and weekly. It scans `go.mod` and `go.sum` with the OSV database and uploads SARIF results to code scanning. On a pull request, it fails only when the pull request adds a new finding.
+- **Security scans (`security-scans.yml`).** Runs on pull requests, weekly and manually. It calls a pinned shared workflow in `Roaphy/.github` for `govulncheck`, container image scanning and RPM/DEB package scanning, and uploads results to code scanning. These scans are non-blocking.
 - **OpenSSF Scorecard (`scorecard.yml`).** Runs on push to `main`, on branch protection changes and weekly. It publishes the result and uploads SARIF results to code scanning.
 - **GitHub code quality.** Code quality checks run for Go and JavaScript/TypeScript on push and pull request.
 - **What the tests cover.** Unit tests (PBKDF2 known vectors, sealing and key mismatch, credential redaction, CSV and XLSX escaping, host validation) and handler tests (security headers, cross-site refusal, JSON content type, sign-in limits, lock window and unlock, one session per account, read-only guard, backup and restore, sealed passwords). `TestConcurrentSaveLeavesNoTempFiles` checks concurrent config saves. `TestOpsHealthAndReadiness`, `TestMetricsRequireBearerToken`, `TestMetricsTrackRunsAndJobs` and `TestOpsRoutesAreNotOnUIHandler` cover the operations listener, readiness, bearer-token refusal, the five metrics and the absence of the operations routes from the UI port. `TestEndToEndHTTPFlow` builds the real binary, starts it on loopback and drives the HTTP flow: sign-in page, sign-in, state, ops listener probes, a refused query and sign-out. `FuzzCSVSafe` is a fuzz test for the CSV cell guard.
@@ -137,12 +153,12 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
 - **Secret scanning and push protection** are on for the repository.
 - **Private vulnerability reporting** is on. Use the link in [Reporting a vulnerability](#reporting-a-vulnerability).
 - **Code scanning** uses CodeQL and OSV-Scanner. CodeQL default setup is off because `codeql.yml` replaces it.
-- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes, and it requires changes to go through a pull request. It requires linear history and has no bypass actors, so the rules apply to administrators. It requires these review rules on every pull request:
-  - at least two approvals from reviewers with write access, other than the pull request author, including at least one from a code owner listed in `.github/CODEOWNERS`;
+- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes, requires linear history and requires changes to go through a pull request. It has no bypass actors. Every pull request requires:
+  - at least two approvals from reviewers with write access, other than the pull request author, including at least one review from a code owner listed in `.github/CODEOWNERS`;
   - approval of the most recent reviewable push;
   - dismissal of stale approvals when a new commit is pushed;
   - every review conversation resolved.
-  It also requires the branch to be up to date with `main` and these eight status checks on a commit before a change can land on `main`:
+  It also requires the branch to be up to date with `main` and these 11 status checks:
   - `go on ubuntu-latest`
   - `go on windows-latest`
   - `govulncheck`
@@ -151,31 +167,15 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   - `rpm on el8`
   - `rpm on el9`
   - `deb on ubuntu-22.04`
-- **Reviewer setup.** Only `Habeeb556` has write access today, and `.github/CODEOWNERS` lists only `@Habeeb556`. A pull request opened by that account cannot get approval from the author. To keep the OpenSSF Scorecard `Branch-Protection` score at 10/10, add two other GitHub accounts with write access and list at least one of them in `.github/CODEOWNERS`. Both accounts must approve each pull request, with at least one approval from a code owner. With only one other reviewer, lower the required approval count to 1; the Scorecard score drops to 8/10 and the code scanning alert reopens. With no other reviewer, self-merge requires disabling the review rules, and the alert also reopens.
-
-### Adding a second reviewer and a code owner
-
-Use these steps to move from the one-maintainer setup to the two-reviewer setup that keeps the ruleset and the OpenSSF Scorecard `Branch-Protection` score at 10/10. These are repository settings; they are not a code change except step 3.
-
-1. **Give two other accounts write access.** In GitHub, open the repository **Settings** → **Collaborators and teams** → **Add people** (or add them to an organization team with write access) and give each account the **Write** role. Record their exact GitHub usernames. The repository owner and anyone with write access can review, but only reviewers other than the pull request author count.
-2. **Check the ruleset.** Open **Settings** → **Rules** → **Rulesets** → **Protect main**. Keep **Require a pull request before merging** on, **Required approvals** at **2**, **Require review from Code Owners** on, **Dismiss stale pull request approvals when new commits are pushed** on, **Require approval of the most recent reviewable push** on, and **Require conversation resolution before merging** on. Keep **Bypass list** empty. Keep the eight required status checks and **Require branches to be up to date before merging** as listed above.
-3. **List a new account in `.github/CODEOWNERS`.** Open a branch and change the owner line from `* @Habeeb556` to list the existing owner and at least one new reviewer, for example:
-
-   ```text
-   * @Habeeb556 @reviewer-one @reviewer-two
-   ```
-
-   Replace the example names with the real usernames from step 1. Open a pull request for this one-line change. The pull request itself needs the approvals it introduces. After it merges, the new accounts are code owners.
-4. **Review and merge each pull request.** On every pull request, both required reviewers approve from their own accounts, and at least one of them is a code owner. Resolve every review conversation. If anyone pushes a new commit, the old approvals are dismissed: ask both reviewers to approve again. Keep the branch up to date with `main`, wait for all eight checks, and merge with **Squash and merge**.
-5. **Unblock the open pull requests.** After steps 1 to 3, ask the two new reviewers to approve PR #66 and PR #68. Merge PR #66 first. PR #69 is stacked on PR #66: after #66 merges, change PR #69's base branch to `main`, then get its approvals and merge it. Merge PR #68 like any other change.
-
-If only one new reviewer can be added, set **Required approvals** to **1**; the Scorecard score drops to 8/10 and the code scanning alert reopens. If no second reviewer can be added, merging your own pull request requires turning the review rules off, and the alert also reopens. Do not add a reviewer who cannot approve from their own account.
-
+  - `Analyze (go)`
+  - `Analyze (javascript-typescript)`
+  - `OSV-Scanner pull request check / osv-scan`
+- **Ownership and review.** `.github/CODEOWNERS` currently lists `@Habeeb556` as the code owner for all paths. The ruleset's two-approval requirement applies to the repository owner's pull requests too. To add a reviewer or code owner, follow [CONTRIBUTING.md](CONTRIBUTING.md#path-ownership-and-reviewers); do not disable the ruleset to merge a change.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability. A problem can stay unknown until a scanner or a person finds it.
 
 ## Deployment and compliance
 
-- **TLS is yours.** The page has no TLS of its own. Keep it on loopback, or put it behind a reverse proxy that ends TLS. The sign-in cookie turns `Secure` only over TLS or through a proxy on this machine. Do not publish the UI or the operations listener as unauthenticated public routes; put the UI behind an administrator proxy.
+- **TLS.** Use built-in HTTPS by setting both `tls_cert` and `tls_key` in `config.json` to PEM files readable only by the service account, or keep `bind` on loopback and put mongoscoop behind an administrator TLS reverse proxy. The sign-in cookie turns `Secure` only over TLS or through a trusted local proxy. Do not publish the UI or the operations listener as unauthenticated public routes.
 - **Network and host.** Set `bind`, use a firewall, keep `ops_addr` on loopback and reach it only through an authenticated administrator proxy or a pod-local scrape, run the service as its own account, and keep the host patched. The service unit uses `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict` and `ProtectHome=true`, and it can write only to `/var/lib/mongoscoop`.
 - **Protect the data folder.** `secret.key`, `audit.key`, `config.json`, `backups/`, `runs/` and `audit.json` hold secrets or exported data. Limit who can read them; they are written with mode 0600. Runtime tokens can be supplied through `MONGOSCOOP_TOKEN_FILE` and `MONGOSCOOP_METRICS_TOKEN_FILE`; a secret file readable by other users is refused on Unix.
 - **Host and Kubernetes config paths.** The binary reads `/etc/mongoscoop/config.json` when it exists (or `MONGOSCOOP_CONFIG` / `--config`). The container and Kubernetes manifests seed a writable copy in `/var/lib/mongoscoop/config.json` from the read-only `/etc/mongoscoop` ConfigMap so the admin can still save settings and backups.

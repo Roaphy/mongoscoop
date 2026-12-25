@@ -42,7 +42,7 @@ fi
 # the package, the binary is Source1.
 tar czf "$top/SOURCES/$name-$version.tar.gz" \
     --transform "s,^\.,$name-$version," \
-    ./packaging ./LICENSE ./README.md
+    ./packaging ./LICENSE ./NOTICE ./README.md
 cp "$binary" "$top/SOURCES/$name-bin"
 chmod 0755 "$top/SOURCES/$name-bin"
 
