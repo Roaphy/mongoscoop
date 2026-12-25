@@ -164,6 +164,56 @@ func TestStreamingExportWritesJSONLBuildsFilesAndRebuildsLayout(t *testing.T) {
 	assertRunsDirClean(t, server.runs.dir)
 }
 
+func TestStreamingRunUsesSSHTunnelAndProxyOptions(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	fake := newTestSSHServer(t, "ssh-pass")
+	sshHost, sshPort := fake.Addr()
+	server.cfg.Exports.Streaming = true
+
+	body := sshConnectionBody("SSH stream", "db.example.test", sshHost, sshPort, "ops", "ssh-pass", fake.Fingerprint())
+	saved := boss.post(t, "/api/connection", body)
+	if saved.Code != http.StatusOK {
+		t.Fatalf("save SSH connection: %d %s", saved.Code, saved.Body)
+	}
+	var conn struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(saved.Body.Bytes(), &conn); err != nil {
+		t.Fatal(err)
+	}
+	before := fake.Authenticated()
+	rec := boss.post(t, "/api/run", `{"connection_id":"`+conn.ID+`","code":"// FAKE_STREAM_PROXY","format":"csv","label":"ssh stream"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("streaming SSH run: %d %s", rec.Code, rec.Body)
+	}
+	bodyText := rec.Body.String()
+	if strings.Contains(bodyText, "ssh-pass") || strings.Contains(bodyText, "dbpass") {
+		t.Fatalf("streaming SSH run leaked a secret: %s", bodyText)
+	}
+	var answer struct {
+		OK       bool       `json:"ok"`
+		RowCount int        `json:"row_count"`
+		Rows     [][]string `json:"rows"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if !answer.OK || answer.RowCount != 1 || len(answer.Rows) != 1 {
+		t.Fatalf("streaming SSH answer = %s", rec.Body)
+	}
+	row := answer.Rows[0]
+	if row[0] != "db.example.test:27017" || row[1] != "127.0.0.1" || row[2] == "" || row[2] == "0" {
+		t.Errorf("streaming run did not use the loopback proxy with the original host: %v", row)
+	}
+	if row[3] != "true" || row[4] != "true" || row[5] != "false" {
+		t.Errorf("streaming proxy auth/args/TLS flags are wrong: %v", row)
+	}
+	if fake.Authenticated() <= before {
+		t.Fatal("the streaming run did not open an SSH session through the jump host")
+	}
+}
+
 func TestExportsStreamingDefaultsOffKeepsLegacyPath(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	boss := admin(t, handler)
