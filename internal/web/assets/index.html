@@ -385,6 +385,27 @@
           </label>
         </div>
 
+        <details class="details" id="conn-ssh">
+          <summary>SSH jump host (optional)</summary>
+          <div class="fields">
+            <label>SSH host<input id="conn-ssh-host" placeholder="bastion.example.com" autocomplete="off" /></label>
+            <label>SSH port<input id="conn-ssh-port" inputmode="numeric" placeholder="22" /></label>
+            <label>SSH user<input id="conn-ssh-user" placeholder="ops" autocomplete="off" /></label>
+            <label>Authentication
+              <select id="conn-ssh-auth">
+                <option value="key">Private key</option>
+                <option value="password">Password</option>
+              </select>
+            </label>
+            <label>Private key path<input id="conn-ssh-key-path" placeholder="/etc/mongoscoop/id_ed25519" autocomplete="off" /></label>
+            <label>Key passphrase<input id="conn-ssh-passphrase" type="password" autocomplete="new-password" /></label>
+            <label>SSH password<input id="conn-ssh-password" type="password" autocomplete="new-password" /></label>
+            <label>known_hosts file<input id="conn-ssh-known-hosts" placeholder="/etc/mongoscoop/known_hosts" autocomplete="off" /></label>
+            <label>SHA-256 fingerprint<input id="conn-ssh-fingerprint" placeholder="SHA256:..." autocomplete="off" /></label>
+          </div>
+          <p class="hint">Set a known_hosts file or a pinned fingerprint; host-key verification is always required. Leave the host empty for a direct connection. Passwords and passphrases stay on the server. SSH needs mongosh 1.1.8 or newer and does not support mongodb+srv://. The key file must not be readable by other accounts.</p>
+        </details>
+
         <div class="field">
           <span>Groups</span>
           <div class="pick-tools">

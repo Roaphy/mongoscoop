@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/connect"
 	"github.com/Roaphy/mongoscoop/internal/export"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 	"github.com/Roaphy/mongoscoop/internal/web"
@@ -312,11 +313,6 @@ func commandRun(args []string) error {
 	if !ok {
 		return fmt.Errorf("no saved connection called %q; run `mongoscoop` and add one, or check --connection", *connection)
 	}
-	uri, err := conn.URI()
-	if err != nil {
-		return err
-	}
-
 	source := strings.TrimSpace(*code)
 	if source == "" {
 		if strings.TrimSpace(*scriptPath) == "" {
@@ -335,6 +331,11 @@ func commandRun(args []string) error {
 	timeout := time.Duration(cfg.TimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	uri, release, err := connect.MongoURI(ctx, conn, cfg.MongoshBin)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	result, err := mongosh.Runner{Bin: cfg.MongoshBin, ReadOnly: conn.ReadOnly}.Run(ctx, uri, source)
 	if result != nil {

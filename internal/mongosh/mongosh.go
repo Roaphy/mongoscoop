@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -390,7 +391,12 @@ func Redact(line string) string { return redactCredentials(line) }
 
 // redactCredentials hides a password if an error line happens to echo a
 // connection string.
+var proxyQuerySecret = regexp.MustCompile(`(?i)([?&](?:proxyHost|proxyPort|proxyUsername|proxyPassword)=)[^&\s"'` + "`" + `]+`)
+
 func redactCredentials(line string) string {
+	// The loopback SSH proxy credentials live in query options. Hide every
+	// proxy option value if a line ever echoes the connection string.
+	line = proxyQuerySecret.ReplaceAllString(line, "${1}***")
 	i := strings.Index(line, "://")
 	if i < 0 {
 		return line

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/connect"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
 
@@ -46,8 +47,7 @@ func (s *Server) handleShapeBrowse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -55,7 +55,14 @@ func (s *Server) handleShapeBrowse(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 
-	databases, collections, err := mongosh.Runner{Bin: bin}.Names(ctx, uri, body.Database)
+	databases, collections, err := func() ([]string, []string, error) {
+		uri, release, err := connect.MongoURI(ctx, conn, bin)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer release()
+		return mongosh.Runner{Bin: bin}.Names(ctx, uri, body.Database)
+	}()
 	if err != nil {
 		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
 		return
@@ -92,8 +99,7 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 	if database == "" {
 		database = conn.DatabaseName()
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -124,7 +130,14 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	s.jobs.setCancel(jb, cancel)
 
-	shape, err := mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)
+	shape, err := func() (*mongosh.Shape, error) {
+		uri, release, err := connect.MongoURI(ctx, conn, bin)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)
+	}()
 	if err != nil {
 		cancelled := errors.Is(err, mongosh.ErrCancelled)
 		if cancelled {

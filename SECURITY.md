@@ -13,7 +13,7 @@ Do not disclose a vulnerability in a public issue. The maintainer aims to answer
 
 mongoscoop is a read-only query and export tool. It keeps the surface small:
 
-- it is one Go binary that uses the standard library only, with no Node, Python or database driver;
+- it is one Go binary that uses the standard library plus `golang.org/x/crypto/ssh` for SSH jump hosts, with no Node, Python or database driver;
 - it serves one page and one JSON API from the same process;
 - it runs `mongosh` with a read-only guard and a time limit.
 
@@ -32,7 +32,8 @@ The design follows secure coding and reliability practices aligned with OWASP AS
 - **Password rule.** A password needs 12 to 1,024 characters, with at least one letter and one digit or symbol. The same rule applies to the first administrator password, an administrator reset and a user's own change.
 - **Unknown names cost the same time.** A sign-in for a name that does not exist runs a dummy PBKDF2 check, so the answer time does not show which account names exist.
 - **Data source passwords and connection strings are sealed on disk.** Each value is encrypted with AES-256-GCM and a fresh nonce, and written as `v1:` plus base64 in `config.json`. The key is 32 random bytes in `secret.key` beside the config. A different key does not open the values. A password from an older release without the `v1:` marker stays as it is until it is saved again.
-- **Credentials stay out of the process list and the log.** The runner writes the connection string into a private script file (mode 0600) in a temporary folder that is removed after the run. `mongosh` starts with `--nodb --quiet --file <path>`, so the URI is not in its arguments. Error lines that echo the URI pass through a redaction step.
+- **SSH jump hosts use a loopback-only SOCKS5 proxy.** Each operation opens an SSH connection with mandatory host-key verification (`known_hosts` file, pinned SHA-256 fingerprint, or both; there is no skip option). In-process SOCKS5 listens on `127.0.0.1` only and requires random per-tunnel credentials. `mongosh` gets `proxyHost`, `proxyPort`, `proxyUsername` and `proxyPassword` in the URI; the original database host name stays in the URI, so TLS SNI and hostname validation are unchanged. TLS downgrade options are never emitted. SSH passwords, key passphrases and proxy credentials are sealed in `config.json`, redacted from errors, and kept out of state, audit details and process arguments. Private key files with group or other permissions are refused. The listener and SSH channels close on success, error, cancel or timeout.
+- **Credentials stay out of the process list and the log.** The runner writes the connection string into a private script file (mode 0600) in a temporary folder that is removed after the run. `mongosh` starts with `--nodb --quiet --file <path>`, so the URI is not in its arguments. Error lines that echo the URI pass through a redaction step, including `proxyUsername` and `proxyPassword` query values.
 - **Shape hides secret-looking values.** Fields whose name matches `pass`, `secret`, `token`, `apikey` or `api_key` keep no example value.
 - **Private file modes on Linux and Unix.** `config.json`, `secret.key`, backups, run files, `runs.json` and `audit.json` are written as 0600. Their folders are 0700.
 

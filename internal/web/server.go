@@ -29,6 +29,7 @@ import (
 
 	"github.com/Roaphy/mongoscoop/internal/auth"
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/connect"
 	"github.com/Roaphy/mongoscoop/internal/errhelp"
 	"github.com/Roaphy/mongoscoop/internal/export"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
@@ -421,6 +422,18 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			// the same string with the password masked.
 			"uri_set": conn.URIString != "",
 			"display": conn.DisplayURI(),
+			// The SSH jump host is shown without its password or passphrase.
+			"ssh_enabled":        conn.SSHEnabled(),
+			"ssh_host":           conn.SSHHost,
+			"ssh_port":           conn.SSHPort,
+			"ssh_user":           conn.SSHUser,
+			"ssh_auth":           conn.SSHAuth,
+			"ssh_key_path":       conn.SSHKeyPath,
+			"ssh_known_hosts":    conn.SSHKnownHosts,
+			"ssh_fingerprint":    conn.SSHFingerprint,
+			"ssh_where":          conn.SSHWhere(),
+			"ssh_password_set":   conn.SSHPassword != "",
+			"ssh_passphrase_set": conn.SSHPassphrase != "",
 		})
 	}
 	scripts := make([]map[string]any, 0, len(s.cfg.Scripts))
@@ -719,6 +732,18 @@ type connectionBody struct {
 	// RetryDisabled turns off automatic retries for transient failures on this
 	// data source.
 	RetryDisabled bool `json:"retry_disabled"`
+
+	// Optional SSH jump host. A non-empty SSHHost enables it; secrets stay on
+	// the server and empty boxes on an edit keep the saved value.
+	SSHHost        string `json:"ssh_host"`
+	SSHPort        string `json:"ssh_port"`
+	SSHUser        string `json:"ssh_user"`
+	SSHAuth        string `json:"ssh_auth"`
+	SSHPassword    string `json:"ssh_password"`
+	SSHKeyPath     string `json:"ssh_key_path"`
+	SSHPassphrase  string `json:"ssh_passphrase"`
+	SSHKnownHosts  string `json:"ssh_known_hosts"`
+	SSHFingerprint string `json:"ssh_fingerprint"`
 }
 
 func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
@@ -743,18 +768,27 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	conn := config.Connection{
-		ID:            savedID,
-		Name:          body.Name,
-		Host:          body.Host,
-		Port:          body.Port,
-		Database:      body.Database,
-		AuthDatabase:  body.AuthDatabase,
-		Username:      body.Username,
-		Password:      body.Password,
-		Options:       body.Options,
-		ReadOnly:      true,
-		Groups:        body.Groups,
-		RetryDisabled: body.RetryDisabled,
+		ID:             savedID,
+		Name:           body.Name,
+		Host:           body.Host,
+		Port:           body.Port,
+		Database:       body.Database,
+		AuthDatabase:   body.AuthDatabase,
+		Username:       body.Username,
+		Password:       body.Password,
+		Options:        body.Options,
+		ReadOnly:       true,
+		Groups:         body.Groups,
+		RetryDisabled:  body.RetryDisabled,
+		SSHHost:        strings.TrimSpace(body.SSHHost),
+		SSHPort:        strings.TrimSpace(body.SSHPort),
+		SSHUser:        strings.TrimSpace(body.SSHUser),
+		SSHAuth:        strings.TrimSpace(body.SSHAuth),
+		SSHPassword:    body.SSHPassword,
+		SSHKeyPath:     strings.TrimSpace(body.SSHKeyPath),
+		SSHPassphrase:  body.SSHPassphrase,
+		SSHKnownHosts:  strings.TrimSpace(body.SSHKnownHosts),
+		SSHFingerprint: strings.TrimSpace(body.SSHFingerprint),
 	}
 	var saved config.Connection
 	var exists bool
@@ -815,6 +849,36 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if conn.Password == "" && exists {
 		conn.Password = saved.Password
 	}
+	if conn.SSHHost == "" {
+		conn.SSHPort, conn.SSHUser, conn.SSHAuth = "", "", ""
+		conn.SSHKeyPath, conn.SSHKnownHosts, conn.SSHFingerprint = "", "", ""
+		conn.SSHPassword, conn.SSHPassphrase = "", ""
+	} else if exists && saved.SSHEnabled() {
+		if conn.SSHPort == "" {
+			conn.SSHPort = saved.SSHPort
+		}
+		if conn.SSHUser == "" {
+			conn.SSHUser = saved.SSHUser
+		}
+		if conn.SSHAuth == "" {
+			conn.SSHAuth = saved.SSHAuth
+		}
+		if conn.SSHKeyPath == "" {
+			conn.SSHKeyPath = saved.SSHKeyPath
+		}
+		if conn.SSHKnownHosts == "" {
+			conn.SSHKnownHosts = saved.SSHKnownHosts
+		}
+		if conn.SSHFingerprint == "" {
+			conn.SSHFingerprint = saved.SSHFingerprint
+		}
+		if conn.SSHPassword == "" {
+			conn.SSHPassword = saved.SSHPassword
+		}
+		if conn.SSHPassphrase == "" {
+			conn.SSHPassphrase = saved.SSHPassphrase
+		}
+	}
 	// Check the fields before any connection is tried. Each problem names the
 	// box and the part of the connection that is wrong.
 	if problem := config.ValidateConnection(conn, uriMode); problem != nil {
@@ -822,8 +886,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		writeFieldProblem(w, problem)
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		s.mu.Unlock()
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -834,10 +897,18 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	// Test the connection before saving it, when possible. A connection that
 	// cannot be reached, logged in or secured is not saved. If mongosh is not
 	// installed there is nothing to test with, so the save still goes ahead
-	// and says so.
+	// and says so. An SSH data source only tests through its tunnel.
 	warning := ""
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
-	_, testErr := mongosh.Runner{Bin: bin}.Ping(ctx, uri)
+	testErr := func() error {
+		uri, release, err := connect.MongoURI(ctx, conn, bin)
+		if err != nil {
+			return err
+		}
+		defer release()
+		_, err = mongosh.Runner{Bin: bin}.Ping(ctx, uri)
+		return err
+	}()
 	cancel()
 	if testErr != nil {
 		raw := testErr.Error()
@@ -860,7 +931,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	id := s.cfg.PutConnection(conn)
-	err = s.cfg.Save()
+	err := s.cfg.Save()
 	s.mu.Unlock()
 
 	if err != nil {
@@ -917,19 +988,33 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 func (s *Server) connectionForTest(me viewer, body connectionBody) (config.Connection, string, bool) {
 	uriMode := strings.TrimSpace(body.Mode) == "uri"
 	conn := config.Connection{
-		ID:           strings.TrimSpace(body.ID),
-		Name:         strings.TrimSpace(body.Name),
-		Host:         strings.TrimSpace(body.Host),
-		Port:         strings.TrimSpace(body.Port),
-		Database:     strings.Trim(strings.TrimSpace(body.Database), "/"),
-		AuthDatabase: strings.TrimSpace(body.AuthDatabase),
-		Username:     strings.TrimSpace(body.Username),
-		Password:     body.Password,
-		Options:      strings.TrimSpace(body.Options),
-		ReadOnly:     body.ReadOnly,
+		ID:             strings.TrimSpace(body.ID),
+		Name:           strings.TrimSpace(body.Name),
+		Host:           strings.TrimSpace(body.Host),
+		Port:           strings.TrimSpace(body.Port),
+		Database:       strings.Trim(strings.TrimSpace(body.Database), "/"),
+		AuthDatabase:   strings.TrimSpace(body.AuthDatabase),
+		Username:       strings.TrimSpace(body.Username),
+		Password:       body.Password,
+		Options:        strings.TrimSpace(body.Options),
+		ReadOnly:       body.ReadOnly,
+		SSHHost:        strings.TrimSpace(body.SSHHost),
+		SSHPort:        strings.TrimSpace(body.SSHPort),
+		SSHUser:        strings.TrimSpace(body.SSHUser),
+		SSHAuth:        strings.TrimSpace(body.SSHAuth),
+		SSHPassword:    body.SSHPassword,
+		SSHKeyPath:     strings.TrimSpace(body.SSHKeyPath),
+		SSHPassphrase:  body.SSHPassphrase,
+		SSHKnownHosts:  strings.TrimSpace(body.SSHKnownHosts),
+		SSHFingerprint: strings.TrimSpace(body.SSHFingerprint),
 	}
 	if uriMode {
 		conn.URIString = strings.TrimSpace(body.URI)
+	}
+	if conn.SSHHost == "" {
+		conn.SSHPort, conn.SSHUser, conn.SSHAuth = "", "", ""
+		conn.SSHKeyPath, conn.SSHKnownHosts, conn.SSHFingerprint = "", "", ""
+		conn.SSHPassword, conn.SSHPassphrase = "", ""
 	}
 	entered := conn.Host != ""
 	if uriMode {
@@ -955,9 +1040,37 @@ func (s *Server) connectionForTest(me viewer, body connectionBody) (config.Conne
 
 	// An empty password box on an existing connection means "keep the saved
 	// one", so Test works on a form that was never saved again.
-	if conn.Password == "" && conn.ID != "" {
+	if conn.ID != "" {
 		if saved, ok := s.cfg.FindConnection(conn.ID); ok {
-			conn.Password = saved.Password
+			if conn.Password == "" {
+				conn.Password = saved.Password
+			}
+			if conn.SSHHost != "" && saved.SSHEnabled() {
+				if conn.SSHPort == "" {
+					conn.SSHPort = saved.SSHPort
+				}
+				if conn.SSHUser == "" {
+					conn.SSHUser = saved.SSHUser
+				}
+				if conn.SSHAuth == "" {
+					conn.SSHAuth = saved.SSHAuth
+				}
+				if conn.SSHKeyPath == "" {
+					conn.SSHKeyPath = saved.SSHKeyPath
+				}
+				if conn.SSHKnownHosts == "" {
+					conn.SSHKnownHosts = saved.SSHKnownHosts
+				}
+				if conn.SSHFingerprint == "" {
+					conn.SSHFingerprint = saved.SSHFingerprint
+				}
+				if conn.SSHPassword == "" {
+					conn.SSHPassword = saved.SSHPassword
+				}
+				if conn.SSHPassphrase == "" {
+					conn.SSHPassphrase = saved.SSHPassphrase
+				}
+			}
 		}
 	}
 	return conn, bin, true
@@ -973,8 +1086,7 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -982,7 +1094,14 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	started := time.Now()
-	answer, err := mongosh.Runner{Bin: bin}.Ping(ctx, uri)
+	answer, err := func() (string, error) {
+		uri, release, err := connect.MongoURI(ctx, conn, bin)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		return mongosh.Runner{Bin: bin}.Ping(ctx, uri)
+	}()
 	result := map[string]any{
 		"ok":          err == nil,
 		"duration_ms": time.Since(started).Milliseconds(),
@@ -1017,15 +1136,21 @@ func (s *Server) handleDatabases(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "give the connection a host or a connection string")
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
-	names, err := mongosh.Runner{Bin: bin}.Databases(ctx, uri)
+	names, err := func() ([]string, error) {
+		uri, release, err := connect.MongoURI(ctx, conn, bin)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return mongosh.Runner{Bin: bin}.Databases(ctx, uri)
+	}()
 	if err != nil {
 		writeJSON(w, http.StatusOK, problemPayload(err.Error()))
 		return
@@ -1224,8 +1349,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "pick a connection first")
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1258,7 +1382,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := runParams{
-		me: me, conn: conn, bin: bin, uri: uri, code: code, label: label,
+		me: me, conn: conn, bin: bin, code: code, label: label,
 		csvFile: body.csvFile(), textOption: body.textOption(), lim: lim,
 		timeout: time.Duration(timeoutSeconds) * time.Second, retry: retry,
 		scriptID: strings.TrimSpace(body.ScriptID),
@@ -1342,7 +1466,23 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	started := time.Now()
 	exportedRows := 0
 	defer func() { s.metrics.recordExportRun(time.Since(started), exportedRows) }()
+	uri, release, openErr := connect.MongoURI(ctx, p.conn, p.bin)
+	if openErr != nil {
+		raw := openErr.Error()
+		s.audit.add(auditEntry{
+			At: time.Now(), Username: p.me.Username,
+			Action: "run failed", Detail: auditErrorDetail(p.conn.Name, raw),
+		})
+		status = http.StatusOK
+		payload = withHelp(map[string]any{
+			"ok": false, "error": raw, "duration_ms": time.Since(started).Milliseconds(),
+			"job_id": jb.ID, "retry_count": 0,
+		}, raw)
+		return
+	}
+	p.uri = uri
 	out, retryCount, runErr := s.runWithRetry(ctx, p, jb)
+	release()
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
 		if cancelled {
