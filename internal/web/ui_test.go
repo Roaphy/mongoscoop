@@ -665,6 +665,121 @@ func TestThePasswordCardHasNoRule(t *testing.T) {
 	}
 }
 
+// Activity has the new status pills and hash copy, the footer Support dialog is
+// present, and the air-gap flag and mailto sanitizer are wired in the page.
+func TestActivitySupportAndAirGapUI(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+	style := boss.get(t, "/assets/style.css").Body.String()
+	login := signedOut(handler).get(t, "/login").Body.String()
+
+	for _, want := range []string{
+		`id="audit-status"`,
+		`id="audit-chain-pill"`,
+		`id="audit-forward-pill"`,
+		`<button class="ghost danger" type="button" id="audit-clear">Clear the log</button>`,
+		`id="support-entry"`,
+		`id="support-open"`,
+		`id="support-dialog"`,
+		`id="support-preview"`,
+		`id="support-mailto"`,
+		`id="support-copy"`,
+		`Copy support email &amp; template`,
+		`Community bug reports and feature requests:`,
+		`Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:`,
+		`Security vulnerabilities:`,
+		`href="/assets/style.css?v=3.2.2n"`,
+		`src="/assets/app.js?v=3.2.2n"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page is missing %s", want)
+		}
+	}
+	if strings.Contains(page, `<a class="button ghost danger" href="#" id="audit-clear">`) {
+		t.Error("Clear the log is still a link instead of a ghost-danger button")
+	}
+	if strings.Contains(page, "mailto:") {
+		t.Error("the page has a mailto link before the state and air-gap flag are loaded")
+	}
+	if !strings.Contains(login, `href="/assets/style.css?v=3.2.2n"`) {
+		t.Error("the sign-in page did not bump its stylesheet cache tag")
+	}
+
+	for _, want := range []string{
+		`const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";`,
+		`const SUPPORT_SUBJECT = "[MongoScoop Support]";`,
+		`function supportOneLine(value, max) {`,
+		`.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ")`,
+		`encodeURIComponent(supportOneLine(SUPPORT_SUBJECT, 120))`,
+		`encodeURIComponent(`,
+		`return "mailto:" + SUPPORT_EMAIL + "?subject=" + subject + "&body=" + body;`,
+		`state.platform = data.platform || "";`,
+		`disableExternalLinks: Boolean(data.disable_external_links),`,
+		`state.settings.disableExternalLinks`,
+		`link.removeAttribute("href")`,
+		`link.hidden = true;`,
+		`link.hidden = false;`,
+		`byId("support-entry").classList.toggle("hidden", disabled);`,
+		`byId("support-copy").addEventListener("click", () =>`,
+		`copyText(supportCopyText(), byId("support-copy"), byId("support-preview"))`,
+		`byId("audit-chain-pill").textContent = chain.ok ? "Chain verified" : "Chain failed";`,
+		`copy.title = "Copy full hash";`,
+		`copy.addEventListener("click", () => copyText(entry.hash, copy, full));`,
+		`const status = byId("audit-status");`,
+		`setStatus(status, "Clearing…");`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js is missing %s", want)
+		}
+	}
+
+	start := strings.Index(script, "function supportDiagnosticBody() {")
+	end := strings.Index(script[start:], "function supportCopyText() {")
+	if start < 0 || end < 0 {
+		t.Fatal("app.js has no support diagnostic template")
+	}
+	template := script[start : start+end]
+	for _, forbidden := range []string{
+		"state.me.username", "companyName", "helpEmail", "connection",
+		"chain.problem", "last_error", "auditForwarding",
+	} {
+		if strings.Contains(template, forbidden) {
+			t.Errorf("the support template includes non-allowed data: %s", forbidden)
+		}
+	}
+	supportStart := strings.Index(script, "const SUPPORT_EMAIL")
+	supportEnd := strings.Index(script[supportStart:], "let lockTimer")
+	if supportStart < 0 || supportEnd < 0 {
+		t.Fatal("app.js has no support helper block")
+	}
+	supportCode := script[supportStart : supportStart+supportEnd]
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML"} {
+		if strings.Contains(supportCode, forbidden) {
+			t.Errorf("the support code uses %s", forbidden)
+		}
+	}
+
+	for _, want := range []string{
+		`--radius: 12px;`,
+		`--radius-sm: 8px;`,
+		`--control-height: 38px;`,
+		`--control-height-sm: 36px;`,
+		`button.ghost.danger`,
+		`.status-pill.good`,
+		`.footer-link`,
+		`#audit-table td.cell-hash`,
+		`font-variant-numeric: tabular-nums;`,
+		`.hash-copy`,
+		`.support-dialog`,
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("style.css is missing %s", want)
+		}
+	}
+}
+
 // The company name is the administrator's text, and it is escaped into the
 // sign-in page instead of becoming markup.
 func TestLoginPageEscapesTheCompanyName(t *testing.T) {

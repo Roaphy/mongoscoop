@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -473,6 +474,28 @@ func TestConnectionForTestInheritsTheSavedSecret(t *testing.T) {
 	conn, _, ok = server.connectionForTest(boss, connectionBody{ID: "uri1", Mode: "uri"})
 	if !ok || conn.URIString != saved.URIString {
 		t.Errorf("URI = %q, want the saved one", conn.URIString)
+	}
+}
+
+func TestStateCarriesPlatformAndExternalLinkFlag(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+
+	state := boss.get(t, "/api/state").Body.String()
+	wantPlatform := runtime.GOOS + "/" + runtime.GOARCH
+	if !strings.Contains(state, `"platform":"`+wantPlatform+`"`) {
+		t.Errorf("the state has no server platform %q: %s", wantPlatform, state)
+	}
+	if !strings.Contains(state, `"disable_external_links":false`) {
+		t.Errorf("the state should default disable_external_links to false: %s", state)
+	}
+
+	server.mu.Lock()
+	server.cfg.DisableExternalLinks = true
+	server.mu.Unlock()
+	state = boss.get(t, "/api/state").Body.String()
+	if !strings.Contains(state, `"disable_external_links":true`) {
+		t.Errorf("the state did not carry the air-gap flag: %s", state)
 	}
 }
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.2.2m" />
+<link rel="stylesheet" href="/assets/style.css?v=3.2.2n" />
 </head>
 <body>
 <header class="topbar">
@@ -529,17 +529,22 @@
         </div>
         <div class="head-actions">
           <a class="button ghost" href="/api/audit.csv" id="audit-export" download>Export CSV</a>
-          <a class="button ghost danger" href="#" id="audit-clear">Clear the log</a>
+          <button class="ghost danger" type="button" id="audit-clear">Clear the log</button>
         </div>
       </header>
+      <p id="audit-status" class="status" role="status"></p>
 
       <section class="card">
         <header class="card-head">
           <h3>Chain and forwarding</h3>
-          <span id="audit-chain-state" class="hint"></span>
+          <div class="status-pills" aria-live="polite">
+            <span id="audit-chain-pill" class="status-pill neutral">Checking chain…</span>
+            <span id="audit-forward-pill" class="status-pill neutral">Forwarding off</span>
+          </div>
         </header>
         <p id="audit-chain-status" class="status"></p>
         <p id="audit-forwarding-status" class="hint form-hint"></p>
+        <p id="audit-chain-state" class="hint"></p>
       </section>
 
       <section class="card">
@@ -894,6 +899,10 @@
     <span>mongoscoop</span>
     <span class="dot">&middot;</span>
     <span>every query runs through the real <code>mongosh</code> on this server</span>
+    <span id="support-entry" class="footer-entry hidden">
+      <span class="dot" aria-hidden="true">&middot;</span>
+      <button id="support-open" class="footer-link" type="button">Support</button>
+    </span>
   </footer>
   </main>
 </div>
@@ -911,6 +920,25 @@
   <div class="columns-actions">
     <button id="columns-save" class="primary" type="button">Save columns</button>
     <button id="columns-cancel" class="ghost" type="button">Cancel</button>
+  </div>
+</dialog>
+
+<dialog id="support-dialog" class="support-dialog" aria-labelledby="support-title">
+  <div class="support-dialog-head">
+    <div>
+      <h3 id="support-title">Support</h3>
+      <p class="hint">Review the message before your email app opens. It contains no passwords, tokens, connection strings, account names, or server addresses.</p>
+    </div>
+    <button id="support-close" class="mini ghost" type="button" aria-label="Close support dialog">Close</button>
+  </div>
+  <div class="support-note">
+    <p><strong>Community bug reports and feature requests:</strong> use public GitHub Issues; response is best effort. <strong>Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:</strong> use the support email; paid or SLA work is agreed in writing first. <strong>Security vulnerabilities:</strong> follow <code>SECURITY.md</code> and do not send exploit details or secrets to the support email.</p>
+  </div>
+  <pre id="support-preview" class="support-preview" tabindex="0"></pre>
+  <p id="support-status" class="status" role="status"></p>
+  <div class="support-actions">
+    <a id="support-mailto" class="button" href="#" hidden rel="noopener noreferrer">Open email app</a>
+    <button id="support-copy" class="ghost" type="button">Copy support email &amp; template</button>
   </div>
 </dialog>
 
@@ -936,6 +964,6 @@
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.2.2m"></script>
+<script src="/assets/app.js?v=3.2.2n"></script>
 </body>
 </html>
