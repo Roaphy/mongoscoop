@@ -257,7 +257,7 @@
           <button id="run" class="primary big" type="button">Run and make the file</button>
           <button id="run-cancel" class="danger ghost hidden" type="button">Cancel run</button>
         </div>
-        <div class="row wrap schedule-row" id="run-schedule-row">
+        <div class="row wrap schedule-row">
           <span class="hint">Schedule for later</span>
           <input id="run-schedule-at" type="datetime-local" aria-label="Run at" />
           <select id="run-schedule-repeat" aria-label="Repeat">
@@ -269,7 +269,7 @@
           </select>
           <button id="run-schedule" class="ghost" type="button">Schedule run</button>
         </div>
-        <p class="hint" id="run-schedule-hint">A scheduled run starts by itself at that time in your browser time zone. Pick Once, Hourly, Daily, Weekly or Monthly. It waits in the same queue as a manual run, and its file lands in History.</p>
+        <p class="hint">A scheduled run starts by itself at that time in your browser time zone. Pick Once, Hourly, Daily, Weekly or Monthly. It waits in the same queue as a manual run, and its file lands in History.</p>
         <p class="hint">An Excel file keeps the type of every value: a code like <strong>007</strong> stays 007, and a long number like <strong>13200001620261100021</strong> keeps every digit, and a search in Excel finds the value itself. A CSV file holds plain text only, for another tool.</p>
         <p class="hint">A script that uses <strong>print</strong> instead of <strong>emit</strong> gets a column per printed value, and its first line gives the column names.</p>
         <p id="run-status" class="status"></p>
@@ -437,7 +437,7 @@
         </div>
       </section>
 
-      <section class="card" id="schedules-card">
+      <section class="card">
         <header class="card-head">
           <h3>Scheduled runs</h3>
           <span class="hint">they run by themselves and land in the history above</span>
