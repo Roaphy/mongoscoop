@@ -98,15 +98,13 @@ exit 0
 * Fri Dec 25 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.2-1
 - Security: an administrator password reset revokes active sessions (#115);
   the mongosh tarball checksum is pinned and verified (#116); the read-only
-  guard is hardened against Node built-ins and escapes (#114); Kubernetes
-  images are pinned by digest and the init container runs non-root without
-  capabilities (#118).
+  guard is hardened against Node built-ins, escapes and global constructor
+  access (#114); Kubernetes images are pinned by digest and the init
+  container runs non-root without capabilities (#118).
 - New: optional per-connection SSH jump host tunnels with host-key
   verification, sealed SSH secrets and loopback-only SOCKS5 proxying. Every
   run, connection test, browse and explain goes through the tunnel with no
   direct fallback (#65).
-- New: read-only query plan checks on Shape searches with a warning for heavy
-  scans, server-confirmed run starts and copy-only index suggestions (#60).
 - New: built-in HTTPS with --tls and config, reverse-proxy guidance, and
   Secure cookies that follow the forwarded protocol (#10).
 - New: optional bounded streaming exports (exports.streaming, off by default)
@@ -114,8 +112,20 @@ exit 0
   stream CSV and XLSX files; false is the kill switch (#11).
 - New: /readyz readiness endpoint for Kubernetes while /healthz stays liveness
   (#117).
+- Changed: the page uses one forest-green design system for its controls,
+  with 36px fields and buttons, stronger contrast, visible keyboard focus
+  rings, no clipped text at the right edge, and a policy flag for the
+  enforced read-only setting that is distinct from a disabled control.
+- Changed: Data sources and History have search, filter and count toolbars,
+  each row has one actions menu, and the Run result and History use one
+  direct Download button for the chosen Excel or CSV file.
+- Changed: the Check plan buttons, plan card and plan warning setting are
+  removed, so Shape and Summarize go directly from preview to export.
 - CI: the container workflow publishes container-image.txt with the version
-  and image digest beside the release assets.
+  and image digest beside the release assets, sets GH_REPO for the digest
+  job, and the Kubernetes manifest pins the 3.2.2 image digest.
+- Docs: the README describes the direct Download button and removes the plan
+  check section.
 
 * Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.1-1
 - Changed: run timeout and retries are set by the administrator in Settings.
