@@ -264,6 +264,14 @@ MongoDB has no schema to read, so a person who knows tables opens a collection a
 
 It only reads. The shape script uses count, find and `$sample`, and it never writes. It uses the same job queue as an export, so it waits for a free worker and can be cancelled like a run. It uses no model and no outside service. It is a sample: a rare field can be absent from one read, so press **Read shape** again for another.
 
+### Check the query plan
+
+Search and Summarize each have a **Check plan** action before **Use in Export**. It runs `explain("executionStats")` through the read-only guard, the job queue and a short time limit. The page shows the winning plan stages, the index used, documents examined, keys examined, rows returned and execution time. Raw plan JSON stays in a collapsed **Technical details** block.
+
+A collection scan (`COLLSCAN`), a blocking sort (`SORT`), a plan that examined more documents than the administrator's threshold (default 100,000; **Settings → Plan warning docs examined**, `0` turns the count warning off), or a missing or stale plan shows a warning in the confirmation before **Run and make the file**. You can still confirm and run. A plan becomes stale when the collection, filter, sort, limit or summary pipeline changes.
+
+When a plan shows a collection scan or blocking sort, the page shows a suggested `createIndex` command with a **Copy** button. mongoscoop never runs it; run it yourself only after review. A saved script made from Shape keeps its structured query descriptor, so **Check plan** still works when you open it later. Free-form JavaScript scripts show "Plan not available for this script" and run normally without a plan gate.
+
 ## History
 
 **History** keeps the last 25 runs, each with its own **Delete**. **Delete empty runs** and **Clear history** both ask first. Every run has a **Download** menu with Excel (or CSV), and History shows its column count and duration. An administrator sees every account's runs. A **Delete** there removes the run, and its file, for its owner too.
