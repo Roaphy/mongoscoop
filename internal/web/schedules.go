@@ -338,10 +338,16 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleScheduleSave adds a run that starts by itself at the chosen time and
-// then follows the same job queue and history as a manual run.
+// then follows the same job queue and history as a manual run. Only central
+// administrators may create or change schedules.
 func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can schedule runs")
 		return
 	}
 	var body struct {
@@ -366,7 +372,6 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the run label is at most 120 characters")
 		return
 	}
-	me := viewerOf(r)
 	conn, _, ok := s.connection(body.ConnectionID)
 	if !ok || !canUseConnection(me, conn) {
 		writeError(w, http.StatusNotFound, "pick a connection first")
@@ -448,10 +453,16 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "schedule": scheduleView(rec)})
 }
 
-// handleScheduleCancel removes a scheduled run that has not started yet.
+// handleScheduleCancel removes a scheduled run that has not started yet. Only
+// central administrators may cancel or change schedules.
 func (s *Server) handleScheduleCancel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
+		return
+	}
+	me := viewerOf(r)
+	if !me.isAdmin() {
+		writeError(w, http.StatusForbidden, "only an administrator can cancel scheduled runs")
 		return
 	}
 	var body struct {
@@ -465,8 +476,7 @@ func (s *Server) handleScheduleCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `say which scheduled run to cancel: {"id":"..."}`)
 		return
 	}
-	me := viewerOf(r)
-	rec, ok, err := s.schedules.removeFor(id, me.Username, me.isAdmin())
+	rec, ok, err := s.schedules.removeFor(id, me.Username, true)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot cancel the scheduled run: "+err.Error())
 		return
