@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
+	"github.com/Roaphy/mongoscoop/internal/connect"
 	"github.com/Roaphy/mongoscoop/internal/mongosh"
 )
 
@@ -511,8 +512,7 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "plan not available for this script")
 		return
 	}
-	uri, err := conn.URI()
-	if err != nil {
+	if _, err := conn.URI(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -560,7 +560,20 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 	s.jobs.setPhase(jb, "running", 0)
 
 	started := time.Now()
+	uri, release, openErr := connect.MongoURI(ctx, conn, bin)
+	if openErr != nil {
+		raw := openErr.Error()
+		payload := withHelp(map[string]any{
+			"ok":          false,
+			"error":       raw,
+			"job_id":      jb.ID,
+			"duration_ms": time.Since(started).Milliseconds(),
+		}, raw)
+		writeJSON(w, http.StatusOK, payload)
+		return
+	}
 	out, runErr := mongosh.Runner{Bin: bin, ReadOnly: conn.ReadOnly}.RunText(ctx, uri, script, mongosh.TextAuto)
+	release()
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
 		if cancelled {
