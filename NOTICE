@@ -1,0 +1,28 @@
+mongoscoop
+Copyright 2026 Roaphy
+
+This product includes software developed by Roaphy
+(https://github.com/Roaphy/mongoscoop).
+
+Third-party components
+----------------------
+
+Go standard library and golang.org/x/crypto v0.62.0
+Copyright 2009 The Go Authors.
+Licensed under the BSD 3-Clause License.
+Source: https://cs.opensource.google/go/x/crypto
+
+MongoDB Shell (mongosh) 2.5.0
+MongoDB Shell is developed by MongoDB, Inc. and distributed under the
+Apache License, Version 2.0.
+mongosh is a separate program, not part of the mongoscoop source tree.
+It is installed separately by the user or package manager, or included in
+the mongoscoop container image built from the pinned upstream release.
+Source: https://github.com/mongodb-js/mongosh
+
+The container image is built on Debian bookworm-slim and includes mongosh
+from the pinned upstream release. Debian packages and mongosh carry their
+own license information in the image and package metadata.
+
+MongoDB and mongosh are trademarks of MongoDB, Inc. Use of these names does
+not imply endorsement by MongoDB, Inc.
