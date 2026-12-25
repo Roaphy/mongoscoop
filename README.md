@@ -89,7 +89,9 @@ The image seeds its writable config from `/etc/mongoscoop/config.json` on first 
 
 ### Kubernetes
 
-`deploy/kubernetes` has a Deployment, Service, ConfigMap, Secret, PVC and kustomization. The ConfigMap seeds `/etc/mongoscoop/config.json`; an init container copies it to the writable data folder. The Secret is projected into private files with mode 0600 inside the pod, and the container reads the login and metrics tokens through `MONGOSCOOP_TOKEN_FILE` and `MONGOSCOOP_METRICS_TOKEN_FILE`. Replace the placeholder values in `secret.yaml` first:
+`deploy/kubernetes` has a Deployment, Service, ConfigMap, Secret, PVC and kustomization. Both images are pinned by full digest (no mutable tag): the busybox init image and the mongoscoop image. The ConfigMap seeds `/etc/mongoscoop/config.json`; a non-root init container copies it to the writable data folder. The Secret is projected into private files with mode 0600 inside the pod, and the container reads the login and metrics tokens through `MONGOSCOOP_TOKEN_FILE` and `MONGOSCOOP_METRICS_TOKEN_FILE`. Replace the placeholder values in `secret.yaml` first:
+
+Each release attaches `container-image.txt` to the GitHub release with `MONGOSCOOP_VERSION` and `MONGOSCOOP_IMAGE` (the exact multi-arch digest). To update the manifest, replace the `image:` line in `deploy/kubernetes/deployment.yaml` with that `MONGOSCOOP_IMAGE` value; the test suite rejects any mutable tag in `deploy/kubernetes`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop@<digest> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 
 ```bash
 kubectl apply -k deploy/kubernetes
