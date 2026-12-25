@@ -57,6 +57,7 @@ Phase 1: Production readiness currently has no open issues. Issues `#16`, `#18`,
 - Sign off every commit with `git commit -s`. The sign-off certifies the Developer Certificate of Origin 1.1: you have the right to submit the work under the project license. No DCO bot is configured at present; maintainers check this manually.
 - Keep existing copyright and license notices. Do not add third-party code unless its license is compatible with Apache-2.0, and update `NOTICE` when required.
 - If you use an AI assistant, you remain responsible for the change and for its tests. Keep `Co-Authored-By` trailers accurate, and never put credentials, customer data or private source data into a prompt or commit.
+- AI assistants and tools are not copyright holders. The relicensing audit recorded Freebuff as an AI assistant/tool in 24 `Co-authored-by` trailers; do not list Freebuff or any other AI tool as a copyright owner in source headers, `NOTICE`, or package metadata.
 - Use clear, direct language in issues, docs and PRs. Write in English unless a maintainer asks otherwise.
 
 ## License and contributions
