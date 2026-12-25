@@ -96,6 +96,8 @@ kubectl apply -k deploy/kubernetes
 kubectl port-forward svc/mongoscoop 8787:8787
 ```
 
+The readiness probe calls `/readyz`, which checks that the data folder exists and is writable before Kubernetes sends traffic to the pod. The liveness probe still calls `/healthz`, which checks `mongosh`, the data folder and the port; a failed liveness probe restarts the pod.
+
 ### Host config and secret files
 
 On a host, mongoscoop reads `/etc/mongoscoop/config.json` when it exists (or `MONGOSCOOP_CONFIG` / `--config`). Runtime secrets can be kept in files owned by the service account with mode 0600: set `MONGOSCOOP_TOKEN_FILE` or `MONGOSCOOP_METRICS_TOKEN_FILE` instead of putting the value in the environment or command line. A secret file that other users can read is refused with a clear error. The `secret.key`, `audit.key`, `config.json`, backups and run files are all stored with mode 0600.

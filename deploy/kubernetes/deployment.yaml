@@ -75,7 +75,7 @@ spec:
               drop: ["ALL"]
           readinessProbe:
             exec:
-              command: ["curl", "-fsS", "http://127.0.0.1:9091/healthz"]
+              command: ["curl", "-fsS", "http://127.0.0.1:9091/readyz"]
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
