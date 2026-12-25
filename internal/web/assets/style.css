@@ -1,3 +1,19 @@
+/*
+ * Copyright 2026 Roaphy
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 :root {
   /* Surfaces and text */
   --bg: #f4f6f9;
@@ -891,49 +907,142 @@ textarea.code {
 .columns-actions { margin-top: 12px; }
 .columns-actions .status { margin: 0; }
 
+/* Support dialog: fixed header and footer around one internal scroll area, so
+   the dialog never clips at the top or bottom of a small viewport. */
 .support-dialog {
   width: min(680px, calc(100vw - 32px));
-  max-height: min(88vh, 760px);
-  padding: 20px;
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 12px;
   background: var(--card);
   color: var(--ink);
   box-shadow: 0 18px 48px rgba(16, 34, 28, .22);
+  overflow: hidden;
+}
+.support-dialog[open] {
+  display: flex;
+  flex-direction: column;
 }
 .support-dialog::backdrop { background: rgba(15, 28, 24, .38); }
-.support-dialog-head, .support-actions {
+.support-dialog-header {
+  flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
 }
-.support-dialog-head h3 { margin: 0; }
-.support-dialog-head .hint { margin: 4px 0 0; }
+.support-dialog-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.support-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+.support-close:hover {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+.support-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 18px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.support-lead { margin: 0; }
 .support-note {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid #cfe8dd;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   background: var(--accent-soft);
   font-size: 13px;
 }
 .support-note p { margin: 0; }
+.support-preview-label {
+  display: block;
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
 .support-preview {
-  margin: 14px 0 0;
+  display: block;
+  width: 100%;
+  height: clamp(180px, 30vh, 300px);
+  min-height: 120px;
+  max-height: 45vh;
+  margin: 0;
   padding: 12px;
-  max-height: 260px;
-  overflow: auto;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--control-radius-sm);
   background: var(--surface-subtle);
   color: var(--ink);
   font: 12.5px/1.55 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   white-space: pre-wrap;
+  overflow: auto;
   overflow-wrap: anywhere;
+  resize: vertical;
 }
-.support-actions { align-items: center; justify-content: flex-start; margin-top: 14px; }
+.support-preview-hint { margin: 8px 0 0; }
+.support-dialog-body .status { margin: 10px 0 0; }
+.support-dialog-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.support-dialog-footer .button,
+.support-dialog-footer button {
+  min-height: var(--control-height);
+  height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+.support-dialog :where(button, a, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  .support-dialog-header, .support-dialog-body, .support-dialog-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .support-dialog-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .support-dialog-footer > * { width: 100%; }
+}
 
 .pill {
   background: #2f6d57;
@@ -1116,6 +1225,7 @@ footer code { font-size: 12px; }
   text-underline-offset: 2px;
 }
 .footer-link:hover { color: var(--accent-hover); background: transparent; }
+.footer-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* Sign-in: the same card as the password dialog, on its own page, so nobody
    meets a browser pop-up. */

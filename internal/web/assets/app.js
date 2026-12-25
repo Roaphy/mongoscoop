@@ -1,3 +1,17 @@
+// Copyright 2026 Roaphy
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 "use strict";
 
 const EXAMPLE = [
@@ -51,6 +65,8 @@ const byId = (id) => document.getElementById(id);
 
 const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";
 const SUPPORT_SUBJECT = "[MongoScoop Support]";
+let supportReturnFocus = null;
+let supportPointerDownTarget = null;
 
 function supportOneLine(value, max) {
   return String(value || "")
@@ -104,27 +120,67 @@ function supportMailtoHref() {
 
 function renderSupport() {
   const disabled = Boolean(state.settings.disableExternalLinks);
-  byId("support-entry").classList.toggle("hidden", disabled);
+  const entry = byId("support-entry");
+  if (entry) entry.classList.toggle("hidden", disabled);
   const link = byId("support-mailto");
+  const preview = byId("support-preview");
   if (disabled) {
-    link.removeAttribute("href");
-    link.hidden = true;
-    link.classList.add("hidden");
+    if (link) {
+      link.removeAttribute("href");
+      link.hidden = true;
+      link.classList.add("hidden");
+    }
+    const dialog = byId("support-dialog");
+    if (dialog && dialog.hasAttribute("open")) closeSupport();
     return;
   }
-  byId("support-preview").textContent = supportCopyText();
-  link.href = supportMailtoHref();
-  link.hidden = false;
-  link.classList.remove("hidden");
+  if (preview) preview.value = supportCopyText();
+  if (link) {
+    link.href = supportMailtoHref();
+    link.hidden = false;
+    link.classList.remove("hidden");
+  }
+}
+
+function supportFocusableItems(dialog) {
+  const selector = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(dialog.querySelectorAll(selector)).filter((item) =>
+    !item.hidden && !item.classList.contains("hidden") && item.getClientRects().length > 0
+  );
+}
+
+function restoreSupportFocus() {
+  const target = supportReturnFocus;
+  supportReturnFocus = null;
+  if (target && target.isConnected && typeof target.focus === "function") target.focus();
+}
+
+function closeSupport() {
+  const dialog = byId("support-dialog");
+  if (!dialog || !dialog.hasAttribute("open")) return;
+  if (typeof dialog.close === "function") dialog.close();
+  else {
+    dialog.removeAttribute("open");
+    restoreSupportFocus();
+  }
 }
 
 function openSupport() {
   renderSupport();
   if (state.settings.disableExternalLinks) return;
   const dialog = byId("support-dialog");
-  if (dialog.open) return;
+  if (!dialog || dialog.hasAttribute("open")) return;
+  const active = document.activeElement;
+  supportReturnFocus = active && typeof active.focus === "function" ? active : null;
+  supportPointerDownTarget = null;
+  const body = byId("support-dialog-body");
+  if (body) body.scrollTop = 0;
+  const status = byId("support-status");
+  if (status) status.textContent = "";
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
+  const close = byId("support-close");
+  if (close) close.focus();
 }
 
 // A timed lock opens by itself on the server. The page must learn of it
@@ -3494,15 +3550,53 @@ byId("audit-clear").addEventListener("click", async (event) => {
   }
 });
 
+const supportDialog = byId("support-dialog");
 byId("support-open").addEventListener("click", openSupport);
-byId("support-close").addEventListener("click", () => {
-  const dialog = byId("support-dialog");
-  if (typeof dialog.close === "function") dialog.close();
-  else dialog.removeAttribute("open");
-});
+byId("support-close").addEventListener("click", closeSupport);
 byId("support-copy").addEventListener("click", () =>
   copyText(supportCopyText(), byId("support-copy"), byId("support-preview"))
 );
+supportDialog.addEventListener("close", restoreSupportFocus);
+supportDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeSupport();
+});
+supportDialog.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeSupport();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const items = supportFocusableItems(supportDialog);
+  if (items.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !supportDialog.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || !supportDialog.contains(active))) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+supportDialog.addEventListener("pointerdown", (event) => {
+  supportPointerDownTarget = event.target;
+});
+supportDialog.addEventListener("click", (event) => {
+  const downTarget = supportPointerDownTarget;
+  supportPointerDownTarget = null;
+  if (event.target !== supportDialog) return;
+  // A text drag that started inside the dialog must not dismiss it.
+  if (downTarget && downTarget !== supportDialog) return;
+  const selection = window.getSelection ? window.getSelection() : null;
+  if (selection && !selection.isCollapsed && String(selection).trim() !== "") return;
+  closeSupport();
+});
 
 byId("settings-backup").addEventListener("click", async () => {
   const status = byId("backup-status");

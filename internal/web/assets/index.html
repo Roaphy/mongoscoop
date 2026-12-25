@@ -1,4 +1,20 @@
 <!doctype html>
+<!--
+  Copyright 2026 Roaphy
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -923,23 +939,25 @@
   </div>
 </dialog>
 
-<dialog id="support-dialog" class="support-dialog" aria-labelledby="support-title">
-  <div class="support-dialog-head">
-    <div>
-      <h3 id="support-title">Support</h3>
-      <p class="hint">Review the message before your email app opens. It contains no passwords, tokens, connection strings, account names, or server addresses.</p>
+<dialog id="support-dialog" class="support-dialog" aria-labelledby="support-title" aria-describedby="support-lead">
+  <header class="support-dialog-header">
+    <h2 id="support-title">Support</h2>
+    <button id="support-close" class="support-close" type="button" aria-label="Close support dialog" title="Close">&times;</button>
+  </header>
+  <div id="support-dialog-body" class="support-dialog-body">
+    <p id="support-lead" class="hint support-lead">Review the message before your email app opens. It contains no passwords, tokens, connection strings, account names, or server addresses.</p>
+    <div class="support-note" role="note">
+      <p><strong>Community bug reports and feature requests:</strong> use public GitHub Issues; response is best effort. <strong>Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:</strong> use the support email; paid or SLA work is agreed in writing first. <strong>Security vulnerabilities:</strong> follow <code>SECURITY.md</code> and do not send exploit details or secrets to the support email.</p>
     </div>
-    <button id="support-close" class="mini ghost" type="button" aria-label="Close support dialog">Close</button>
+    <label class="support-preview-label" for="support-preview">Email template</label>
+    <textarea id="support-preview" class="support-preview" rows="10" readonly spellcheck="false" aria-describedby="support-preview-hint"></textarea>
+    <p id="support-preview-hint" class="hint support-preview-hint">Use Open email app or copy the message if your browser has no mail handler.</p>
+    <p id="support-status" class="status" role="status"></p>
   </div>
-  <div class="support-note">
-    <p><strong>Community bug reports and feature requests:</strong> use public GitHub Issues; response is best effort. <strong>Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:</strong> use the support email; paid or SLA work is agreed in writing first. <strong>Security vulnerabilities:</strong> follow <code>SECURITY.md</code> and do not send exploit details or secrets to the support email.</p>
-  </div>
-  <pre id="support-preview" class="support-preview" tabindex="0"></pre>
-  <p id="support-status" class="status" role="status"></p>
-  <div class="support-actions">
-    <a id="support-mailto" class="button" href="#" hidden rel="noopener noreferrer">Open email app</a>
+  <footer class="support-dialog-footer">
     <button id="support-copy" class="ghost" type="button">Copy support email &amp; template</button>
-  </div>
+    <a id="support-mailto" class="button primary" href="#" hidden rel="noopener noreferrer">Open email app</a>
+  </footer>
 </dialog>
 
 <div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
