@@ -37,6 +37,7 @@ const state = {
     signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
     timeoutSeconds: 300,
     maxWorkers: 1, queueLimit: 4, maxQueueWaitSeconds: 60, maxPerUser: 1,
+    explainThreshold: 100000,
     companyName: "", helpEmail: ""
   },
   audit: [],
@@ -45,6 +46,10 @@ const state = {
   mustChange: false
 };
 const editing = { connectionId: "", scriptId: "", username: "", group: "" };
+// The structured Shape descriptor of the script in the Script box, when it has
+// one. A free-form script has none and is never stopped by a plan warning.
+let scriptPlanDescriptor = null;
+const planState = { checkedKey: "", fingerprint: "", result: null, seq: 0, busy: false };
 
 const byId = (id) => document.getElementById(id);
 
@@ -472,6 +477,7 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
+    explainThreshold: Number.isFinite(data.explain_threshold) ? data.explain_threshold : 100000,
     auditForwardEnabled: Boolean(data.audit_forward_enabled),
     auditSyslogAddr: data.audit_syslog_addr || "",
     auditSyslogTLS: Boolean(data.audit_syslog_tls),
@@ -533,6 +539,7 @@ async function loadState(connectionId, scriptId) {
   renderLastBackup();
   renderAudit();
   updateTarget();
+  updatePlanNote();
   const auditReadOnShow = booted && state.view === "activity";
   showView(state.view);
   booted = true;
@@ -985,6 +992,8 @@ function fillScript(id) {
   const script = state.scripts.find((s) => s.id === id);
   byId("script-name").value = script ? script.name : "";
   byId("script-code").value = script ? script.code : (state.scripts.length ? "" : EXAMPLE);
+  scriptPlanDescriptor = script && script.plan_descriptor ? script.plan_descriptor : null;
+  resetPlanState();
 }
 
 function updateTarget() {
@@ -2275,6 +2284,7 @@ function renderSettings() {
   byId("settings-runs").value = String(settings.keepRuns);
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
+  byId("settings-explain-threshold").value = String(settings.explainThreshold);
   byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
   byId("settings-max-timeout").value = String(settings.maxTimeoutSeconds || 3600);
   byId("settings-retry").checked = !settings.retryDisabled;
@@ -2760,6 +2770,14 @@ byId("script-new").addEventListener("click", () => {
 });
 
 byId("script-name").addEventListener("input", updateTarget);
+byId("script-code").addEventListener("input", () => {
+  if (scriptPlanDescriptor) {
+    scriptPlanDescriptor = null;
+    resetPlanState();
+  } else {
+    updatePlanNote();
+  }
+});
 
 byId("script-save").addEventListener("click", async () => {
   const name = byId("script-name").value.trim();
@@ -2782,7 +2800,7 @@ byId("script-save").addEventListener("click", async () => {
     if (!window.confirm("Overwrite “" + savedName + "”? The saved code will be replaced.")) return;
   }
   try {
-    const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value });
+    const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value, plan_descriptor: scriptPlanDescriptor || null });
     await loadState(editing.connectionId, answer.id);
     setStatus(byId("script-status"), "Script saved.", "good");
   } catch (error) {
@@ -3039,8 +3057,13 @@ byId("run").addEventListener("click", async () => {
   }
   const scriptName = byId("script-name").value.trim();
   const connection = currentConnection();
-  const question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
+  const gate = runPlanGate();
+  let question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
     (connection ? connection.name : "this data source") + "?\n\nAre you sure you want to proceed?";
+  if (gate.descriptor && gate.warnings.length) {
+    question += "\n\nQuery plan warning:\n- " + gate.warnings.join("\n- ") +
+      "\n\nPress OK to run anyway, or Cancel to go back and check the plan.";
+  }
   if (!window.confirm(question)) return;
   runInFlight = true;
   setBusy(true);
@@ -3063,6 +3086,10 @@ byId("run").addEventListener("click", async () => {
       // Ask for the job id at once; the page polls the job for progress.
       async: true
     };
+    if (gate.descriptor) {
+      runBody.plan_descriptor = gate.descriptor;
+      runBody.plan_confirmed = true;
+    }
     const first = await api("/api/run", runBody);
     const result = first.accepted && first.job_id
       ? await waitForJobResult(first.job_id)
@@ -3130,6 +3157,7 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-runs", 0, 1000, "The runs kept"),
     wholeNumber("settings-preview", 0, 5000, "The preview rows"),
     wholeNumber("settings-maxrows", 0, 10000000, "The row limit"),
+    wholeNumber("settings-explain-threshold", 0, 10000000, "The plan warning threshold"),
     wholeNumber("settings-workers", 1, 16, "The workers"),
     wholeNumber("settings-queue", 1, 100, "The queue limit"),
     wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
@@ -3144,7 +3172,7 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, explainThreshold, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
   if (maxTimeout < timeout) {
     setStatus(status, "The maximum run timeout must be at least the default run timeout.", "bad");
     return;
@@ -3159,6 +3187,7 @@ byId("settings-save").addEventListener("click", async () => {
       keep_runs: runs,
       preview_rows: preview,
       max_rows: maxRows,
+      explain_threshold: explainThreshold,
       timeout_seconds: timeout,
       max_timeout_seconds: maxTimeout,
       retry_disabled: !byId("settings-retry").checked,
@@ -3960,6 +3989,7 @@ function filterScript() {
 
 function updateFilterCode() {
   byId("filter-code").textContent = shapeState.data ? filterScript() : "";
+  updatePlanNote();
 }
 
 function useFilterInExport() {
@@ -3968,6 +3998,8 @@ function useFilterInExport() {
   editing.scriptId = "";
   byId("script-select").value = "";
   byId("script-name").value = shapeState.data.collection + " — search";
+  scriptPlanDescriptor = searchPlanDescriptor();
+  resetPlanState();
   syncScriptShare();
   updateTarget();
   byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4308,6 +4340,7 @@ function summaryChanged() {
   clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
   summaryState.configError = false;
   summaryUpdateFilterCount();
+  updatePlanNote();
   scheduleSummaryScript();
 }
 
@@ -4481,6 +4514,8 @@ function useSummaryInExport() {
   editing.scriptId = "";
   byId("script-select").value = "";
   byId("script-name").value = shapeState.data.collection + " — summary";
+  scriptPlanDescriptor = summaryPlanDescriptor();
+  resetPlanState();
   syncScriptShare();
   updateTarget();
   byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4558,7 +4593,247 @@ byId("filter-sort-dir").addEventListener("change", (event) => {
   updateFilterCode();
 });
 byId("filter-use").addEventListener("click", useFilterInExport);
-byId("conn-select").addEventListener("change", loadShapeDatabases);
+byId("conn-select").addEventListener("change", () => {
+  resetPlanState();
+  loadShapeDatabases();
+});
+
+// --- query plan check -------------------------------------------------
+
+// The active Search conditions as a structured filter list. This is the same
+// set the Shape search script writes into find().
+function activePlanFilters() {
+  const filters = [];
+  for (const row of shapeState.rows) {
+    const field = shapeField(row.path);
+    if (!field || field.kind === "object") continue;
+    if (row.operator !== "empty" && row.operator !== "not" && !row.value) continue;
+    filters.push({ path: row.path, kind: field.kind, operator: row.operator, value: row.value || "" });
+  }
+  return filters;
+}
+
+function searchPlanDescriptor() {
+  const shape = shapeState.data;
+  if (!shape) return null;
+  return {
+    kind: "search",
+    database: shape.database,
+    collection: shape.collection,
+    filters: activePlanFilters(),
+    join: byId("filter-join").value || "$and",
+    sort_path: shapeState.sort.path || "",
+    sort_dir: shapeState.sort.path ? shapeState.sort.dir : 0,
+    limit: Number(shapeState.limit) || 0
+  };
+}
+
+function summaryPlanDescriptor() {
+  if (!shapeState.data) return null;
+  const spec = summarySpecForRequest();
+  return { kind: "summary", database: spec.database, collection: spec.collection, summary: spec };
+}
+
+function currentPlanDescriptor() {
+  return scriptPlanDescriptor || null;
+}
+
+function updatePlanNote() {
+  const note = byId("plan-note");
+  if (!note) return;
+  const descriptor = currentPlanDescriptor();
+  if (descriptor) {
+    const key = JSON.stringify(descriptor);
+    if (planState.result && planState.checkedKey === key) {
+      note.textContent = "Plan checked for the current query.";
+    } else if (planState.result) {
+      note.textContent = "The query changed since the last plan check. Check the plan again.";
+    } else {
+      note.textContent = "Check the plan before running this Shape query. You can still run and confirm.";
+    }
+  } else if (planState.result) {
+    note.textContent = "Plan checked for the Shape query. Use it in Export to run that query.";
+  } else {
+    note.textContent = "Plan not available for this script. Free-form scripts run normally.";
+  }
+}
+
+function resetPlanState() {
+  planState.seq++;
+  planState.checkedKey = "";
+  planState.fingerprint = "";
+  planState.result = null;
+  planState.busy = false;
+  const result = byId("plan-result");
+  if (result) result.classList.add("hidden");
+  const facts = byId("plan-facts");
+  if (facts) facts.replaceChildren();
+  const warnings = byId("plan-warnings");
+  if (warnings) warnings.replaceChildren();
+  const suggestionWrap = byId("plan-suggestion-wrap");
+  if (suggestionWrap) suggestionWrap.classList.add("hidden");
+  const suggestion = byId("plan-suggestion");
+  if (suggestion) suggestion.textContent = "";
+  const raw = byId("plan-raw");
+  if (raw) raw.textContent = "";
+  const status = byId("plan-status");
+  if (status) setStatus(status, "");
+  const details = byId("plan-error-details");
+  if (details) clearHelpDetails(details, byId("plan-error"));
+  updatePlanNote();
+}
+
+function appendPlanFact(label, value) {
+  const item = document.createElement("div");
+  item.className = "plan-fact";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value;
+  item.append(name, content);
+  byId("plan-facts").append(item);
+}
+
+function formatPlanNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toLocaleString() : "0";
+}
+
+function renderPlanResult(plan) {
+  const box = byId("plan-result");
+  if (!box) return;
+  box.classList.remove("hidden");
+  byId("plan-facts").replaceChildren();
+  appendPlanFact("Winning plan", plan.winning_plan || "unknown");
+  appendPlanFact("Index used", plan.index_name || "none");
+  appendPlanFact("Documents examined", plan.stats_available ? formatPlanNumber(plan.docs_examined) : "not reported");
+  appendPlanFact("Keys examined", plan.stats_available ? formatPlanNumber(plan.keys_examined) : "not reported");
+  appendPlanFact("Rows returned", plan.stats_available ? formatPlanNumber(plan.rows_returned) : "not reported");
+  appendPlanFact("Execution time", plan.stats_available ? formatPlanNumber(plan.execution_time_ms) + " ms" : "not reported");
+  const warnings = Array.isArray(plan.warnings) ? plan.warnings : [];
+  const list = byId("plan-warnings");
+  list.replaceChildren();
+  for (const text of warnings) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    list.append(item);
+  }
+  const suggestionWrap = byId("plan-suggestion-wrap");
+  if (plan.index_suggestion) {
+    byId("plan-suggestion").textContent = plan.index_suggestion;
+    suggestionWrap.classList.remove("hidden");
+  } else {
+    byId("plan-suggestion").textContent = "";
+    suggestionWrap.classList.add("hidden");
+  }
+  byId("plan-raw").textContent = plan.raw_json || "";
+  byId("plan-raw-details").open = false;
+  setStatus(byId("plan-status"), warnings.length
+    ? "Plan checked with " + warnings.length + " warning" + (warnings.length === 1 ? "" : "s") + "."
+    : "Plan checked: no warnings.", warnings.length ? "warn" : "good");
+}
+
+async function checkPlan(descriptor) {
+  const status = byId("plan-status");
+  const connection = currentConnection();
+  if (!connection || !editing.connectionId) {
+    setStatus(status, "Pick a data source first.", "bad");
+    return null;
+  }
+  if (!descriptor) {
+    planState.result = null;
+    planState.checkedKey = "";
+    byId("plan-result").classList.add("hidden");
+    setStatus(status, "Plan not available for this script. Free-form scripts run normally.", "");
+    updatePlanNote();
+    return null;
+  }
+  const key = JSON.stringify(descriptor);
+  const seq = ++planState.seq;
+  planState.busy = true;
+  setStatus(status, "Checking the query plan…");
+  clearHelpDetails(byId("plan-error-details"), byId("plan-error"));
+  byId("plan-result").classList.add("hidden");
+  try {
+    const answer = await api("/api/explain", { connection_id: editing.connectionId, descriptor });
+    if (seq !== planState.seq) return null;
+    if (!answer || !answer.ok) {
+      planState.result = null;
+      planState.checkedKey = "";
+      const data = answer && answer.error ? answer : { error: "The plan check failed." };
+      showHelpAnswer(status, byId("plan-error-details"), byId("plan-error"), data, "Cannot check the query plan.");
+      updatePlanNote();
+      return null;
+    }
+    planState.result = answer.plan || null;
+    planState.fingerprint = answer.fingerprint || "";
+    planState.checkedKey = key;
+    if (planState.result) renderPlanResult(planState.result);
+    updatePlanNote();
+    return planState.result;
+  } catch (error) {
+    if (seq !== planState.seq) return null;
+    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
+    planState.result = null;
+    planState.checkedKey = "";
+    showHelpAnswer(status, byId("plan-error-details"), byId("plan-error"), data, "Cannot check the query plan.");
+    updatePlanNote();
+    return null;
+  } finally {
+    if (seq === planState.seq) planState.busy = false;
+  }
+}
+
+function checkCurrentPlan() {
+  return checkPlan(currentPlanDescriptor());
+}
+
+// runPlanGate never runs explain automatically. It compares the checked plan
+// with the current structured query and returns the warning text for the
+// confirmation step. Free-form scripts return no descriptor and no warning.
+function runPlanGate() {
+  const descriptor = currentPlanDescriptor();
+  if (!descriptor) return { descriptor: null, warnings: [] };
+  const key = JSON.stringify(descriptor);
+  if (!planState.result || planState.checkedKey !== key) {
+    return {
+      descriptor,
+      warnings: ["The query plan is missing or stale for the current query. Check the plan for an accurate warning."]
+    };
+  }
+  const plan = planState.result;
+  const warnings = (Array.isArray(plan.warnings) ? plan.warnings : [])
+    .filter((text) => !String(text).includes("warning threshold"));
+  const threshold = Number(state.settings.explainThreshold);
+  const docs = Number(plan.docs_examined) || 0;
+  if (threshold > 0 && docs > threshold) {
+    warnings.push("The plan examined " + docs.toLocaleString() +
+      " documents, over the warning threshold of " + threshold.toLocaleString() + ".");
+  }
+  return { descriptor, warnings };
+}
+
+byId("filter-plan").addEventListener("click", () => {
+  if (!shapeState.data) {
+    setShapeStatus("Read a shape first.", "bad");
+    return;
+  }
+  checkPlan(searchPlanDescriptor());
+  byId("plan-card").scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+byId("summary-plan").addEventListener("click", () => {
+  if (!shapeState.data) return;
+  if (!summaryState.groups.length || !summaryState.metrics.length) {
+    setStatus(byId("summary-status"), "Pick at least one group field and one metric first.", "bad");
+    return;
+  }
+  checkPlan(summaryPlanDescriptor());
+  byId("plan-card").scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+byId("run-plan-check").addEventListener("click", checkCurrentPlan);
+byId("plan-suggestion-copy").addEventListener("click", () => {
+  copyText(byId("plan-suggestion").textContent, byId("plan-suggestion-copy"), byId("plan-suggestion"));
+});
 
 // --- scheduled runs and the administrator dashboard --------------------
 
