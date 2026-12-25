@@ -49,8 +49,8 @@ func TestTheVersionIsTheSameEverywhere(t *testing.T) {
 
 	for _, page := range []string{"internal/web/assets/index.html", "internal/web/assets/login.html"} {
 		body := repoFile(t, page)
-		if count := strings.Count(body, "?v="+Version+"m"); count < 2 {
-			t.Errorf("%s asks for %d files at ?v=%sm, want the page and its stylesheet", page, count, Version)
+		if count := strings.Count(body, "?v="+Version+"n"); count < 2 {
+			t.Errorf("%s asks for %d files at ?v=%sn, want the page and its stylesheet", page, count, Version)
 		}
 	}
 

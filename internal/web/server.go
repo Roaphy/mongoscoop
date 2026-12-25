@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -489,6 +490,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
+	disableExternalLinks := s.cfg.DisableExternalLinks
 	weekStart := config.NormalizeWeekStart(s.cfg.WeekStart)
 	explainThreshold := s.cfg.ExplainThreshold
 	if explainThreshold < 0 {
@@ -585,6 +587,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":                  s.version,
+		"platform":                 runtime.GOOS + "/" + runtime.GOARCH,
+		"disable_external_links":   disableExternalLinks,
 		"username":                 me.Username,
 		"role":                     me.Role,
 		"my_groups":                me.Groups,

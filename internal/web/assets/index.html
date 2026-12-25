@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.2.2m" />
+<link rel="stylesheet" href="/assets/style.css?v=3.2.2n" />
 </head>
 <body>
 <header class="topbar">
@@ -894,6 +894,10 @@
     <span>mongoscoop</span>
     <span class="dot">&middot;</span>
     <span>every query runs through the real <code>mongosh</code> on this server</span>
+    <span id="support-entry" class="footer-entry hidden">
+      <span class="dot" aria-hidden="true">&middot;</span>
+      <button id="support-open" class="footer-link" type="button">Support</button>
+    </span>
   </footer>
   </main>
 </div>
@@ -912,6 +916,27 @@
     <button id="columns-save" class="primary" type="button">Save columns</button>
     <button id="columns-cancel" class="ghost" type="button">Cancel</button>
   </div>
+</dialog>
+
+<dialog id="support-dialog" class="support-dialog" aria-labelledby="support-title" aria-describedby="support-lead">
+  <header class="support-dialog-header">
+    <h2 id="support-title">Support</h2>
+    <button id="support-close" class="support-close" type="button" aria-label="Close support dialog" title="Close">&times;</button>
+  </header>
+  <div id="support-dialog-body" class="support-dialog-body">
+    <p id="support-lead" class="hint support-lead">Review the message before your email app opens. It contains no passwords, tokens, connection strings, account names, or server addresses.</p>
+    <div class="support-note" role="note">
+      <p><strong>Community bug reports and feature requests:</strong> use public GitHub Issues; response is best effort. <strong>Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:</strong> use the support email; paid or SLA work is agreed in writing first. <strong>Security vulnerabilities:</strong> follow <code>SECURITY.md</code> and do not send exploit details or secrets to the support email.</p>
+    </div>
+    <label class="support-preview-label" for="support-preview">Email template</label>
+    <textarea id="support-preview" class="support-preview" rows="10" readonly spellcheck="false" aria-describedby="support-preview-hint"></textarea>
+    <p id="support-preview-hint" class="hint support-preview-hint">Use Open email app or copy the message if your browser has no mail handler.</p>
+    <p id="support-status" class="status" role="status"></p>
+  </div>
+  <footer class="support-dialog-footer">
+    <button id="support-copy" class="ghost" type="button">Copy support email &amp; template</button>
+    <a id="support-mailto" class="button primary" href="#" hidden rel="noopener noreferrer">Open email app</a>
+  </footer>
 </dialog>
 
 <div id="password-gate" class="gate hidden" role="dialog" aria-modal="true" aria-labelledby="password-gate-title">
@@ -936,6 +961,6 @@
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.2.2m"></script>
+<script src="/assets/app.js?v=3.2.2n"></script>
 </body>
 </html>

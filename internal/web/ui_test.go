@@ -665,6 +665,147 @@ func TestThePasswordCardHasNoRule(t *testing.T) {
 	}
 }
 
+// The Support dialog has a fixed header and footer, an internal scroll body,
+// keyboard dismissal, focus restore, and the air-gap visibility flag. The
+// message template keeps its fixed recipient and sanitized diagnostics.
+func TestSupportModalUXAndAirGapUI(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+	style := boss.get(t, "/assets/style.css").Body.String()
+	login := signedOut(handler).get(t, "/login").Body.String()
+
+	for _, want := range []string{
+		`id="support-entry"`,
+		`id="support-open"`,
+		`id="support-dialog"`,
+		`class="support-dialog-header"`,
+		`<h2 id="support-title">Support</h2>`,
+		`id="support-close"`,
+		`aria-label="Close support dialog"`,
+		`&times;`,
+		`id="support-dialog-body"`,
+		`id="support-preview" class="support-preview"`,
+		`readonly`,
+		`class="support-dialog-footer"`,
+		`id="support-mailto" class="button primary"`,
+		`id="support-copy" class="ghost"`,
+		`Copy support email &amp; template`,
+		`Open email app`,
+		`Community bug reports and feature requests:`,
+		`Security vulnerabilities:`,
+		`href="/assets/style.css?v=3.2.2n"`,
+		`src="/assets/app.js?v=3.2.2n"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page is missing %s", want)
+		}
+	}
+	if strings.Contains(page, `class="support-dialog-head"`) {
+		t.Error("the old Support dialog header is still on the page")
+	}
+	if strings.Contains(page, `class="mini ghost" type="button" aria-label="Close support dialog"`) {
+		t.Error("the floating Close box is still in the Support dialog")
+	}
+	if strings.Contains(page, `<pre id="support-preview"`) {
+		t.Error("the Support template is still a pre block instead of a textarea")
+	}
+	if strings.Contains(page, "mailto:") {
+		t.Error("the page has a mailto link before the state and air-gap flag are loaded")
+	}
+	if !strings.Contains(login, `href="/assets/style.css?v=3.2.2n"`) {
+		t.Error("the sign-in page did not bump its stylesheet cache tag")
+	}
+
+	for _, want := range []string{
+		`const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";`,
+		`const SUPPORT_SUBJECT = "[MongoScoop Support]";`,
+		`function supportOneLine(value, max) {`,
+		`.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ")`,
+		`encodeURIComponent(supportOneLine(SUPPORT_SUBJECT, 120))`,
+		`encodeURIComponent(`,
+		`return "mailto:" + SUPPORT_EMAIL + "?subject=" + subject + "&body=" + body;`,
+		`state.platform = data.platform || "";`,
+		`disableExternalLinks: Boolean(data.disable_external_links),`,
+		`state.settings.disableExternalLinks`,
+		`link.removeAttribute("href")`,
+		`link.hidden = true;`,
+		`link.hidden = false;`,
+		`const entry = byId("support-entry");`,
+		`entry.classList.toggle("hidden", disabled);`,
+		`preview.value = supportCopyText();`,
+		`byId("support-copy").addEventListener("click", () =>`,
+		`copyText(supportCopyText(), byId("support-copy"), byId("support-preview"))`,
+		`dialog.showModal()`,
+		`supportFocusableItems(supportDialog)`,
+		`if (event.key === "Escape") {`,
+		`if (downTarget && downTarget !== supportDialog) return;`,
+		`supportDialog.addEventListener("pointerdown", (event) => {`,
+		`supportDialog.addEventListener("cancel", (event) => {`,
+		`supportDialog.addEventListener("close", restoreSupportFocus);`,
+		`restoreSupportFocus`,
+		`last.focus();`,
+		`first.focus();`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js is missing %s", want)
+		}
+	}
+
+	start := strings.Index(script, "function supportDiagnosticBody() {")
+	end := strings.Index(script[start:], "function supportCopyText() {")
+	if start < 0 || end < 0 {
+		t.Fatal("app.js has no support diagnostic template")
+	}
+	template := script[start : start+end]
+	for _, forbidden := range []string{
+		"state.me.username", "companyName", "helpEmail", "connection",
+		"chain.problem", "last_error", "auditForwarding",
+	} {
+		if strings.Contains(template, forbidden) {
+			t.Errorf("the support template includes non-allowed data: %s", forbidden)
+		}
+	}
+	supportStart := strings.Index(script, "const SUPPORT_EMAIL")
+	supportEnd := strings.Index(script[supportStart:], "let lockTimer")
+	if supportStart < 0 || supportEnd < 0 {
+		t.Fatal("app.js has no support helper block")
+	}
+	supportCode := script[supportStart : supportStart+supportEnd]
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML"} {
+		if strings.Contains(supportCode, forbidden) {
+			t.Errorf("the support code uses %s", forbidden)
+		}
+	}
+
+	for _, want := range []string{
+		`.support-dialog {`,
+		`max-height: calc(100vh - 48px);`,
+		`max-height: calc(100dvh - 48px);`,
+		`display: flex;`,
+		`flex-direction: column;`,
+		`overflow: hidden;`,
+		`.support-dialog[open]`,
+		`.support-dialog-header`,
+		`.support-close`,
+		`.support-dialog-body`,
+		`flex: 1 1 auto;`,
+		`min-height: 0;`,
+		`overflow-y: auto;`,
+		`.support-dialog-footer`,
+		`.support-dialog :where(button, a, textarea, [tabindex]):focus-visible`,
+		`outline: 2px solid var(--focus-ring);`,
+		`.support-note`,
+		`.support-preview`,
+		`.footer-link`,
+	} {
+		if !strings.Contains(style, want) {
+			t.Errorf("style.css is missing %s", want)
+		}
+	}
+}
+
 // The company name is the administrator's text, and it is escaped into the
 // sign-in page instead of becoming markup.
 func TestLoginPageEscapesTheCompanyName(t *testing.T) {

@@ -32,12 +32,13 @@ const state = {
   users: [],
   groups: [],
   version: "",
+  platform: "",
   settings: {
     idleMinutes: 5, keepDays: 30, keepRuns: 25, previewRows: 200,
     signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
     timeoutSeconds: 300,
     maxWorkers: 1, queueLimit: 4, maxQueueWaitSeconds: 60, maxPerUser: 1,
-    companyName: "", helpEmail: ""
+    companyName: "", helpEmail: "", disableExternalLinks: false
   },
   audit: [],
   view: VIEWS.includes(WANTED_VIEW) ? WANTED_VIEW : "export",
@@ -47,6 +48,126 @@ const state = {
 const editing = { connectionId: "", scriptId: "", username: "", group: "" };
 
 const byId = (id) => document.getElementById(id);
+
+const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";
+const SUPPORT_SUBJECT = "[MongoScoop Support]";
+let supportReturnFocus = null;
+let supportPointerDownTarget = null;
+
+function supportOneLine(value, max) {
+  return String(value || "")
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, " ")
+    .trim()
+    .slice(0, max) || "unknown";
+}
+
+function supportChainStatus() {
+  if (!state.me.isAdmin) return "not available (administrator only)";
+  if (!state.auditChain) return "not checked";
+  return state.auditChain.ok ? "verified" : "failed";
+}
+
+function supportDiagnosticBody() {
+  const version = state.version ? "v" + supportOneLine(state.version, 32) : "unknown";
+  return [
+    "Hello Mongo Scoop support,",
+    "",
+    "I need help with Mongo Scoop.",
+    "",
+    "App version: " + version,
+    "Server OS/arch: " + supportOneLine(state.platform, 40),
+    "Audit chain status: " + supportOneLine(supportChainStatus(), 64),
+    "",
+    "What I tried:",
+    "",
+    "What happened:",
+    ""
+  ].join("\n");
+}
+
+function supportCopyText() {
+  return [
+    "To: " + SUPPORT_EMAIL,
+    "Subject: " + SUPPORT_SUBJECT,
+    "",
+    supportDiagnosticBody()
+  ].join("\n");
+}
+
+function supportMailtoHref() {
+  const subject = encodeURIComponent(supportOneLine(SUPPORT_SUBJECT, 120));
+  const body = encodeURIComponent(
+    supportDiagnosticBody()
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+  );
+  return "mailto:" + SUPPORT_EMAIL + "?subject=" + subject + "&body=" + body;
+}
+
+function renderSupport() {
+  const disabled = Boolean(state.settings.disableExternalLinks);
+  const entry = byId("support-entry");
+  if (entry) entry.classList.toggle("hidden", disabled);
+  const link = byId("support-mailto");
+  const preview = byId("support-preview");
+  if (disabled) {
+    if (link) {
+      link.removeAttribute("href");
+      link.hidden = true;
+      link.classList.add("hidden");
+    }
+    const dialog = byId("support-dialog");
+    if (dialog && dialog.hasAttribute("open")) closeSupport();
+    return;
+  }
+  if (preview) preview.value = supportCopyText();
+  if (link) {
+    link.href = supportMailtoHref();
+    link.hidden = false;
+    link.classList.remove("hidden");
+  }
+}
+
+function supportFocusableItems(dialog) {
+  const selector = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(dialog.querySelectorAll(selector)).filter((item) =>
+    !item.hidden && !item.classList.contains("hidden") && item.getClientRects().length > 0
+  );
+}
+
+function restoreSupportFocus() {
+  const target = supportReturnFocus;
+  supportReturnFocus = null;
+  if (target && target.isConnected && typeof target.focus === "function") target.focus();
+}
+
+function closeSupport() {
+  const dialog = byId("support-dialog");
+  if (!dialog || !dialog.hasAttribute("open")) return;
+  if (typeof dialog.close === "function") dialog.close();
+  else {
+    dialog.removeAttribute("open");
+    restoreSupportFocus();
+  }
+}
+
+function openSupport() {
+  renderSupport();
+  if (state.settings.disableExternalLinks) return;
+  const dialog = byId("support-dialog");
+  if (!dialog || dialog.hasAttribute("open")) return;
+  const active = document.activeElement;
+  supportReturnFocus = active && typeof active.focus === "function" ? active : null;
+  supportPointerDownTarget = null;
+  const body = byId("support-dialog-body");
+  if (body) body.scrollTop = 0;
+  const status = byId("support-status");
+  if (status) status.textContent = "";
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+  const close = byId("support-close");
+  if (close) close.focus();
+}
 
 // A timed lock opens by itself on the server. The page must learn of it
 // without a reload: the tag and the Unlock now button would otherwise stay
@@ -463,6 +584,7 @@ async function loadState(connectionId, scriptId) {
   state.users = data.users || [];
   state.groups = data.groups || [];
   state.version = data.version || "";
+  state.platform = data.platform || "";
   state.lastBackup = data.last_backup || "";
   state.backups = Array.isArray(data.backups) ? data.backups : [];
   state.diagnostics = data.diagnostics || null;
@@ -494,6 +616,7 @@ async function loadState(connectionId, scriptId) {
     maxPerUser: Number.isFinite(data.max_per_user) && data.max_per_user > 0 ? data.max_per_user : 1,
     companyName: data.company_name || "",
     helpEmail: data.help_email || "",
+    disableExternalLinks: Boolean(data.disable_external_links),
     weekStart: ["monday", "sunday", "saturday"].includes(data.week_start) ? data.week_start : "monday"
   };
   applyCompanyName();
@@ -504,6 +627,7 @@ async function loadState(connectionId, scriptId) {
     isAdmin: Boolean(data.is_admin),
     createdAt: data.created_at || ""
   };
+  renderSupport();
 
   byId("version").textContent = state.version ? "v" + state.version : "";
 
@@ -3377,6 +3501,54 @@ byId("audit-clear").addEventListener("click", async (event) => {
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
+});
+
+const supportDialog = byId("support-dialog");
+byId("support-open").addEventListener("click", openSupport);
+byId("support-close").addEventListener("click", closeSupport);
+byId("support-copy").addEventListener("click", () =>
+  copyText(supportCopyText(), byId("support-copy"), byId("support-preview"))
+);
+supportDialog.addEventListener("close", restoreSupportFocus);
+supportDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeSupport();
+});
+supportDialog.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeSupport();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const items = supportFocusableItems(supportDialog);
+  if (items.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !supportDialog.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || !supportDialog.contains(active))) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+supportDialog.addEventListener("pointerdown", (event) => {
+  supportPointerDownTarget = event.target;
+});
+supportDialog.addEventListener("click", (event) => {
+  const downTarget = supportPointerDownTarget;
+  supportPointerDownTarget = null;
+  if (event.target !== supportDialog) return;
+  // A text drag that started inside the dialog must not dismiss it.
+  if (downTarget && downTarget !== supportDialog) return;
+  const selection = window.getSelection ? window.getSelection() : null;
+  if (selection && !selection.isCollapsed && String(selection).trim() !== "") return;
+  closeSupport();
 });
 
 byId("settings-backup").addEventListener("click", async () => {
