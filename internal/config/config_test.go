@@ -319,3 +319,41 @@ func TestWeekStartDefaultsAndSave(t *testing.T) {
 		t.Errorf("saved week_start = %q, want saturday", back.WeekStart)
 	}
 }
+
+// Air-gapped builds can turn off the Support entry and mailto link. The flag is
+// off by default, an old config without it keeps that default, and a saved true
+// value survives a restart.
+func TestDisableExternalLinksDefaultsAndSave(t *testing.T) {
+	if Default().DisableExternalLinks {
+		t.Fatal("disable_external_links should be off by default")
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.DisableExternalLinks {
+		t.Error("an old config without disable_external_links should keep it off")
+	}
+	old.DisableExternalLinks = true
+	if err := old.Save(); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !back.DisableExternalLinks {
+		t.Error("saved disable_external_links did not survive a save and load")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"disable_external_links": true`) {
+		t.Errorf("the saved file does not carry disable_external_links: %s", raw)
+	}
+}

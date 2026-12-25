@@ -351,6 +351,11 @@ type Config struct {
 	// it shows nothing.
 	HelpEmail string `json:"help_email"`
 
+	// DisableExternalLinks hides the Support entry and prevents the page from
+	// creating a mailto link. Set this to true in config.json for air-gapped
+	// builds. The default is false.
+	DisableExternalLinks bool `json:"disable_external_links,omitempty"`
+
 	// WeekStart is the first day of a UTC week in Shape summary date groups:
 	// monday, sunday, or saturday. An old config without the key loads Monday.
 	WeekStart string `json:"week_start"`
