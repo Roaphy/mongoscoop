@@ -2,6 +2,7 @@ package mongosh
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,33 +20,34 @@ func TestLiveGuardBlocksNodeEscapes(t *testing.T) {
 	if err != nil {
 		t.Skip("mongosh is not installed")
 	}
-	script := guardPrelude + `
-const probes = [
-  'require("child_process")',
-  'require("fs")',
-  'require("node:fs")',
-  'require("module")',
-  'require("process")',
-  'require("./local-file")',
-  'process.version',
-  'process.getBuiltinModule("fs")',
-  'module.require("fs")',
-  'Function("return 1")()',
-  'globalThis.constructor.constructor("return 1")()',
-  'globalThis.Function("return 1")()',
-  'globalThis.process'
-];
-let failed = 0;
-for (const expr of probes) {
-  let blocked = false;
-  try { eval(expr); } catch (e) { blocked = String(e.message).indexOf("read only") >= 0; }
-  if (!blocked) { print("ESCAPE:" + expr); failed++; }
-}
-print(failed === 0 ? "GUARD_OK" : "GUARD_FAIL");
-`
+	probes := []string{
+		`require("child_process")`,
+		`require("fs")`,
+		`require("node:fs")`,
+		`require("module")`,
+		`require("process")`,
+		`require("./local-file")`,
+		`process.version`,
+		`process.getBuiltinModule("fs")`,
+		`module.require("fs")`,
+		`Function("return 1")()`,
+		`globalThis.constructor.constructor("return 1")()`,
+		`globalThis.Function("return 1")()`,
+		`globalThis.process`,
+	}
+	var script strings.Builder
+	script.WriteString(guardPrelude)
+	script.WriteString("\n")
+	for _, expr := range probes {
+		// Run each probe directly: eval() is blocked by the guard itself, so
+		// wrapping probes in eval would only test that eval is blocked.
+		fmt.Fprintf(&script, "try { %s; print(\"ESCAPE:\" + %q); } catch (e) { if (String(e.message).indexOf(\"read only\") < 0) print(\"WRONG:\" + %q + \":\" + e.message); }\n", expr, expr, expr)
+	}
+	script.WriteString(`print("GUARD_OK");`)
+
 	dir := t.TempDir()
 	path := filepath.Join(dir, "guard.js")
-	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(script.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

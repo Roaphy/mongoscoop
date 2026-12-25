@@ -865,6 +865,20 @@ try {
   try { globalThis.Function = __mro_stop_constructor; } catch (e) {}
   try { globalThis.eval = function () { __mro_stop("eval"); }; } catch (e) {}
 } catch (e) {}
+// globalThis inherits its constructor from an outer object, so lock both the
+// global and that prototype; otherwise constructor.constructor reaches Function.
+try { __mro_lock_global("constructor"); } catch (e) {}
+try {
+  const __mro_global_proto = Object.getPrototypeOf(globalThis);
+  if (__mro_global_proto && __mro_global_proto !== Object.prototype) {
+    Object.defineProperty(__mro_global_proto, "constructor", {
+      configurable: true,
+      enumerable: false,
+      get: function () { __mro_stop("constructor"); },
+      set: function () { __mro_stop("constructor"); }
+    });
+  }
+} catch (e) {}
 __mro_lock_global("process");
 __mro_lock_global("module");
 __mro_lock_global("exports");
