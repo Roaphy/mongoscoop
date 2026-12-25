@@ -110,17 +110,17 @@ Install the newer package over the old one. The config, accounts, data sources a
 
 ```bash
 # RHEL, Rocky, Alma 9 (use .el8 on RHEL 8)
-sudo dnf -y upgrade ./mongoscoop-3.2.1-1.el9.x86_64.rpm
+sudo dnf -y upgrade ./mongoscoop-3.2.2-1.el9.x86_64.rpm
 
 # Ubuntu 22.04+ / Debian 12
-sudo dpkg -i ./mongoscoop_3.2.1_amd64.deb
+sudo dpkg -i ./mongoscoop_3.2.2_amd64.deb
 sudo apt-get -f install
 
 sudo systemctl restart mongoscoop
 mongoscoop --version
 ```
 
-The example uses release 3.2.1. Use the release number in the file name for your upgrade. On Ubuntu and Debian, `apt-get install` keeps the package that is already there when the version is the same, so it does nothing. `dpkg -i` puts the new file in place, and `apt-get -f install` finishes anything `dpkg` left open.
+The example uses release 3.2.2. Use the release number in the file name for your upgrade. On Ubuntu and Debian, `apt-get install` keeps the package that is already there when the version is the same, so it does nothing. `dpkg -i` puts the new file in place, and `apt-get -f install` finishes anything `dpkg` left open.
 
 The restart signs everyone out, because a session lives in memory. Nothing else is needed: the page and the API come from the binary, so the next reload shows the new version.
 
@@ -139,8 +139,8 @@ The release workflow builds the standalone binary and the packages in GitHub Act
 
 ```bash
 gh attestation verify ./mongoscoop --repo Roaphy/mongoscoop
-gh attestation verify ./mongoscoop-3.2.1-1.el9.x86_64.rpm --repo Roaphy/mongoscoop
-gh attestation verify ./mongoscoop_3.2.1_amd64.deb --repo Roaphy/mongoscoop
+gh attestation verify ./mongoscoop-3.2.2-1.el9.x86_64.rpm --repo Roaphy/mongoscoop
+gh attestation verify ./mongoscoop_3.2.2_amd64.deb --repo Roaphy/mongoscoop
 ```
 
 Use the file names that you downloaded. Each release file also has a keyless cosign signature bundle (`<file>.bundle`) from the same workflow; verify it with:

@@ -158,7 +158,6 @@ func Main() int {
 		fmt.Println(columns + `["plan"]`)
 		fmt.Println(rows + string(row))
 		return 0
-		return 0
 	case strings.Contains(script, "FAKE_TRANSIENT"):
 		countPath := os.Getenv("FAKE_TRANSIENT_FILE")
 		if countPath != "" {

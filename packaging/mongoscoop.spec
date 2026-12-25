@@ -1,5 +1,5 @@
 Name:           mongoscoop
-Version:        3.2.1
+Version:        3.2.2
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -95,6 +95,28 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Fri Dec 25 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.2-1
+- Security: an administrator password reset revokes active sessions (#115);
+  the mongosh tarball checksum is pinned and verified (#116); the read-only
+  guard is hardened against Node built-ins and escapes (#114); Kubernetes
+  images are pinned by digest and the init container runs non-root without
+  capabilities (#118).
+- New: optional per-connection SSH jump host tunnels with host-key
+  verification, sealed SSH secrets and loopback-only SOCKS5 proxying. Every
+  run, connection test, browse and explain goes through the tunnel with no
+  direct fallback (#65).
+- New: read-only query plan checks on Shape searches with a warning for heavy
+  scans, server-confirmed run starts and copy-only index suggestions (#60).
+- New: built-in HTTPS with --tls and config, reverse-proxy guidance, and
+  Secure cookies that follow the forwarded protocol (#10).
+- New: optional bounded streaming exports (exports.streaming, off by default)
+  that write rows to a private JSONL store, stop mongosh at the row limit and
+  stream CSV and XLSX files; false is the kill switch (#11).
+- New: /readyz readiness endpoint for Kubernetes while /healthz stays liveness
+  (#117).
+- CI: the container workflow publishes container-image.txt with the version
+  and image digest beside the release assets.
+
 * Wed Dec 23 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.1-1
 - Changed: run timeout and retries are set by the administrator in Settings.
   Standard users can no longer set them per run; a global Retry transient
