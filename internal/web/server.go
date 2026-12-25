@@ -1342,6 +1342,10 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	started := time.Now()
 	exportedRows := 0
 	defer func() { s.metrics.recordExportRun(time.Since(started), exportedRows) }()
+	if s.exportsStreaming() {
+		finalState, status, payload, exportedRows = s.executeStreamingRun(jb, p, ctx, started)
+		return
+	}
 	out, retryCount, runErr := s.runWithRetry(ctx, p, jb)
 	if runErr != nil {
 		cancelled := errors.Is(runErr, mongosh.ErrCancelled)
@@ -1772,17 +1776,18 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if headers, rows, ok := s.rebuiltRunTable(record); ok {
-		var buffer bytes.Buffer
-		var err error
-		if record.Excel {
-			err = export.WriteXLSX(&buffer, headers, rows)
-		} else {
-			err = export.Write(&buffer, headers, rows, false)
-		}
-		if err == nil {
+	if len(record.ColumnLayout) > 0 {
+		if file, err := s.rebuildRunFile(record); err == nil {
+			name := file.Name()
+			defer func() {
+				_ = file.Close()
+				_ = os.Remove(name)
+			}()
 			s.auditDownload(r, record, "csv")
-			serveRunDownload(w, r, record, downloadName(record), record.contentType(), buffer.Bytes())
+			w.Header().Set("Content-Type", record.contentType())
+			w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName(record)))
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeContent(w, r, downloadName(record), record.StartedAt, file)
 			return
 		}
 		// Keep the previous download working when the rebuild fails.

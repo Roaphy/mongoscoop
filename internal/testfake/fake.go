@@ -71,6 +71,33 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "FAKE_STREAM_FOREVER"):
+		for i := 0; ; i++ {
+			rows := make([]map[string]any, 20)
+			for j := range rows {
+				rows[j] = map[string]any{"n": i*20 + j, "text": "row", "code": "007"}
+			}
+			line, _ := json.Marshal(map[string]any{"columns": []string{"n", "text", "code"}, "rows": rows})
+			fmt.Println("__MONGOSCOOP_STREAM__" + string(line))
+			time.Sleep(10 * time.Millisecond)
+		}
+	case strings.Contains(script, "FAKE_STREAM_SMALL"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name","total","customer","code"],"rows":[{"name":"ana","total":12.5,"customer":{"name":"ACME"},"code":"007"},{"name":"bo","total":"21","customer":{"name":"Beta"},"code":"0042"}]}`)
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["extra"],"rows":[{"name":"cy","total":3,"extra":{"$date":"2026-11-10T10:00:00.000Z"}},{"name":"di","total":4,"code":"008","extra":null}]}`)
+		return 0
+	case strings.Contains(script, "FAKE_STREAM_FAIL"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name"],"rows":[{"name":"partial"}]}`)
+		fmt.Fprintln(os.Stderr, "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27017")
+		return 1
+	case strings.Contains(script, "FAKE_STREAM_SLOW"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name"],"rows":[{"name":"slow"}]}`)
+		time.Sleep(10 * time.Second)
+		return 0
+	case strings.Contains(script, "FAKE_STREAM_TEXT"):
+		fmt.Println("one")
+		fmt.Println("two")
+		fmt.Println("three")
+		return 0
 	case strings.Contains(script, "FAKE_TRANSIENT"):
 		countPath := os.Getenv("FAKE_TRANSIENT_FILE")
 		if countPath != "" {

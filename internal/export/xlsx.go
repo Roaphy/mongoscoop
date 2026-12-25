@@ -43,6 +43,89 @@ func WriteXLSX(w io.Writer, columns []string, rows []map[string]any) error {
 	return archive.Close()
 }
 
+// StreamXLSX writes the same single-sheet workbook from a row iterator. Rows
+// are written into the zip stream as they arrive, so the full row set never
+// sits in memory. Column widths come from the headers instead of a sample of
+// rows.
+func StreamXLSX(w io.Writer, columns []string, next NextRow) error {
+	archive := zip.NewWriter(w)
+	for _, part := range xlsxParts {
+		file, err := archive.Create(part.name)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(file, part.body); err != nil {
+			return err
+		}
+	}
+	sheet, err := archive.Create("xl/worksheets/sheet1.xml")
+	if err != nil {
+		return err
+	}
+	out := bufio.NewWriterSize(sheet, 64<<10)
+	if _, err := io.WriteString(out, sheetHead); err != nil {
+		return err
+	}
+	if err := writeHeaderColumns(out, columns); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(out, "<sheetData>"); err != nil {
+		return err
+	}
+	if err := writeRow(out, 1, columns, true); err != nil {
+		return err
+	}
+	line := make([]string, len(columns))
+	for i := 0; ; i++ {
+		row, ok, err := next()
+		if err != nil {
+			return err
+		}
+		if !ok {
+			break
+		}
+		flat := Row(row)
+		for j, column := range columns {
+			line[j] = flat[column]
+		}
+		if err := writeRow(out, i+2, line, false); err != nil {
+			return err
+		}
+	}
+	if _, err := io.WriteString(out, "</sheetData></worksheet>"); err != nil {
+		return err
+	}
+	if err := out.Flush(); err != nil {
+		return err
+	}
+	return archive.Close()
+}
+
+// writeHeaderColumns sets a conservative width from the header name when the
+// rows cannot be sampled first.
+func writeHeaderColumns(out *bufio.Writer, columns []string) error {
+	if len(columns) == 0 {
+		return nil
+	}
+	if _, err := io.WriteString(out, "<cols>"); err != nil {
+		return err
+	}
+	for i, column := range columns {
+		width := len(column)
+		if width < 8 {
+			width = 8
+		}
+		if width > 60 {
+			width = 60
+		}
+		if _, err := fmt.Fprintf(out, `<col min="%d" max="%d" width="%d" customWidth="1"/>`, i+1, i+1, width+2); err != nil {
+			return err
+		}
+	}
+	_, err := io.WriteString(out, "</cols>")
+	return err
+}
+
 // xlsxParts is the fixed part of the file: the package list, the workbook, the
 // styles and the links between them. The sheet itself is streamed, because a
 // run can hold many rows.

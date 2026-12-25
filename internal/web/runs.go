@@ -101,6 +101,12 @@ func (rs *runStore) rowsPath(id string) string {
 	return filepath.Join(rs.dir, id+".rows.json")
 }
 
+// rowsJSONLPath is the streaming canonical row store: a version marker line
+// followed by one JSON row per line.
+func (rs *runStore) rowsJSONLPath(id string) string {
+	return filepath.Join(rs.dir, id+".rows.jsonl")
+}
+
 // path is the file of a run: the Excel file, or the CSV of a run from before the
 // page wrote Excel files.
 func (rs *runStore) path(record runRecord) string {
@@ -117,6 +123,7 @@ func (rs *runStore) removeRun(id string) {
 	_ = os.Remove(rs.csvPath(id))
 	_ = os.Remove(filepath.Join(rs.dir, id+".md"))
 	_ = os.Remove(rs.rowsPath(id))
+	_ = os.Remove(rs.rowsJSONLPath(id))
 }
 
 func (rs *runStore) list() ([]runRecord, error) {
@@ -172,6 +179,7 @@ func (rs *runStore) addWithRows(record runRecord, file, rows []byte) error {
 	cleanup := func() {
 		_ = os.Remove(rs.path(record))
 		_ = os.Remove(rs.rowsPath(record.ID))
+		_ = os.Remove(rs.rowsJSONLPath(record.ID))
 	}
 	if len(rows) > 0 {
 		if err := writeAtomic(rs.rowsPath(record.ID), rows, 0o600); err != nil {

@@ -171,7 +171,7 @@ func (s *Server) handleRunColumns(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only the person who ran it or an administrator can change the columns")
 		return
 	}
-	stored, err := s.runs.readRows(id)
+	available, err := s.runs.readRowColumns(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			writeError(w, http.StatusConflict, "the saved rows for this run are missing; the current download is unchanged")
@@ -180,7 +180,7 @@ func (s *Server) handleRunColumns(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot read the saved rows of this run: "+err.Error())
 		return
 	}
-	layout, problem := validateRunLayout(body.Columns, stored.Columns)
+	layout, problem := validateRunLayout(body.Columns, available)
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
 		return

@@ -207,12 +207,19 @@ type User struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ExportsConfig holds export-path switches. Streaming is off by default in
+// the first release; the old in-memory path stays available as the kill switch.
+type ExportsConfig struct {
+	Streaming bool `json:"streaming"`
+}
+
 // Config is the whole state file.
 type Config struct {
-	Version           int    `json:"version"`
-	MongoshBin        string `json:"mongosh_bin"`
-	TimeoutSeconds    int    `json:"timeout_seconds"`
-	MaxTimeoutSeconds int    `json:"max_timeout_seconds"`
+	Version           int           `json:"version"`
+	Exports           ExportsConfig `json:"exports,omitempty"`
+	MongoshBin        string        `json:"mongosh_bin"`
+	TimeoutSeconds    int           `json:"timeout_seconds"`
+	MaxTimeoutSeconds int           `json:"max_timeout_seconds"`
 
 	// RetryDisabled turns off automatic retries for transient failures on every
 	// data source. The default (false) keeps retries on. An administrator sets
