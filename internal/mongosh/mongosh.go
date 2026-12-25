@@ -790,17 +790,80 @@ try {
 try { delete globalThis.connect; } catch (e) {}
 try { globalThis.connect = function () { __mro_stop("connect"); }; } catch (e) {}
 try { globalThis.Mongo = function () { __mro_stop("new Mongo(...)"); }; } catch (e) {}
+// Scripts need no host access: block Node built-ins, path loading, the process
+// and module globals, and the Function constructors before user code runs.
+function __mro_lock_global(name) {
+  try {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      enumerable: false,
+      get: function () { __mro_stop(name); },
+      set: function () { __mro_stop(name); }
+    });
+  } catch (e) {
+    try { globalThis[name] = __mro_blocked_obj(name); } catch (e2) {}
+  }
+}
 try {
   const __mro_req = globalThis.require;
   if (typeof __mro_req === "function") {
-    globalThis.require = function (name) {
-      if (typeof name === "string" && (name === "child_process" || name.startsWith("node:child_process"))) {
+    const __mro_builtins = new Set([
+      "assert", "async_hooks", "buffer", "child_process", "cluster", "console",
+      "constants", "crypto", "dgram", "diagnostics_channel", "dns", "domain",
+      "events", "fs", "http", "http2", "https", "inspector", "module", "net",
+      "os", "path", "perf_hooks", "process", "punycode", "querystring",
+      "readline", "repl", "sqlite", "stream", "string_decoder", "sys", "test",
+      "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm",
+      "wasi", "worker_threads", "zlib"
+    ]);
+    try {
+      const __mro_mod = __mro_req("module");
+      if (__mro_mod && Array.isArray(__mro_mod.builtinModules)) {
+        for (const item of __mro_mod.builtinModules) __mro_builtins.add(String(item).toLowerCase());
+      }
+    } catch (e) {}
+    const __mro_blocked_require = function (name) {
+      if (typeof name !== "string") __mro_stop("require(...)");
+      const low = name.toLowerCase();
+      const bare = low.indexOf("node:") === 0 ? low.slice(5) : low;
+      const head = bare.split("/")[0];
+      const pathLike = low.indexOf("node:") === 0 || low.indexOf("file:") === 0 ||
+        low.indexOf(".") === 0 || low.indexOf("/") === 0 || low.indexOf("\\") === 0 ||
+        /^[a-z]:/.test(low) || low.indexOf("~") === 0;
+      if (pathLike || __mro_builtins.has(bare) || __mro_builtins.has(head)) {
         __mro_stop("require(\"" + name + "\")");
       }
       return __mro_req.apply(this, arguments);
     };
+    for (const prop of ["resolve", "cache", "main", "extensions"]) {
+      try {
+        Object.defineProperty(__mro_blocked_require, prop, {
+          get: function () { __mro_stop("require." + prop); },
+          configurable: false
+        });
+      } catch (e) {}
+    }
+    try { globalThis.require = __mro_blocked_require; } catch (e) {
+      try { Object.defineProperty(globalThis, "require", { value: __mro_blocked_require, configurable: false }); } catch (e2) {}
+    }
   }
 } catch (e) {}
+try {
+  const __mro_Function = Function;
+  const __mro_AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const __mro_GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
+  const __mro_stop_constructor = function () { __mro_stop("Function"); };
+  try { Object.defineProperty(__mro_Function.prototype, "constructor", { get: function () { __mro_stop("Function"); }, configurable: false }); } catch (e) {}
+  try { Object.defineProperty(__mro_AsyncFunction.prototype, "constructor", { get: function () { __mro_stop("Function"); }, configurable: false }); } catch (e) {}
+  try { Object.defineProperty(__mro_GeneratorFunction.prototype, "constructor", { get: function () { __mro_stop("Function"); }, configurable: false }); } catch (e) {}
+  try { globalThis.Function = __mro_stop_constructor; } catch (e) {}
+  try { globalThis.eval = function () { __mro_stop("eval"); }; } catch (e) {}
+} catch (e) {}
+__mro_lock_global("process");
+__mro_lock_global("module");
+__mro_lock_global("exports");
+__mro_lock_global("__filename");
+__mro_lock_global("__dirname");
 try {
   globalThis.db = __mro_wrap_db(globalThis.db);
 } catch (e) {}
