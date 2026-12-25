@@ -94,6 +94,58 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "FAKE_STREAM_FOREVER"):
+		for i := 0; ; i++ {
+			rows := make([]map[string]any, 20)
+			for j := range rows {
+				rows[j] = map[string]any{"n": i*20 + j, "text": "row", "code": "007"}
+			}
+			line, _ := json.Marshal(map[string]any{"columns": []string{"n", "text", "code"}, "rows": rows})
+			fmt.Println("__MONGOSCOOP_STREAM__" + string(line))
+			time.Sleep(10 * time.Millisecond)
+		}
+	case strings.Contains(script, "FAKE_STREAM_PROXY"):
+		first := strings.SplitN(strings.TrimSpace(script), "\n", 2)[0]
+		uri := ""
+		const prefix = "db = connect("
+		if strings.HasPrefix(first, prefix) && strings.HasSuffix(first, ");") {
+			inner := strings.TrimSuffix(strings.TrimPrefix(first, prefix), ");")
+			_ = json.Unmarshal([]byte(inner), &uri)
+		}
+		parsed, _ := url.Parse(uri)
+		q := parsed.Query()
+		args := strings.Join(os.Args[1:], " ")
+		row := map[string]string{
+			"db_host":        parsed.Host,
+			"proxy_host":     q.Get("proxyHost"),
+			"proxy_port":     q.Get("proxyPort"),
+			"proxy_auth_set": strconv.FormatBool(q.Get("proxyUsername") != "" && q.Get("proxyPassword") != ""),
+			"args_safe":      strconv.FormatBool(!strings.Contains(args, "proxyPassword") && !strings.Contains(args, "dbpass")),
+			"downgrade":      strconv.FormatBool(strings.Contains(uri, "tlsAllowInvalidHostnames") || strings.Contains(uri, "tlsInsecure") || strings.Contains(uri, "tlsAllowInvalidCertificates")),
+		}
+		line, _ := json.Marshal(map[string]any{
+			"columns": []string{"db_host", "proxy_host", "proxy_port", "proxy_auth_set", "args_safe", "downgrade"},
+			"rows":    []map[string]string{row},
+		})
+		fmt.Println("__MONGOSCOOP_STREAM__" + string(line))
+		return 0
+	case strings.Contains(script, "FAKE_STREAM_SMALL"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name","total","customer","code"],"rows":[{"name":"ana","total":12.5,"customer":{"name":"ACME"},"code":"007"},{"name":"bo","total":"21","customer":{"name":"Beta"},"code":"0042"}]}`)
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["extra"],"rows":[{"name":"cy","total":3,"extra":{"$date":"2026-11-10T10:00:00.000Z"}},{"name":"di","total":4,"code":"008","extra":null}]}`)
+		return 0
+	case strings.Contains(script, "FAKE_STREAM_FAIL"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name"],"rows":[{"name":"partial"}]}`)
+		fmt.Fprintln(os.Stderr, "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27017")
+		return 1
+	case strings.Contains(script, "FAKE_STREAM_SLOW"):
+		fmt.Println("__MONGOSCOOP_STREAM__" + `{"columns":["name"],"rows":[{"name":"slow"}]}`)
+		time.Sleep(10 * time.Second)
+		return 0
+	case strings.Contains(script, "FAKE_STREAM_TEXT"):
+		fmt.Println("one")
+		fmt.Println("two")
+		fmt.Println("three")
+		return 0
 	case strings.Contains(script, "// mongoscoop explain"):
 		mode := os.Getenv("FAKE_EXPLAIN")
 		if mode == "slow" {
@@ -105,6 +157,7 @@ func Main() int {
 		row, _ := json.Marshal([]map[string]string{{"plan": plan}})
 		fmt.Println(columns + `["plan"]`)
 		fmt.Println(rows + string(row))
+		return 0
 		return 0
 	case strings.Contains(script, "FAKE_TRANSIENT"):
 		countPath := os.Getenv("FAKE_TRANSIENT_FILE")

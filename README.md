@@ -229,6 +229,14 @@ Every run uses **Run timeout seconds** from **Settings** → **Jobs and queue** 
 
 Exports are written atomically through a temporary file and rename. Before a save, mongoscoop checks free disk space against the estimated file size and refuses with a clear message when space is too low. A failed run leaves no partial file, interrupted runs are marked failed on startup, orphaned temporary files older than an hour are cleaned, and **History** shows the failure reason next to the run.
 
+### Streaming exports
+
+The bounded streaming path is switched by `"exports": {"streaming": true}` in `config.json`. It is **off by default** in the first release while the 1,000,000-row, under-512-MB-RSS benchmark is recorded on the target VM. Setting `exports.streaming` back to `false` is the kill switch that returns to the existing in-memory path.
+
+With streaming on, mongosh is still the only execution engine, but the prelude sends rows to the runner in newline-delimited batches through a bounded channel instead of building the `__mcsv_rows` array and the full stdout buffer. The server writes rows as they arrive to a private `0600` canonical `.rows.jsonl` file (a `{"version":2}` marker line, then one JSON row per line), enforces `max_rows` while rows arrive and stops mongosh as soon as the limit is exceeded, and builds CSV or XLSX from that file with a streaming writer. Old runs saved as `.rows.json` stay readable and can still be rebuilt with a new column layout, and streaming rebuilds also read the new file without loading all rows.
+
+To keep a query small and fast on the server, filter and page with a cursor: use `db.orders.find({status: "paid"}).limit(50000)` or `.batchSize(1000)`, call `emit(db.orders.find({}))` (it iterates the cursor instead of calling `.toArray()`), or loop with `forEach` and `emitRow(doc)`. Avoid `find({}).toArray()` for large collections. The default row limit stays 1,000,000 and the page preview stays at its configured size; a row over the limit returns `400` with guidance to add a filter or ask the administrator to raise the limit.
+
 ## Shape: see what a collection holds
 
 MongoDB has no schema to read, so a person who knows tables opens a collection and finds nothing to look at. The **Shape** card on the Export page reads one collection and writes the definition for you: the objects, the fields, the types, the values, and a search built from them.

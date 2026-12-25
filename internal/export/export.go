@@ -116,15 +116,18 @@ func dateCell(value any) string {
 // whatever else turned up, alphabetically. Nested documents keep their parent's
 // position with their sub-columns grouped under it.
 func Columns(rows []map[string]any, hint []string) []string {
-	flat := make([]map[string]string, len(rows))
 	union := map[string]bool{}
-	for i, row := range rows {
-		flat[i] = Row(row)
-		for key := range flat[i] {
+	for _, row := range rows {
+		for key := range Row(row) {
 			union[key] = true
 		}
 	}
+	return ColumnsFromKeys(union, hint)
+}
 
+// ColumnsFromKeys is Columns for callers that collected the flattened keys
+// without keeping every row, such as the streaming export path.
+func ColumnsFromKeys(union map[string]bool, hint []string) []string {
 	// A run with no rows still hands the page a list, not a missing value:
 	// the page reads its length.
 	order := make([]string, 0, len(hint)+len(union))
@@ -209,6 +212,54 @@ func Write(w io.Writer, columns []string, rows []map[string]any, excel bool) err
 	}
 	record := make([]string, len(columns))
 	for _, row := range rows {
+		flat := Row(row)
+		for i, column := range columns {
+			cell := csvSafe(flat[column])
+			if excel {
+				cell = excelText(cell)
+			}
+			record[i] = cell
+		}
+		if err := writer.Write(record); err != nil {
+			return err
+		}
+	}
+	writer.Flush()
+	return writer.Error()
+}
+
+// NextRow returns the next canonical row, or ok=false at the end. A streaming
+// writer asks for one row at a time so the full row set never sits in memory.
+type NextRow func() (row map[string]any, ok bool, err error)
+
+// StreamCSV writes CSV rows through a buffered writer as they arrive.
+func StreamCSV(w io.Writer, columns []string, next NextRow, excel bool) error {
+	if excel {
+		if _, err := io.WriteString(w, "\ufeff"); err != nil {
+			return err
+		}
+	}
+	writer := csv.NewWriter(w)
+	header := make([]string, len(columns))
+	for i, column := range columns {
+		cell := csvSafe(column)
+		if excel {
+			cell = excelText(cell)
+		}
+		header[i] = cell
+	}
+	if err := writer.Write(header); err != nil {
+		return err
+	}
+	record := make([]string, len(columns))
+	for {
+		row, ok, err := next()
+		if err != nil {
+			return err
+		}
+		if !ok {
+			break
+		}
 		flat := Row(row)
 		for i, column := range columns {
 			cell := csvSafe(flat[column])
