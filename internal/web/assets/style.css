@@ -35,12 +35,13 @@
   --danger-line: #e8cdcb;
   --warn: #8a5a00;
   /* Shape */
-  --radius: 10px;
+  --radius: 12px;
+  --radius-sm: 8px;
   /* Controls: one height, radius, spacing and colour set for every control */
-  --control-height: 36px;
-  --control-height-sm: 28px;
-  --control-radius: 8px;
-  --control-radius-sm: 6px;
+  --control-height: 38px;
+  --control-height-sm: 36px;
+  --control-radius: 9px;
+  --control-radius-sm: 7px;
   --control-pad-x: 12px;
   --control-pad-x-sm: 8px;
   --control-gap: 8px;
@@ -86,9 +87,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  padding: 14px 22px;
+  padding: 12px 22px;
   background: #10221c;
   color: #f2f7f4;
+  border-bottom: 1px solid #1d382b;
 }
 
 .brand { display: flex; align-items: center; gap: 10px; }
@@ -176,6 +178,7 @@ body {
   color: #c9dcd3;
   font-weight: 550;
   padding: 0 12px;
+  border-radius: var(--control-radius);
 }
 .nav-item:hover { background: #163023; border-color: #234534; color: #fff; }
 .nav-item.active { background: #1d3a2c; border-color: #2f5842; color: #fff; }
@@ -250,7 +253,7 @@ body {
   gap: 16px;
   flex-wrap: wrap;
 }
-.view-head h2 { margin: 0 0 2px; font-size: 20px; font-weight: 650; }
+.view-head h2 { margin: 0 0 2px; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
 .view-head .hint { margin: 0; max-width: 72ch; }
 
 @media (max-width: 860px) {
@@ -278,7 +281,7 @@ body {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 16px 18px 18px;
+  padding: 18px 20px 20px;
   box-shadow: 0 1px 2px rgba(16, 34, 28, .05);
 }
 
@@ -538,6 +541,16 @@ button.danger, a.button.danger { color: var(--danger); border-color: var(--dange
 button.danger.ghost:hover, a.button.danger.ghost:hover {
   background: var(--danger-soft);
   border-color: var(--danger);
+}
+button.ghost.danger, a.button.ghost.danger {
+  background: transparent;
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+button.ghost.danger:hover, a.button.ghost.danger:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 button.mini {
   height: var(--control-height-sm);
@@ -1039,6 +1052,67 @@ textarea.code {
   font-size: 12px;
 }
 
+.status-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .8;
+}
+.status-pill.good {
+  background: var(--accent-soft);
+  border-color: #cfe8dd;
+  color: var(--accent-soft-ink);
+}
+.status-pill.warn {
+  background: #fff7e6;
+  border-color: #f0d8a8;
+  color: var(--warn);
+}
+.status-pill.bad {
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+#audit-table, #audit-table td.cell-seq, #audit-table td.cell-when, #audit-table td.cell-hash {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+#audit-table td.cell-seq, #audit-table td.cell-when, #audit-table td.cell-hash {
+  white-space: nowrap;
+}
+#audit-table td.cell-when { color: var(--muted); font-size: 12.5px; }
+.hash-copy {
+  height: var(--control-height-sm);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius-sm);
+  background: transparent;
+  color: var(--accent-soft-ink);
+  font: 12px/1 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  cursor: copy;
+}
+.hash-copy:hover { background: var(--accent-soft); border-color: #cfe8dd; }
+
 .hidden { display: none !important; }
 
 .table-wrap {
@@ -1130,6 +1204,8 @@ footer {
   text-align: center;
   color: var(--muted);
   font-size: 12.5px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
   padding: 26px 4px 8px;
 }
 footer .dot { color: #b3c0cb; }

@@ -545,17 +545,22 @@
         </div>
         <div class="head-actions">
           <a class="button ghost" href="/api/audit.csv" id="audit-export" download>Export CSV</a>
-          <a class="button ghost danger" href="#" id="audit-clear">Clear the log</a>
+          <button class="ghost danger" type="button" id="audit-clear">Clear the log</button>
         </div>
       </header>
+      <p id="audit-status" class="status" role="status"></p>
 
       <section class="card">
         <header class="card-head">
           <h3>Chain and forwarding</h3>
-          <span id="audit-chain-state" class="hint"></span>
+          <div class="status-pills" aria-live="polite">
+            <span id="audit-chain-pill" class="status-pill neutral">Checking chain…</span>
+            <span id="audit-forward-pill" class="status-pill neutral">Forwarding off</span>
+          </div>
         </header>
         <p id="audit-chain-status" class="status"></p>
         <p id="audit-forwarding-status" class="hint form-hint"></p>
+        <p id="audit-chain-state" class="hint"></p>
       </section>
 
       <section class="card">

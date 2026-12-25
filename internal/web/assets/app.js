@@ -2655,6 +2655,11 @@ function renderAudit() {
       : "Chain check failed: " + (chain.problem || "unknown problem");
     chainStatus.className = chain.ok ? "status good" : "status bad";
     byId("audit-chain-state").textContent = chain.checkpoint ? "checkpoint seq " + chain.checkpoint.seq : "chain from seq 1";
+    byId("audit-chain-pill").textContent = chain.ok ? "Chain verified" : "Chain failed";
+    byId("audit-chain-pill").className = "status-pill " + (chain.ok ? "good" : "bad");
+  } else {
+    byId("audit-chain-pill").textContent = "Chain not checked";
+    byId("audit-chain-pill").className = "status-pill neutral";
   }
   const fwd = state.auditForwarding;
   if (fwd) {
@@ -2665,6 +2670,13 @@ function renderAudit() {
     parts.push("queue " + (fwd.queue_length || 0) + "/" + (fwd.queue_capacity || 0));
     if (fwd.last_error) parts.push("last error: " + fwd.last_error);
     byId("audit-forwarding-status").textContent = parts.join(" · ");
+    const failed = Number(fwd.failed || 0) > 0;
+    byId("audit-forward-pill").textContent = !fwd.enabled ? "Forwarding off" : failed ? "Forwarding errors" : "Forwarding on";
+    byId("audit-forward-pill").className = "status-pill " + (!fwd.enabled ? "neutral" : failed ? "warn" : "good");
+  } else {
+    byId("audit-forwarding-status").textContent = "";
+    byId("audit-forward-pill").textContent = "Forwarding off";
+    byId("audit-forward-pill").className = "status-pill neutral";
   }
   const labels = ["Seq", "When", "Who", "What", "Target", "Detail", "Hash"];
   const head = document.createElement("thead");
@@ -2689,9 +2701,11 @@ function renderAudit() {
   for (const entry of state.audit) {
     const row = document.createElement("tr");
     const seq = document.createElement("td");
+    seq.className = "cell-seq";
     seq.textContent = entry.seq ? String(entry.seq) : "—";
     row.append(seq);
     const when = document.createElement("td");
+    when.className = "cell-when";
     when.textContent = formatDate(entry.at);
     row.append(when);
     const who = document.createElement("td");
@@ -2708,9 +2722,23 @@ function renderAudit() {
     detail.textContent = entry.detail || "";
     row.append(detail);
     const hash = document.createElement("td");
-    hash.className = "hint";
-    hash.title = entry.hash || "";
-    hash.textContent = entry.hash ? entry.hash.slice(0, 12) + "…" : "—";
+    hash.className = "cell-hash";
+    if (entry.hash) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "hash-copy";
+      copy.textContent = entry.hash.slice(0, 12) + "…";
+      copy.title = "Copy full hash";
+      copy.setAttribute("aria-label", "Copy full hash");
+      const full = document.createElement("span");
+      full.className = "sr-only";
+      full.setAttribute("aria-hidden", "true");
+      full.textContent = entry.hash;
+      copy.addEventListener("click", () => copyText(entry.hash, copy, full));
+      hash.append(copy, full);
+    } else {
+      hash.textContent = "—";
+    }
     row.append(hash);
     body.append(row);
   }
@@ -3505,8 +3533,11 @@ byId("settings-save").addEventListener("click", async () => {
 
 byId("audit-clear").addEventListener("click", async (event) => {
   event.preventDefault();
-  const status = byId("backup-status");
-  if (!window.confirm("Clear the activity log? The entries cannot come back.")) return;
+  const status = byId("audit-status");
+  if (!window.confirm("Clear the activity log? Earlier entries cannot be restored. The clear action is recorded as a new signed entry.")) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  setStatus(status, "Clearing…");
   try {
     await api("/api/audit/clear", {});
     state.audit = [];
@@ -3514,6 +3545,8 @@ byId("audit-clear").addEventListener("click", async (event) => {
     setStatus(status, "The activity log is empty.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
+  } finally {
+    button.disabled = false;
   }
 });
 
