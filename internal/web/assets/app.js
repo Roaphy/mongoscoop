@@ -37,7 +37,6 @@ const state = {
     signinAttempts: 10, signinLockMinutes: 15, auditDays: 30, maxRows: 1000000,
     timeoutSeconds: 300,
     maxWorkers: 1, queueLimit: 4, maxQueueWaitSeconds: 60, maxPerUser: 1,
-    explainThreshold: 100000,
     companyName: "", helpEmail: ""
   },
   audit: [],
@@ -46,10 +45,6 @@ const state = {
   mustChange: false
 };
 const editing = { connectionId: "", scriptId: "", username: "", group: "" };
-// The structured Shape descriptor of the script in the Script box, when it has
-// one. A free-form script has none and is never stopped by a plan warning.
-let scriptPlanDescriptor = null;
-const planState = { checkedKey: "", fingerprint: "", result: null, seq: 0, busy: false };
 
 const byId = (id) => document.getElementById(id);
 
@@ -481,7 +476,6 @@ async function loadState(connectionId, scriptId) {
     signinLockMinutes: Number.isFinite(data.signin_lock_minutes) && data.signin_lock_minutes > 0 ? data.signin_lock_minutes : 15,
     auditDays: Number.isFinite(data.audit_days) ? data.audit_days : 30,
     maxRows: Number.isFinite(data.max_rows) ? data.max_rows : 1000000,
-    explainThreshold: Number.isFinite(data.explain_threshold) ? data.explain_threshold : 100000,
     auditForwardEnabled: Boolean(data.audit_forward_enabled),
     auditSyslogAddr: data.audit_syslog_addr || "",
     auditSyslogTLS: Boolean(data.audit_syslog_tls),
@@ -543,7 +537,6 @@ async function loadState(connectionId, scriptId) {
   renderLastBackup();
   renderAudit();
   updateTarget();
-  updatePlanNote();
   const auditReadOnShow = booted && state.view === "activity";
   showView(state.view);
   booted = true;
@@ -627,45 +620,114 @@ function renderConnectionSummary() {
   byId("conn-note").textContent = note.join(", ");
 }
 
+function sourcesSearchText(connection) {
+  const groups = connection.groups || [];
+  const access = groups.length ? "shared " + groups.join(" ") : "admin administrators only";
+  const mode = connection.read_only ? "read only readonly" : "read write";
+  const ssh = connection.ssh_enabled ? "ssh " + (connection.ssh_where || "") : "";
+  return [
+    connection.name,
+    connection.where,
+    connection.host,
+    connection.port,
+    connection.database,
+    connection.username,
+    access,
+    mode,
+    ssh
+  ].join(" ").toLowerCase();
+}
+
+function sourceMatchesFilter(connection, query, filter) {
+  const groups = connection.groups || [];
+  if (filter === "shared" && !groups.length) return false;
+  if (filter === "admin" && groups.length) return false;
+  if (filter === "readonly" && !connection.read_only) return false;
+  if (filter === "ssh" && !connection.ssh_enabled) return false;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const text = sourcesSearchText(connection);
+  return terms.every((term) => text.includes(term));
+}
+
+function openSourceActionsMenu(toggle, connection) {
+  openRowActionsMenu(toggle, "Actions for " + connection.name, (addItem, addSeparator) => {
+    addItem("Edit", {
+      title: "Edit " + connection.name,
+      run: () => openSourceForm(connection.id)
+    });
+    addSeparator();
+    addItem("Delete", {
+      danger: true,
+      title: "Delete " + connection.name,
+      run: () => deleteConnection(connection)
+    });
+  });
+}
+
 function renderSources() {
   // The tab, the table and the form are the administrator's; a standard user
   // finds the data sources given to them under Profile.
   if (!state.me.isAdmin) return;
+  closeRowMenu(false);
   const table = byId("sources-table");
-  const admin = state.me.isAdmin;
   table.replaceChildren();
+  const search = byId("sources-search");
+  const filterSelect = byId("sources-filter");
+  const query = search ? search.value : "";
+  const filter = filterSelect ? filterSelect.value : "all";
+  const connections = state.connections.filter((connection) =>
+    sourceMatchesFilter(connection, query, filter)
+  );
+  table.classList.toggle("empty", connections.length === 0);
+  const count = byId("sources-count");
+  if (count) {
+    const total = state.connections.length;
+    const noun = total === 1 ? " data source" : " data sources";
+    count.textContent = connections.length === total
+      ? total + noun
+      : connections.length + " of " + total + noun;
+  }
 
-  const labels = ["Data source", "Server", "Database", "Login"];
-  if (admin) labels.push("Group");
-  labels.push("");
-
+  const labels = [
+    { label: "Data source", className: "col-source" },
+    { label: "Server", className: "col-server" },
+    { label: "Database", className: "col-database" },
+    { label: "Login", className: "col-login" },
+    { label: "Groups", className: "col-groups" },
+    { label: "Actions", className: "cell-actions-head" }
+  ];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of labels) {
+  for (const item of labels) {
     const cell = document.createElement("th");
-    cell.textContent = label;
+    cell.setAttribute("scope", "col");
+    cell.className = item.className;
+    cell.textContent = item.label;
     headRow.append(cell);
   }
   head.append(headRow);
   table.append(head);
 
   const body = document.createElement("tbody");
-  if (!state.connections.length) {
+  if (!connections.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = labels.length;
-    cell.textContent = admin
-      ? "No data source yet. Press “New data source”."
-      : "No data source has been given to you yet.";
+    cell.textContent = state.connections.length
+      ? "No data sources match this search or filter."
+      : "No data source yet. Press “New data source”.";
     row.append(cell);
     body.append(row);
   }
 
-  for (const connection of state.connections) {
+  for (const connection of connections) {
     const row = document.createElement("tr");
 
     const name = document.createElement("td");
+    name.className = "cell-ellipsis";
     name.textContent = connection.name;
+    name.title = connection.name;
     if (connection.read_only) {
       const badge = document.createElement("span");
       badge.className = "badge";
@@ -675,57 +737,48 @@ function renderSources() {
     row.append(name);
 
     const server = document.createElement("td");
-    server.textContent = connection.where || "—";
+    server.className = "cell-ellipsis";
+    const where = connection.where || "—";
+    server.textContent = where;
     if (connection.ssh_enabled && connection.ssh_where) {
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.textContent = "SSH " + connection.ssh_where;
       server.append(" ", badge);
+      server.title = where + " · SSH " + connection.ssh_where;
+    } else {
+      server.title = where;
     }
     row.append(server);
 
     const database = document.createElement("td");
+    database.className = "cell-ellipsis";
     database.textContent = connection.database || "—";
+    database.title = database.textContent;
     row.append(database);
 
     const login = document.createElement("td");
+    login.className = "cell-ellipsis";
     login.textContent = connection.username || "—";
+    login.title = login.textContent;
     row.append(login);
 
-    if (admin) {
-      // The groups of a source are changed in its form, where several can be
-      // ticked; the row just says who has it.
-      const cell = document.createElement("td");
-      const groups = connection.groups || [];
-      if (!groups.length) {
-        cell.textContent = "admin";
-        cell.className = "muted";
-      } else {
-        cell.textContent = groups.join(", ");
-      }
-      row.append(cell);
-    }
+    // The groups of a source are changed in its form, where several can be
+    // ticked; the row just says who has it.
+    const groups = document.createElement("td");
+    const names = connection.groups || [];
+    groups.className = "cell-ellipsis cell-groups";
+    groups.textContent = names.length ? names.join(", ") : "admin";
+    groups.title = groups.textContent;
+    row.append(groups);
 
-    const actions = document.createElement("td");
-    const buttons = document.createElement("div");
-    buttons.className = "row-actions";
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "mini ghost";
-    edit.textContent = "Edit";
-    edit.addEventListener("click", () => openSourceForm(connection.id));
-    buttons.append(edit);
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "mini danger ghost";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => deleteConnection(connection));
-    buttons.append(remove);
-
-    actions.append(buttons);
-    row.append(actions);
+    const action = document.createElement("td");
+    action.className = "cell-actions";
+    const toggle = rowMenuToggle("Actions for " + connection.name, (button) =>
+      openSourceActionsMenu(button, connection)
+    );
+    action.append(toggle);
+    row.append(action);
 
     body.append(row);
   }
@@ -852,9 +905,8 @@ function openSourceForm(id) {
     ? "saved — leave empty to keep it"
     : "password";
   byId("conn-options").value = values ? values.options || "" : "";
-  // Read only is not a choice for now: the box is always ticked, for a saved
-  // source and for a new one, and the server forces it on a save too.
-  byId("conn-readonly").checked = true;
+  // Read only is enforced by policy: the form shows a status flag, not a
+  // checkbox. The server also forces it on a save.
   byId("conn-retry-disabled").checked = Boolean(connection && connection.retry_disabled);
 
   // The saved connection string comes back with its password masked, so both
@@ -1031,8 +1083,6 @@ function fillScript(id) {
   const script = state.scripts.find((s) => s.id === id);
   byId("script-name").value = script ? script.name : "";
   byId("script-code").value = script ? script.code : (state.scripts.length ? "" : EXAMPLE);
-  scriptPlanDescriptor = script && script.plan_descriptor ? script.plan_descriptor : null;
-  resetPlanState();
 }
 
 function updateTarget() {
@@ -1333,70 +1383,167 @@ async function saveColumnsEditor() {
   }
 }
 
+function historySearchText(run) {
+  const format = run.excel ? "excel xlsx" : "csv";
+  const status = run.status === "failed"
+    ? "failed"
+    : (run.status === "running" ? "running" : "done finished");
+  const visibility = run.visibility === "group"
+    ? "group shared " + (run.group || "")
+    : (run.visibility === "public" ? "public shared" : "private");
+  return [
+    run.label,
+    run.connection,
+    run.owner,
+    format,
+    status,
+    run.failure_reason,
+    visibility,
+    formatDate(run.started_at)
+  ].join(" ").toLowerCase();
+}
+
+function historyMatchesFilter(run, query, filter) {
+  if (filter === "excel" && !run.excel) return false;
+  if (filter === "csv" && run.excel) return false;
+  if (filter === "failed" && run.status !== "failed") return false;
+  if (filter === "empty" && run.rows) return false;
+  if (filter === "shared" && !(run.visibility === "group" || run.visibility === "public")) {
+    return false;
+  }
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const text = historySearchText(run);
+  return terms.every((term) => text.includes(term));
+}
+
+function openHistoryActionsMenu(toggle, run) {
+  const name = run.label || run.connection || "query";
+  openRowActionsMenu(toggle, "Actions for " + name, (addItem, addSeparator) => {
+    const hasColumns = columnLayoutOf(run).length;
+    if (hasColumns) {
+      addItem("Choose columns", {
+        title: "Choose columns for " + name + " — choose, reorder, or rename the columns of this run",
+        run: () => openColumnsEditor(run, null)
+      });
+    }
+    if (canManage(run)) {
+      if (hasColumns) addSeparator();
+      addItem("Delete", {
+        danger: true,
+        title: "Delete this run and its file",
+        run: () => deleteHistoryRun(run)
+      });
+    }
+  });
+}
+
 function renderHistory() {
+  closeRowMenu(false);
   const table = byId("history");
   const admin = state.me.isAdmin;
   table.replaceChildren();
-  table.classList.toggle("empty", state.runs.length === 0);
+  const search = byId("history-search");
+  const filterSelect = byId("history-filter");
+  const query = search ? search.value : "";
+  const filter = filterSelect ? filterSelect.value : "all";
+  const runs = state.runs.filter((run) => historyMatchesFilter(run, query, filter));
+  table.classList.toggle("empty", runs.length === 0);
+  const count = byId("history-count");
+  if (count) {
+    const total = state.runs.length;
+    const noun = total === 1 ? " run" : " runs";
+    count.textContent = runs.length === total
+      ? total + noun
+      : runs.length + " of " + total + noun;
+  }
   byId("history-empty").disabled = !state.runs.some((run) => !run.rows && canManage(run));
   byId("history-clear").disabled = !state.runs.some(canManage);
 
-  const labels = ["Script"];
-  if (admin) labels.push("Who");
-  labels.push("When", "Rows", "Columns", "Duration", "Shared", "File");
+  const labels = [
+    { label: "Script", className: "col-script" },
+    ...(admin ? [{ label: "Who", className: "col-who" }] : []),
+    { label: "When", className: "col-when" },
+    { label: "Rows", className: "col-rows" },
+    { label: "Columns", className: "col-columns" },
+    { label: "Duration", className: "col-duration" },
+    { label: "Shared", className: "col-shared" },
+    { label: "File", className: "col-file" },
+    { label: "Actions", className: "cell-actions-head" }
+  ];
 
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of labels) {
+  for (const item of labels) {
     const cell = document.createElement("th");
-    cell.textContent = label;
+    cell.setAttribute("scope", "col");
+    cell.className = item.className;
+    cell.textContent = item.label;
     headRow.append(cell);
   }
   head.append(headRow);
   table.append(head);
 
   const body = document.createElement("tbody");
-  if (!state.runs.length) {
+  if (!runs.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = labels.length;
-    cell.textContent = "Nothing run yet.";
+    cell.textContent = state.runs.length
+      ? "No runs match this search or filter."
+      : "Nothing run yet.";
     row.append(cell);
     body.append(row);
   }
-  for (const run of state.runs) {
+  for (const run of runs) {
     const row = document.createElement("tr");
+    const runName = run.label || run.connection || "query";
 
     const name = document.createElement("td");
-    name.textContent = run.label || run.connection || "query";
+    name.className = "cell-ellipsis";
+    const nameLine = document.createElement("div");
+    nameLine.className = "history-name";
+    const nameText = document.createElement("span");
+    nameText.className = "history-name-text";
+    nameText.textContent = runName;
+    nameLine.append(nameText);
+    name.title = runName;
     if (run.status === "failed") {
-      const badge = document.createElement("div");
-      badge.className = "hint";
-      badge.textContent = "Failed: " + (run.failure_reason || "the run did not finish");
-      name.append(badge);
+      const badge = document.createElement("span");
+      badge.className = "badge warn";
+      badge.textContent = "Failed";
+      badge.title = "Failed: " + (run.failure_reason || "the run did not finish");
+      nameLine.append(badge);
+      name.title = runName + " — Failed: " + (run.failure_reason || "the run did not finish");
     }
+    name.append(nameLine);
     row.append(name);
 
     if (admin) {
       const who = document.createElement("td");
+      who.className = "cell-ellipsis";
       who.textContent = run.owner || "—";
+      who.title = who.textContent;
       row.append(who);
     }
 
     const when = document.createElement("td");
+    when.className = "cell-created nowrap";
     when.textContent = formatDate(run.started_at);
     row.append(when);
 
     const rows = document.createElement("td");
+    rows.className = "cell-count";
     rows.textContent = String(run.rows);
     row.append(rows);
 
     const cols = document.createElement("td");
+    cols.className = "cell-count";
     cols.textContent = Number.isFinite(run.columns) ? String(run.columns) : "—";
     row.append(cols);
 
     const took = document.createElement("td");
-    took.className = "nowrap";
+    took.className = "cell-count nowrap";
     took.textContent = Number.isFinite(run.duration_ms) ? formatMs(run.duration_ms) : "—";
     row.append(took);
 
@@ -1407,33 +1554,22 @@ function renderHistory() {
     const fileBox = document.createElement("div");
     fileBox.className = "file-cell";
 
-    // The format and the download action are one compact control. Delete
-    // stays separate, as the row action beside it.
+    // The format and the download action are one compact control. Column and
+    // row actions live in the actions menu at the end of the row.
     const link = fileDownloadControl(run);
     fileBox.append(link);
-    const buttons = document.createElement("div");
-    buttons.className = "row-actions";
-    if (canManage(run)) {
-      if (columnLayoutOf(run).length) {
-        const colsButton = document.createElement("button");
-        colsButton.type = "button";
-        colsButton.className = "mini ghost column-picker";
-        colsButton.textContent = "Columns";
-        colsButton.title = "Choose, reorder, or rename the columns of this run";
-        colsButton.setAttribute("aria-label", "Choose columns for " + (run.label || run.connection || "query"));
-        colsButton.addEventListener("click", () => openColumnsEditor(run, null));
-        buttons.append(colsButton);
-      }
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "mini danger ghost";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", () => deleteHistoryRun(run));
-      buttons.append(remove);
-    }
-    if (buttons.childElementCount) fileBox.append(buttons);
     linkCell.append(fileBox);
     row.append(linkCell);
+
+    const action = document.createElement("td");
+    action.className = "cell-actions";
+    if (canManage(run)) {
+      const toggle = rowMenuToggle("Actions for " + runName, (button) =>
+        openHistoryActionsMenu(button, run)
+      );
+      action.append(toggle);
+    }
+    row.append(action);
 
     body.append(row);
   }
@@ -1442,6 +1578,7 @@ function renderHistory() {
 
 function shareCell(run) {
   const cell = document.createElement("td");
+  cell.className = "cell-share";
   if (!canManage(run)) {
     const badge = document.createElement("span");
     badge.className = "badge";
@@ -2323,7 +2460,6 @@ function renderSettings() {
   byId("settings-runs").value = String(settings.keepRuns);
   byId("settings-preview").value = String(settings.previewRows);
   byId("settings-maxrows").value = String(settings.maxRows);
-  byId("settings-explain-threshold").value = String(settings.explainThreshold);
   byId("settings-timeout").value = String(settings.timeoutSeconds || 300);
   byId("settings-max-timeout").value = String(settings.maxTimeoutSeconds || 3600);
   byId("settings-retry").checked = !settings.retryDisabled;
@@ -2551,16 +2687,17 @@ function renderResult(result) {
   const rows = result.rows || [];
   const layout = columnLayoutOf(result.run);
   byId("result").classList.remove("hidden");
-  // One Download button holds the file of this run: Excel or CSV.
+  // The Download link makes the file in the format chosen in Run.
   byId("download-menu").classList.remove("hidden");
+  const download = byId("download");
   const excel = Boolean(result.run && result.run.excel);
-  byId("download-xlsx").href = excel ? result.download : "#";
-  byId("download-xlsx").classList.toggle("hidden", !excel);
-  byId("download-csv").href = excel ? "#" : result.download;
-  byId("download-csv").classList.toggle("hidden", excel);
-  for (const link of document.querySelectorAll("#download-options a")) link.setAttribute("download", "");
-  byId("download-options").classList.add("hidden");
-  byId("download").setAttribute("aria-expanded", "false");
+  download.href = result.download || "#";
+  download.textContent = excel ? "Download Excel" : "Download CSV";
+  download.setAttribute("download", "");
+  download.setAttribute("aria-label", "Download " + (excel ? "Excel" : "CSV") + " file");
+  download.title = excel
+    ? "Download the Excel file (.xlsx) with every value and its type"
+    : "Download the CSV file (.csv)";
   byId("run-columns").classList.toggle("hidden", !layout.length);
   let previewColumns = columns;
   let previewRows = rows;
@@ -2591,21 +2728,6 @@ function renderResult(result) {
   renderLog(result.log);
 }
 
-// One Download button opens the format menu; a click outside closes it.
-byId("download").addEventListener("click", (event) => {
-  event.stopPropagation();
-  const options = byId("download-options");
-  const open = options.classList.contains("hidden");
-  options.classList.toggle("hidden", !open);
-  byId("download").setAttribute("aria-expanded", open ? "true" : "false");
-});
-byId("download-options").addEventListener("click", (event) => event.stopPropagation());
-document.addEventListener("click", () => {
-  const options = byId("download-options");
-  if (options) options.classList.add("hidden");
-  const button = byId("download");
-  if (button) button.setAttribute("aria-expanded", "false");
-});
 byId("run-columns").addEventListener("click", () => {
   if (runResult && runResult.run) openColumnsEditor(runResult.run, runResult);
 });
@@ -2809,15 +2931,6 @@ byId("script-new").addEventListener("click", () => {
 });
 
 byId("script-name").addEventListener("input", updateTarget);
-byId("script-code").addEventListener("input", () => {
-  if (scriptPlanDescriptor) {
-    scriptPlanDescriptor = null;
-    resetPlanState();
-  } else {
-    updatePlanNote();
-  }
-});
-
 byId("script-save").addEventListener("click", async () => {
   const name = byId("script-name").value.trim();
   if (!name) {
@@ -2839,7 +2952,7 @@ byId("script-save").addEventListener("click", async () => {
     if (!window.confirm("Overwrite “" + savedName + "”? The saved code will be replaced.")) return;
   }
   try {
-    const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value, plan_descriptor: scriptPlanDescriptor || null });
+    const answer = await api("/api/script", { id: editing.scriptId, name, code: byId("script-code").value });
     await loadState(editing.connectionId, answer.id);
     setStatus(byId("script-status"), "Script saved.", "good");
   } catch (error) {
@@ -3096,13 +3209,8 @@ byId("run").addEventListener("click", async () => {
   }
   const scriptName = byId("script-name").value.trim();
   const connection = currentConnection();
-  const gate = runPlanGate();
-  let question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
+  const question = "Run \"" + (scriptName || "unsaved script") + "\" on " +
     (connection ? connection.name : "this data source") + "?\n\nAre you sure you want to proceed?";
-  if (gate.descriptor && gate.warnings.length) {
-    question += "\n\nQuery plan warning:\n- " + gate.warnings.join("\n- ") +
-      "\n\nPress OK to run anyway, or Cancel to go back and check the plan.";
-  }
   if (!window.confirm(question)) return;
   runInFlight = true;
   setBusy(true);
@@ -3125,10 +3233,6 @@ byId("run").addEventListener("click", async () => {
       // Ask for the job id at once; the page polls the job for progress.
       async: true
     };
-    if (gate.descriptor) {
-      runBody.plan_descriptor = gate.descriptor;
-      runBody.plan_confirmed = true;
-    }
     const first = await api("/api/run", runBody);
     const result = first.accepted && first.job_id
       ? await waitForJobResult(first.job_id)
@@ -3196,7 +3300,6 @@ byId("settings-save").addEventListener("click", async () => {
     wholeNumber("settings-runs", 0, 1000, "The runs kept"),
     wholeNumber("settings-preview", 0, 5000, "The preview rows"),
     wholeNumber("settings-maxrows", 0, 10000000, "The row limit"),
-    wholeNumber("settings-explain-threshold", 0, 10000000, "The plan warning threshold"),
     wholeNumber("settings-workers", 1, 16, "The workers"),
     wholeNumber("settings-queue", 1, 100, "The queue limit"),
     wholeNumber("settings-queuewait", 1, 600, "The queue wait"),
@@ -3211,7 +3314,7 @@ byId("settings-save").addEventListener("click", async () => {
       return;
     }
   }
-  const [idle, attempts, lock, keep, runs, preview, maxRows, explainThreshold, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
+  const [idle, attempts, lock, keep, runs, preview, maxRows, workers, queueLimit, queueWait, timeout, maxTimeout, perUser, audit] = boxes.map((box) => box.value);
   if (maxTimeout < timeout) {
     setStatus(status, "The maximum run timeout must be at least the default run timeout.", "bad");
     return;
@@ -3226,7 +3329,6 @@ byId("settings-save").addEventListener("click", async () => {
       keep_runs: runs,
       preview_rows: preview,
       max_rows: maxRows,
-      explain_threshold: explainThreshold,
       timeout_seconds: timeout,
       max_timeout_seconds: maxTimeout,
       retry_disabled: !byId("settings-retry").checked,
@@ -3344,6 +3446,10 @@ byId("diagnostics-refresh").addEventListener("click", async () => {
 byId("user-new").addEventListener("click", () => openUserForm(null));
 byId("users-search").addEventListener("input", renderUsers);
 byId("users-filter").addEventListener("change", renderUsers);
+byId("sources-search").addEventListener("input", renderSources);
+byId("sources-filter").addEventListener("change", renderSources);
+byId("history-search").addEventListener("input", renderHistory);
+byId("history-filter").addEventListener("change", renderHistory);
 
 // --- groups -------------------------------------------------------------
 
@@ -4028,7 +4134,6 @@ function filterScript() {
 
 function updateFilterCode() {
   byId("filter-code").textContent = shapeState.data ? filterScript() : "";
-  updatePlanNote();
 }
 
 function useFilterInExport() {
@@ -4037,8 +4142,6 @@ function useFilterInExport() {
   editing.scriptId = "";
   byId("script-select").value = "";
   byId("script-name").value = shapeState.data.collection + " — search";
-  scriptPlanDescriptor = searchPlanDescriptor();
-  resetPlanState();
   syncScriptShare();
   updateTarget();
   byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4379,7 +4482,6 @@ function summaryChanged() {
   clearHelpDetails(byId("summary-error-details"), byId("summary-error"));
   summaryState.configError = false;
   summaryUpdateFilterCount();
-  updatePlanNote();
   scheduleSummaryScript();
 }
 
@@ -4553,8 +4655,6 @@ function useSummaryInExport() {
   editing.scriptId = "";
   byId("script-select").value = "";
   byId("script-name").value = shapeState.data.collection + " — summary";
-  scriptPlanDescriptor = summaryPlanDescriptor();
-  resetPlanState();
   syncScriptShare();
   updateTarget();
   byId("script-code").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4633,245 +4733,7 @@ byId("filter-sort-dir").addEventListener("change", (event) => {
 });
 byId("filter-use").addEventListener("click", useFilterInExport);
 byId("conn-select").addEventListener("change", () => {
-  resetPlanState();
   loadShapeDatabases();
-});
-
-// --- query plan check -------------------------------------------------
-
-// The active Search conditions as a structured filter list. This is the same
-// set the Shape search script writes into find().
-function activePlanFilters() {
-  const filters = [];
-  for (const row of shapeState.rows) {
-    const field = shapeField(row.path);
-    if (!field || field.kind === "object") continue;
-    if (row.operator !== "empty" && row.operator !== "not" && !row.value) continue;
-    filters.push({ path: row.path, kind: field.kind, operator: row.operator, value: row.value || "" });
-  }
-  return filters;
-}
-
-function searchPlanDescriptor() {
-  const shape = shapeState.data;
-  if (!shape) return null;
-  return {
-    kind: "search",
-    database: shape.database,
-    collection: shape.collection,
-    filters: activePlanFilters(),
-    join: byId("filter-join").value || "$and",
-    sort_path: shapeState.sort.path || "",
-    sort_dir: shapeState.sort.path ? shapeState.sort.dir : 0,
-    limit: Number(shapeState.limit) || 0
-  };
-}
-
-function summaryPlanDescriptor() {
-  if (!shapeState.data) return null;
-  const spec = summarySpecForRequest();
-  return { kind: "summary", database: spec.database, collection: spec.collection, summary: spec };
-}
-
-function currentPlanDescriptor() {
-  return scriptPlanDescriptor || null;
-}
-
-function updatePlanNote() {
-  const note = byId("plan-note");
-  if (!note) return;
-  const descriptor = currentPlanDescriptor();
-  if (descriptor) {
-    const key = JSON.stringify(descriptor);
-    if (planState.result && planState.checkedKey === key) {
-      note.textContent = "Plan checked for the current query.";
-    } else if (planState.result) {
-      note.textContent = "The query changed since the last plan check. Check the plan again.";
-    } else {
-      note.textContent = "Check the plan before running this Shape query. You can still run and confirm.";
-    }
-  } else if (planState.result) {
-    note.textContent = "Plan checked for the Shape query. Use it in Export to run that query.";
-  } else {
-    note.textContent = "Plan not available for this script. Free-form scripts run normally.";
-  }
-}
-
-function resetPlanState() {
-  planState.seq++;
-  planState.checkedKey = "";
-  planState.fingerprint = "";
-  planState.result = null;
-  planState.busy = false;
-  const result = byId("plan-result");
-  if (result) result.classList.add("hidden");
-  const facts = byId("plan-facts");
-  if (facts) facts.replaceChildren();
-  const warnings = byId("plan-warnings");
-  if (warnings) warnings.replaceChildren();
-  const suggestionWrap = byId("plan-suggestion-wrap");
-  if (suggestionWrap) suggestionWrap.classList.add("hidden");
-  const suggestion = byId("plan-suggestion");
-  if (suggestion) suggestion.textContent = "";
-  const raw = byId("plan-raw");
-  if (raw) raw.textContent = "";
-  const status = byId("plan-status");
-  if (status) setStatus(status, "");
-  const details = byId("plan-error-details");
-  if (details) clearHelpDetails(details, byId("plan-error"));
-  updatePlanNote();
-}
-
-function appendPlanFact(label, value) {
-  const item = document.createElement("div");
-  item.className = "plan-fact";
-  const name = document.createElement("span");
-  name.textContent = label;
-  const content = document.createElement("strong");
-  content.textContent = value;
-  item.append(name, content);
-  byId("plan-facts").append(item);
-}
-
-function formatPlanNumber(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString() : "0";
-}
-
-function renderPlanResult(plan) {
-  const box = byId("plan-result");
-  if (!box) return;
-  box.classList.remove("hidden");
-  byId("plan-facts").replaceChildren();
-  appendPlanFact("Winning plan", plan.winning_plan || "unknown");
-  appendPlanFact("Index used", plan.index_name || "none");
-  appendPlanFact("Documents examined", plan.stats_available ? formatPlanNumber(plan.docs_examined) : "not reported");
-  appendPlanFact("Keys examined", plan.stats_available ? formatPlanNumber(plan.keys_examined) : "not reported");
-  appendPlanFact("Rows returned", plan.stats_available ? formatPlanNumber(plan.rows_returned) : "not reported");
-  appendPlanFact("Execution time", plan.stats_available ? formatPlanNumber(plan.execution_time_ms) + " ms" : "not reported");
-  const warnings = Array.isArray(plan.warnings) ? plan.warnings : [];
-  const list = byId("plan-warnings");
-  list.replaceChildren();
-  for (const text of warnings) {
-    const item = document.createElement("li");
-    item.textContent = text;
-    list.append(item);
-  }
-  const suggestionWrap = byId("plan-suggestion-wrap");
-  if (plan.index_suggestion) {
-    byId("plan-suggestion").textContent = plan.index_suggestion;
-    suggestionWrap.classList.remove("hidden");
-  } else {
-    byId("plan-suggestion").textContent = "";
-    suggestionWrap.classList.add("hidden");
-  }
-  byId("plan-raw").textContent = plan.raw_json || "";
-  byId("plan-raw-details").open = false;
-  setStatus(byId("plan-status"), warnings.length
-    ? "Plan checked with " + warnings.length + " warning" + (warnings.length === 1 ? "" : "s") + "."
-    : "Plan checked: no warnings.", warnings.length ? "warn" : "good");
-}
-
-async function checkPlan(descriptor) {
-  const status = byId("plan-status");
-  const connection = currentConnection();
-  if (!connection || !editing.connectionId) {
-    setStatus(status, "Pick a data source first.", "bad");
-    return null;
-  }
-  if (!descriptor) {
-    planState.result = null;
-    planState.checkedKey = "";
-    byId("plan-result").classList.add("hidden");
-    setStatus(status, "Plan not available for this script. Free-form scripts run normally.", "");
-    updatePlanNote();
-    return null;
-  }
-  const key = JSON.stringify(descriptor);
-  const seq = ++planState.seq;
-  planState.busy = true;
-  setStatus(status, "Checking the query plan…");
-  clearHelpDetails(byId("plan-error-details"), byId("plan-error"));
-  byId("plan-result").classList.add("hidden");
-  try {
-    const answer = await api("/api/explain", { connection_id: editing.connectionId, descriptor });
-    if (seq !== planState.seq) return null;
-    if (!answer || !answer.ok) {
-      planState.result = null;
-      planState.checkedKey = "";
-      const data = answer && answer.error ? answer : { error: "The plan check failed." };
-      showHelpAnswer(status, byId("plan-error-details"), byId("plan-error"), data, "Cannot check the query plan.");
-      updatePlanNote();
-      return null;
-    }
-    planState.result = answer.plan || null;
-    planState.fingerprint = answer.fingerprint || "";
-    planState.checkedKey = key;
-    if (planState.result) renderPlanResult(planState.result);
-    updatePlanNote();
-    return planState.result;
-  } catch (error) {
-    if (seq !== planState.seq) return null;
-    const data = error && error.data && error.data.error ? error.data : { error: error.message || "request failed" };
-    planState.result = null;
-    planState.checkedKey = "";
-    showHelpAnswer(status, byId("plan-error-details"), byId("plan-error"), data, "Cannot check the query plan.");
-    updatePlanNote();
-    return null;
-  } finally {
-    if (seq === planState.seq) planState.busy = false;
-  }
-}
-
-function checkCurrentPlan() {
-  return checkPlan(currentPlanDescriptor());
-}
-
-// runPlanGate never runs explain automatically. It compares the checked plan
-// with the current structured query and returns the warning text for the
-// confirmation step. Free-form scripts return no descriptor and no warning.
-function runPlanGate() {
-  const descriptor = currentPlanDescriptor();
-  if (!descriptor) return { descriptor: null, warnings: [] };
-  const key = JSON.stringify(descriptor);
-  if (!planState.result || planState.checkedKey !== key) {
-    return {
-      descriptor,
-      warnings: ["The query plan is missing or stale for the current query. Check the plan for an accurate warning."]
-    };
-  }
-  const plan = planState.result;
-  const warnings = (Array.isArray(plan.warnings) ? plan.warnings : [])
-    .filter((text) => !String(text).includes("warning threshold"));
-  const threshold = Number(state.settings.explainThreshold);
-  const docs = Number(plan.docs_examined) || 0;
-  if (threshold > 0 && docs > threshold) {
-    warnings.push("The plan examined " + docs.toLocaleString() +
-      " documents, over the warning threshold of " + threshold.toLocaleString() + ".");
-  }
-  return { descriptor, warnings };
-}
-
-byId("filter-plan").addEventListener("click", () => {
-  if (!shapeState.data) {
-    setShapeStatus("Read a shape first.", "bad");
-    return;
-  }
-  checkPlan(searchPlanDescriptor());
-  byId("plan-card").scrollIntoView({ block: "nearest", behavior: "smooth" });
-});
-byId("summary-plan").addEventListener("click", () => {
-  if (!shapeState.data) return;
-  if (!summaryState.groups.length || !summaryState.metrics.length) {
-    setStatus(byId("summary-status"), "Pick at least one group field and one metric first.", "bad");
-    return;
-  }
-  checkPlan(summaryPlanDescriptor());
-  byId("plan-card").scrollIntoView({ block: "nearest", behavior: "smooth" });
-});
-byId("run-plan-check").addEventListener("click", checkCurrentPlan);
-byId("plan-suggestion-copy").addEventListener("click", () => {
-  copyText(byId("plan-suggestion").textContent, byId("plan-suggestion-copy"), byId("plan-suggestion"));
 });
 
 // --- scheduled runs and the administrator dashboard --------------------

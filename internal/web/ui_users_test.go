@@ -79,7 +79,7 @@ func TestUsersTableRedesign(t *testing.T) {
 		`#users .password-warning {`,
 		`#users .role-label`,
 		`.users-toolbar {`,
-		`.users-search input:focus`,
+		`.users-search input:focus-visible`,
 		`.row-menu-toggle {`,
 		`.row-menu-toggle:focus-visible`,
 		`.row-menu {`,

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The Run result has one Download button with Excel/CSV inside and no
-// Markdown option, and the History table shows the column count and duration.
+// The Run result has one direct Download link in the format chosen in Run, with
+// no second format menu, and the History table shows the column count and duration.
 func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 	handler := newServer(t, "")
 	boss := admin(t, handler)
@@ -15,7 +15,7 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 	for _, want := range []string{
 		`id="download-menu"`,
 		`id="download"`,
-		`id="download-options"`,
+		`class="button" href="#" download`,
 		"Download",
 	} {
 		if !strings.Contains(page, want) {
@@ -23,6 +23,9 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 		}
 	}
 	for _, unwanted := range []string{
+		`id="download-options"`,
+		`id="download-xlsx"`,
+		`id="download-csv"`,
 		`id="download-md"`,
 		"Markdown file",
 		"download_md",
@@ -32,6 +35,9 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 		}
 	}
 	for _, unwanted := range []string{
+		`download-options`,
+		`download-xlsx`,
+		`download-csv`,
 		`download-md`,
 		"download_md",
 		"result.markdown",
@@ -41,7 +47,9 @@ func TestDownloadMenuAndHistoryColumns(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		`labels.push("When", "Rows", "Columns", "Duration", "Shared", "File")`,
+		`download.textContent = excel ? "Download Excel" : "Download CSV"`,
+		`download.href = result.download || "#"`,
+		`{ label: "When", className: "col-when" }`,
 		`formatMs(run.duration_ms)`,
 	} {
 		if !strings.Contains(script, want) {
