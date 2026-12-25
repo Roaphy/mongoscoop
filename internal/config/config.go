@@ -230,6 +230,12 @@ type Config struct {
 	Bind string `json:"bind"`
 	Port int    `json:"port"`
 
+	// TLSCert and TLSKey are PEM certificate and private-key paths for the
+	// browser UI. Both set enables HTTPS without a proxy; both empty keeps
+	// plain HTTP. --tls requires both to be set at startup.
+	TLSCert string `json:"tls_cert,omitempty"`
+	TLSKey  string `json:"tls_key,omitempty"`
+
 	// OpsAddr is where the loopback-only operations listener answers /healthz,
 	// /readyz and /metrics. It must be a loopback host and port.
 	OpsAddr string `json:"ops_addr"`
