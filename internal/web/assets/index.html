@@ -145,6 +145,7 @@
             </div>
             <div class="row wrap">
               <button id="filter-use" class="primary" type="button">Use in Export</button>
+              <button id="filter-plan" class="ghost" type="button">Check plan</button>
             </div>
           </div>
 
@@ -194,6 +195,7 @@
             <p class="hint" id="summary-week-hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
             <div class="row wrap">
               <button id="summary-preview" class="primary" type="button">Preview summary</button>
+              <button id="summary-plan" class="ghost" type="button">Check plan</button>
               <button id="summary-use" class="ghost" type="button" disabled>Use in Export</button>
             </div>
             <p id="summary-status" class="status" role="status"></p>
@@ -277,6 +279,30 @@
           <summary>Technical details</summary>
           <pre id="run-error" class="error-detail"></pre>
         </details>
+
+        <div id="plan-card" class="plan-card">
+          <div class="row wrap">
+            <button id="run-plan-check" class="ghost" type="button">Check plan</button>
+            <span id="plan-note" class="hint"></span>
+          </div>
+          <p id="plan-status" class="status" role="status"></p>
+          <details id="plan-error-details" class="details hidden">
+            <summary>Technical details</summary>
+            <pre id="plan-error" class="error-detail"></pre>
+          </details>
+          <div id="plan-result" class="hidden">
+            <div id="plan-facts" class="plan-facts"></div>
+            <ul id="plan-warnings" class="plan-warnings"></ul>
+            <div id="plan-suggestion-wrap" class="code-wrap hidden">
+              <pre id="plan-suggestion" class="code"></pre>
+              <button id="plan-suggestion-copy" class="copy-code" type="button" title="Copy the index suggestion">Copy</button>
+            </div>
+            <details id="plan-raw-details" class="details">
+              <summary>Technical details (raw plan JSON)</summary>
+              <pre id="plan-raw" class="error-detail"></pre>
+            </details>
+          </div>
+        </div>
 
         <div id="result" class="hidden">
           <div class="row wrap">
@@ -534,9 +560,10 @@
           <label>Keep runs<input id="settings-runs" type="number" min="0" max="1000" inputmode="numeric" /></label>
           <label>Preview rows<input id="settings-preview" type="number" min="0" max="5000" inputmode="numeric" /></label>
           <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /></label>
+          <label>Plan warning docs examined<input id="settings-explain-threshold" type="number" min="0" max="10000000" inputmode="numeric" /></label>
           <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
         </div>
-        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
+        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit. <strong>Check plan</strong> warns when a query would examine more documents than the plan warning limit; <strong>0</strong> turns that count warning off.</p>
       </section>
 
       <section class="card">

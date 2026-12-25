@@ -102,11 +102,12 @@ type summaryColumn struct {
 
 // summaryPlan is a checked summary and the script that runs it.
 type summaryPlan struct {
-	Database   string
-	Collection string
-	Script     string
-	Columns    []summaryColumn
-	Limit      int
+	Database      string
+	Collection    string
+	Script        string
+	ExplainScript string
+	Columns       []summaryColumn
+	Limit         int
 }
 
 // jsObj is an ordered JavaScript object, so generated scripts are readable and
@@ -333,29 +334,42 @@ func buildSummaryWithWeekStart(spec summarySpec, weekStart string) (*summaryPlan
 	}
 	stages = append(stages, jsObj{{Key: "$limit", Value: limit}})
 
+	var stagesText strings.Builder
+	for i, stage := range stages {
+		stagesText.WriteString("  ")
+		writeSummaryJS(&stagesText, stage, 1)
+		if i < len(stages)-1 {
+			stagesText.WriteString(",")
+		}
+		stagesText.WriteString("\n")
+	}
+
 	var script strings.Builder
 	script.WriteString("// mongoscoop summary — built from the Shape sample.\n")
 	script.WriteString("// Read only: only $match, $group, $project, $sort and $limit are used.\n")
 	script.WriteString("const database = db.getSiblingDB(" + summaryJSString(spec.Database) + ");\n")
 	script.WriteString("const pipeline = [\n")
-	for i, stage := range stages {
-		script.WriteString("  ")
-		writeSummaryJS(&script, stage, 1)
-		if i < len(stages)-1 {
-			script.WriteString(",")
-		}
-		script.WriteString("\n")
-	}
+	script.WriteString(stagesText.String())
 	script.WriteString("];\n")
 	script.WriteString("const rows = database.getCollection(" + summaryJSString(spec.Collection) + ").aggregate(pipeline).toArray();\n")
 	script.WriteString("emit(rows);\n")
 
+	var explain strings.Builder
+	explain.WriteString("// mongoscoop explain — read only\n")
+	explain.WriteString("const database = db.getSiblingDB(" + summaryJSString(spec.Database) + ");\n")
+	explain.WriteString("const pipeline = [\n")
+	explain.WriteString(stagesText.String())
+	explain.WriteString("];\n")
+	explain.WriteString("const plan = database.getCollection(" + summaryJSString(spec.Collection) + ").aggregate(pipeline).explain(\"executionStats\");\n")
+	explain.WriteString("emit([{ plan: JSON.stringify(plan) }]);\n")
+
 	return &summaryPlan{
-		Database:   spec.Database,
-		Collection: spec.Collection,
-		Script:     script.String(),
-		Columns:    columns,
-		Limit:      limit,
+		Database:      spec.Database,
+		Collection:    spec.Collection,
+		Script:        script.String(),
+		ExplainScript: explain.String(),
+		Columns:       columns,
+		Limit:         limit,
 	}, nil
 }
 

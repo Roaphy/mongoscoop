@@ -58,6 +58,14 @@ const (
 	// sliding window of this length, so it is also when a try stops counting.
 	DefaultSigninLockMinutes = 15
 
+	// DefaultExplainThreshold is the documents-examined count above which a
+	// query plan check warns. 0 turns the count warning off.
+	DefaultExplainThreshold = 100000
+
+	// MaxExplainThreshold is the largest plan warning count an administrator
+	// may set.
+	MaxExplainThreshold = 10000000
+
 	// DefaultAuditDays is how long the audit log is kept.
 	DefaultAuditDays = 30
 
@@ -195,6 +203,11 @@ type Script struct {
 	// in). Group is the owner's group as it was when the script was shared.
 	Visibility string `json:"visibility,omitempty"`
 	Group      string `json:"group,omitempty"`
+
+	// Plan is the structured Shape search or summary descriptor this script
+	// came from. It is optional: free-form scripts have none, and the page can
+	// check the query plan later only when it is present.
+	Plan json.RawMessage `json:"plan_descriptor,omitempty"`
 }
 
 // User is one account that can sign in to the page.
@@ -247,6 +260,12 @@ type Config struct {
 	// line still wins when --bind or --port is given.
 	Bind string `json:"bind"`
 	Port int    `json:"port"`
+
+	// TLSCert and TLSKey are PEM certificate and private-key paths for the
+	// browser UI. Both set enables HTTPS without a proxy; both empty keeps
+	// plain HTTP. --tls requires both to be set at startup.
+	TLSCert string `json:"tls_cert,omitempty"`
+	TLSKey  string `json:"tls_key,omitempty"`
 
 	// OpsAddr is where the loopback-only operations listener answers /healthz,
 	// /readyz and /metrics. It must be a loopback host and port.
@@ -329,6 +348,11 @@ type Config struct {
 	// monday, sunday, or saturday. An old config without the key loads Monday.
 	WeekStart string `json:"week_start"`
 
+	// ExplainThreshold is the documents-examined count above which a plan
+	// check warns. 0 turns the count warning off. An old config without the
+	// key keeps DefaultExplainThreshold through Default().
+	ExplainThreshold int `json:"explain_threshold"`
+
 	path string
 }
 
@@ -358,6 +382,7 @@ func Default() *Config {
 		MaxQueueWaitSeconds: DefaultMaxQueueWaitSeconds,
 		MaxPerUser:          DefaultMaxPerUser,
 		WeekStart:           DefaultWeekStart,
+		ExplainThreshold:    DefaultExplainThreshold,
 	}
 }
 
@@ -521,6 +546,12 @@ func (c *Config) normalize() {
 	c.AuditWebhookURL = strings.TrimSpace(c.AuditWebhookURL)
 	c.AuditWebhookSecret = strings.TrimSpace(c.AuditWebhookSecret)
 	c.WeekStart = NormalizeWeekStart(c.WeekStart)
+	if c.ExplainThreshold < 0 {
+		c.ExplainThreshold = DefaultExplainThreshold
+	}
+	if c.ExplainThreshold > MaxExplainThreshold {
+		c.ExplainThreshold = MaxExplainThreshold
+	}
 	if c.Connections == nil {
 		c.Connections = []Connection{}
 	}
@@ -544,6 +575,9 @@ func (c *Config) normalize() {
 			c.Scripts[i].Visibility = SharePrivate
 		}
 		c.Scripts[i].Group = strings.TrimSpace(c.Scripts[i].Group)
+		if len(c.Scripts[i].Plan) > 64<<10 || !json.Valid(c.Scripts[i].Plan) {
+			c.Scripts[i].Plan = nil
+		}
 	}
 }
 

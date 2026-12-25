@@ -43,6 +43,24 @@ func probeFailure(mode string) {
 	}
 }
 
+// fakeExplainPlan answers the query plan modes used by the web tests.
+func fakeExplainPlan(mode string) string {
+	switch mode {
+	case "collscan":
+		return `{"queryPlanner":{"winningPlan":{"stage":"COLLSCAN","direction":"forward"}},"executionStats":{"nReturned":2,"executionTimeMillis":5,"totalKeysExamined":0,"totalDocsExamined":250000}}`
+	case "blocking_sort":
+		return `{"queryPlanner":{"winningPlan":{"stage":"SORT","sortPattern":{"created_at":-1},"inputStage":{"stage":"COLLSCAN","direction":"forward"}}},"executionStats":{"nReturned":5,"executionTimeMillis":9,"totalKeysExamined":0,"totalDocsExamined":120}}`
+	case "over_threshold":
+		return `{"queryPlanner":{"winningPlan":{"stage":"FETCH","inputStage":{"stage":"IXSCAN","indexName":"status_1"}}},"executionStats":{"nReturned":3,"executionTimeMillis":4,"totalKeysExamined":100001,"totalDocsExamined":100001}}`
+	case "missing_stats":
+		return `{"queryPlanner":{"winningPlan":{"stage":"FETCH","inputStage":{"stage":"IXSCAN","indexName":"status_1"}}}}`
+	case "malformed":
+		return `{not json`
+	default:
+		return `{"queryPlanner":{"winningPlan":{"stage":"FETCH","inputStage":{"stage":"IXSCAN","indexName":"status_1","keyPattern":{"status":1}}}},"executionStats":{"nReturned":3,"executionTimeMillis":1,"totalKeysExamined":3,"totalDocsExamined":3}}`
+	}
+}
+
 // Main reads the script the runner wrote and answers like mongosh would.
 func Main() int {
 	script := ""
@@ -76,6 +94,18 @@ func Main() int {
 	}
 
 	switch {
+	case strings.Contains(script, "// mongoscoop explain"):
+		mode := os.Getenv("FAKE_EXPLAIN")
+		if mode == "slow" {
+			time.Sleep(5 * time.Second)
+			fmt.Println("finally")
+			return 0
+		}
+		plan := fakeExplainPlan(mode)
+		row, _ := json.Marshal([]map[string]string{{"plan": plan}})
+		fmt.Println(columns + `["plan"]`)
+		fmt.Println(rows + string(row))
+		return 0
 	case strings.Contains(script, "FAKE_TRANSIENT"):
 		countPath := os.Getenv("FAKE_TRANSIENT_FILE")
 		if countPath != "" {

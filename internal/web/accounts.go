@@ -388,6 +388,9 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	// block the new password either. Turning an account off is the same kind
 	// of act noted in the log: the line says which way it went.
 	if encoded != "" {
+		// A password reset is a revocation point: an old browser must not keep
+		// its session or use the temporary-password path to set a new one.
+		s.revokeSessions(username)
 		s.attempts.userTriesCleared(username)
 	}
 	detail := username + " (" + role + ")"

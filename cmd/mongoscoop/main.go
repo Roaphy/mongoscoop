@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -91,6 +92,8 @@ GUI options:
   --metrics-token TOKEN  bearer token for /metrics (or set
                     MONGOSCOOP_METRICS_TOKEN or MONGOSCOOP_METRICS_TOKEN_FILE;
                     empty locks /metrics)
+  --tls             require HTTPS with tls_cert and tls_key from config.json
+                    (setting both paths enables HTTPS without this flag)
   --open=false      do not start a browser
   --config PATH     config file (default: %s)
 
@@ -134,6 +137,7 @@ func commandGUI(args []string) error {
 	token := flags.String("token", "", "one-off plaintext password; prefer 'mongoscoop passwd'")
 	opsAddrFlag := flags.String("ops-addr", "", "loopback address for operations endpoints")
 	metricsTokenFlag := flags.String("metrics-token", "", "bearer token for /metrics; prefer MONGOSCOOP_METRICS_TOKEN")
+	tlsFlag := flags.Bool("tls", false, "require HTTPS using tls_cert and tls_key from config.json")
 	openBrowser := flags.Bool("open", true, "open the browser")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -191,6 +195,10 @@ func commandGUI(args []string) error {
 	if err := publicBindProblem(address, password, cfg); err != nil {
 		return err
 	}
+	tlsEnabled, tlsConfig, err := uiTLSConfig(cfg, *tlsFlag)
+	if err != nil {
+		return err
+	}
 	if _, err := web.StartupCheck(cfg); err != nil {
 		return fmt.Errorf("preflight check failed: %w", err)
 	}
@@ -222,7 +230,11 @@ func commandGUI(args []string) error {
 	defer listener.Close()
 	defer opsListener.Close()
 
-	url := fmt.Sprintf("http://%s/", listener.Addr().String())
+	scheme := "http"
+	if tlsEnabled {
+		scheme = "https"
+	}
+	url := fmt.Sprintf("%s://%s/", scheme, listener.Addr().String())
 	fmt.Printf("mongoscoop %s — %s\n", version, url)
 	fmt.Printf("ops:    http://%s/ (healthz, readyz, metrics)\n", opsListener.Addr().String())
 	fmt.Printf("config: %s\n", cfg.Path())
@@ -248,6 +260,7 @@ func commandGUI(args []string) error {
 
 	httpServer := &http.Server{
 		Handler:           server.Handler(),
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 10 * time.Second,
 		// A connection that sits unused is closed, and one header block may
 		// not grow past a megabyte, so one client cannot hold the server.
@@ -280,7 +293,13 @@ func commandGUI(args []string) error {
 		err  error
 	}
 	served := make(chan serveResult, 2)
-	go func() { served <- serveResult{"ui", httpServer.Serve(listener)} }()
+	go func() {
+		if tlsEnabled {
+			served <- serveResult{"ui", httpServer.ServeTLS(listener, "", "")}
+			return
+		}
+		served <- serveResult{"ui", httpServer.Serve(listener)}
+	}()
 	go func() { served <- serveResult{"operations", opsServer.Serve(opsListener)} }()
 	first := <-served
 	if first.err == nil || errors.Is(first.err, http.ErrServerClosed) {
@@ -368,6 +387,31 @@ func commandRun(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "%s: %d rows, %d columns\n", *out, len(result.Rows), len(columns))
 	return nil
+}
+
+// uiTLSConfig enables built-in HTTPS when tls_cert and tls_key are both set in
+// config.json, or when --tls asks for it. One path without the other is a clear
+// startup error, and --tls with no paths tells the administrator what to add.
+func uiTLSConfig(cfg *config.Config, requireTLS bool) (bool, *tls.Config, error) {
+	certPath, keyPath := "", ""
+	if cfg != nil {
+		certPath = strings.TrimSpace(cfg.TLSCert)
+		keyPath = strings.TrimSpace(cfg.TLSKey)
+	}
+	if certPath == "" && keyPath == "" {
+		if requireTLS {
+			return false, nil, errors.New("--tls needs tls_cert and tls_key in config.json: PEM certificate and private-key paths")
+		}
+		return false, nil, nil
+	}
+	if certPath == "" || keyPath == "" {
+		return false, nil, errors.New("TLS needs both tls_cert and tls_key in config.json")
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return false, nil, fmt.Errorf("cannot load TLS certificate and key: %w", err)
+	}
+	return true, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, nil
 }
 
 // ensureConfigFile writes the config on the first start, so the bind and the

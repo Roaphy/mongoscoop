@@ -77,3 +77,67 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           IMAGE: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Write the image digest record
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -eu
+          mkdir -p dist
+          {
+            echo "MONGOSCOOP_VERSION=${{ steps.version.outputs.version }}"
+            echo "MONGOSCOOP_IMAGE=${{ env.REGISTRY }}/${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}"
+          } > dist/container-image.txt
+          cat dist/container-image.txt
+          {
+            echo '### Container image'
+            echo '```'
+            cat dist/container-image.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: container-image
+          path: dist/container-image.txt
+          if-no-files-found: error
+
+  publish-digest:
+    name: attach the image digest to the release
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: container-image
+          path: dist
+
+      - name: Publish container-image.txt on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eux
+          # The packages workflow creates the release after its package jobs;
+          # wait for it, then attach the version and digest beside the other assets.
+          for i in $(seq 1 80); do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then break; fi
+            sleep 15
+          done
+          gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" dist/container-image.txt --clobber
+          notes=$(mktemp)
+          gh release view "$GITHUB_REF_NAME" --json body -q .body > "$notes"
+          if ! grep -q 'MONGOSCOOP_IMAGE=' "$notes"; then
+            {
+              echo
+              echo '### Container image'
+              echo
+              echo '```'
+              cat dist/container-image.txt
+              echo '```'
+            } >> "$notes"
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+          fi
