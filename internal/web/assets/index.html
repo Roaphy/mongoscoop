@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mongo Scoop</title>
 <link rel="icon" href="/assets/mongoscoop.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/assets/style.css?v=3.2.2m" />
+<link rel="stylesheet" href="/assets/style.css?v=3.2.2n" />
 </head>
 <body>
 <header class="topbar">
@@ -145,7 +145,6 @@
             </div>
             <div class="row wrap">
               <button id="filter-use" class="primary" type="button">Use in Export</button>
-              <button id="filter-plan" class="ghost" type="button">Check plan</button>
             </div>
           </div>
 
@@ -195,7 +194,6 @@
             <p class="hint" id="summary-week-hint">Date groups use UTC boundaries. A week starts on Monday at 00:00 UTC.</p>
             <div class="row wrap">
               <button id="summary-preview" class="primary" type="button">Preview summary</button>
-              <button id="summary-plan" class="ghost" type="button">Check plan</button>
               <button id="summary-use" class="ghost" type="button" disabled>Use in Export</button>
             </div>
             <p id="summary-status" class="status" role="status"></p>
@@ -280,38 +278,10 @@
           <pre id="run-error" class="error-detail"></pre>
         </details>
 
-        <div id="plan-card" class="plan-card">
-          <div class="row wrap">
-            <button id="run-plan-check" class="ghost" type="button">Check plan</button>
-            <span id="plan-note" class="hint"></span>
-          </div>
-          <p id="plan-status" class="status" role="status"></p>
-          <details id="plan-error-details" class="details hidden">
-            <summary>Technical details</summary>
-            <pre id="plan-error" class="error-detail"></pre>
-          </details>
-          <div id="plan-result" class="hidden">
-            <div id="plan-facts" class="plan-facts"></div>
-            <ul id="plan-warnings" class="plan-warnings"></ul>
-            <div id="plan-suggestion-wrap" class="code-wrap hidden">
-              <pre id="plan-suggestion" class="code"></pre>
-              <button id="plan-suggestion-copy" class="copy-code" type="button" title="Copy the index suggestion">Copy</button>
-            </div>
-            <details id="plan-raw-details" class="details">
-              <summary>Technical details (raw plan JSON)</summary>
-              <pre id="plan-raw" class="error-detail"></pre>
-            </details>
-          </div>
-        </div>
-
         <div id="result" class="hidden">
           <div class="row wrap">
             <div id="download-menu" class="download-menu">
-              <button id="download" class="button" type="button" aria-haspopup="true" aria-expanded="false">Download <span aria-hidden="true">▾</span></button>
-              <div id="download-options" class="download-options hidden" role="menu">
-                <a id="download-xlsx" href="#" download>Excel file (.xlsx)</a>
-                <a id="download-csv" href="#" download>CSV file (.csv)</a>
-              </div>
+              <a id="download" class="button" href="#" download>Download</a>
             </div>
             <button id="run-columns" class="ghost hidden" type="button">Columns</button>
             <span id="run-summary" class="muted"></span>
@@ -374,6 +344,29 @@
       </header>
 
       <section class="card">
+        <div class="users-toolbar" role="search" aria-label="Find data sources">
+          <label class="users-search">
+            <span class="sr-only">Search data sources</span>
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </span>
+            <input id="sources-search" type="search" placeholder="Search data sources, servers, or groups" autocomplete="off" />
+          </label>
+          <label class="users-filter">
+            <span class="sr-only">Filter data sources</span>
+            <select id="sources-filter">
+              <option value="all">All data sources</option>
+              <option value="shared">Shared with groups</option>
+              <option value="admin">Administrators only</option>
+              <option value="readonly">Read only</option>
+              <option value="ssh">SSH tunnel</option>
+            </select>
+          </label>
+          <span id="sources-count" class="hint users-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap"><table id="sources-table"></table></div>
         <p id="sources-status" class="status"></p>
       </section>
@@ -444,15 +437,24 @@
         </div>
 
         <div class="field">
-          <label class="checkbox"><input id="conn-readonly" type="checkbox" checked disabled /> Read only</label>
-          <span class="hint">Every data source is read only for now. Scripts can only read; write commands are stopped here, even when the MongoDB login can write.</span>
+          <div class="policy-flag" id="conn-readonly" role="note" aria-describedby="conn-readonly-hint">
+            <span class="policy-flag-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+            </span>
+            <span class="policy-flag-label">Read only</span>
+            <span class="policy-flag-tag">Policy-enforced</span>
+          </div>
+          <span class="hint" id="conn-readonly-hint">Every data source is read only. Scripts can only read; write commands are stopped here, even when the MongoDB login can write.</span>
         </div>
         <div class="field">
           <label class="checkbox"><input id="conn-retry-disabled" type="checkbox" /> Disable automatic retries</label>
           <span class="hint">When ticked, runs on this data source stop after the first transient network, rate-limit or server error.</span>
         </div>
 
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="conn-save" class="primary" type="button">Save data source</button>
           <button id="source-test" type="button">Test</button>
           <button id="source-databases" type="button">Databases</button>
@@ -476,6 +478,30 @@
       </header>
 
       <section class="card">
+        <div class="users-toolbar" role="search" aria-label="Find history runs">
+          <label class="users-search">
+            <span class="sr-only">Search history</span>
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </span>
+            <input id="history-search" type="search" placeholder="Search runs, users, connections, or formats" autocomplete="off" />
+          </label>
+          <label class="users-filter">
+            <span class="sr-only">Filter history</span>
+            <select id="history-filter">
+              <option value="all">All runs</option>
+              <option value="excel">Excel files</option>
+              <option value="csv">CSV files</option>
+              <option value="failed">Failed runs</option>
+              <option value="empty">Empty runs</option>
+              <option value="shared">Shared runs</option>
+            </select>
+          </label>
+          <span id="history-count" class="hint users-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap"><table id="history"></table></div>
         <div class="row wrap history-actions">
           <button id="history-empty" class="ghost" type="button">Delete empty runs</button>
@@ -560,10 +586,9 @@
           <label>Keep runs<input id="settings-runs" type="number" min="0" max="1000" inputmode="numeric" /></label>
           <label>Preview rows<input id="settings-preview" type="number" min="0" max="5000" inputmode="numeric" /></label>
           <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /></label>
-          <label>Plan warning docs examined<input id="settings-explain-threshold" type="number" min="0" max="10000000" inputmode="numeric" /></label>
           <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
         </div>
-        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit. <strong>Check plan</strong> warns when a query would examine more documents than the plan warning limit; <strong>0</strong> turns that count warning off.</p>
+        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
       </section>
 
       <section class="card">
@@ -596,7 +621,7 @@
         </div>
         <label class="checkbox field"><input id="settings-retry" type="checkbox" checked /> Retry transient failures</label>
         <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run and applies to every run; an administrator may override it for one API run with <strong>timeout_seconds</strong>, up to <strong>Max run timeout seconds</strong>. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. <strong>Retry transient failures</strong> retries a run up to 3 times after a transient network, rate-limit or server error, with a growing wait between tries; turn it off to stop after the first error, and tick <strong>Disable automatic retries</strong> on a data source to turn retries off there. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="settings-save" class="primary" type="button">Save settings</button>
         </div>
         <p id="settings-status" class="status"></p>
@@ -610,7 +635,7 @@
         <div class="fields">
           <label>Backup passphrase (optional)<input id="backup-passphrase" type="password" autocomplete="new-password" /><span class="hint">Leave empty for an unencrypted backup. With a passphrase the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span></label>
         </div>
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
         </div>
         <p class="hint form-hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</p>
@@ -618,7 +643,7 @@
         <div class="fields">
           <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="off" placeholder="For an encrypted backup" /></label>
         </div>
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
           <button id="settings-restore" class="ghost" type="button">Restore backup</button>
         </div>
@@ -643,7 +668,7 @@
           <label class="checkbox"><input id="settings-audit-webhook-http" type="checkbox" /> Allow plain HTTP webhook (not recommended)</label>
         </div>
         <p class="hint form-hint">Events stay in the local log even when forwarding fails. Outbound events contain the actor, time, action, target, non-secret metadata and chain hashes; passwords, connection strings, tokens and row values are redacted. TLS verification stays on unless a plain HTTP URL is explicitly allowed.</p>
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="settings-audit-test" class="ghost" type="button">Send test event</button>
         </div>
         <p id="settings-audit-status" class="status"></p>
@@ -660,7 +685,7 @@
           <p>Data folder: <strong id="diagnostics-datadir">checking…</strong></p>
           <p>Port: <strong id="diagnostics-port">checking…</strong></p>
         </div>
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="diagnostics-refresh" class="ghost" type="button">Check again</button>
         </div>
       </section>
@@ -699,7 +724,7 @@
           <label>New password<input id="profile-new" type="password" autocomplete="new-password" /></label>
           <label>Repeat the new password<input id="profile-confirm" type="password" autocomplete="new-password" /></label>
         </div>
-        <div class="row wrap form-actions no-rule">
+        <div class="form-actions no-rule">
           <button id="profile-save" class="primary" type="button">Save password</button>
         </div>
         <p id="profile-status" class="status"></p>
@@ -790,7 +815,7 @@
           <span class="hint">An account can be in more than one group, and is always in at least one. Make a new group in the Groups tab.</span>
         </div>
 
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="user-save" class="primary" type="button">Save user</button>
         </div>
         <p id="user-form-status" class="status"></p>
@@ -856,7 +881,7 @@
           <span class="hint">Tick every account that belongs to this group. An account can be in more than one group, and an account that leaves its last group joins <strong>public</strong>.</span>
         </div>
 
-        <div class="row wrap form-actions">
+        <div class="form-actions">
           <button id="group-save" class="primary" type="button">Save group</button>
         </div>
         <p id="group-form-status" class="status"></p>
@@ -883,7 +908,7 @@
   </div>
   <div class="table-wrap columns-wrap"><table id="columns-table"></table></div>
   <p id="columns-status" class="status" role="status"></p>
-  <div class="row wrap columns-actions">
+  <div class="columns-actions">
     <button id="columns-save" class="primary" type="button">Save columns</button>
     <button id="columns-cancel" class="ghost" type="button">Cancel</button>
   </div>
@@ -904,13 +929,13 @@
       <input id="password-confirm" type="password" autocomplete="new-password" required minlength="8" />
     </label>
     <p id="password-status" class="status"></p>
-    <div class="row wrap gate-actions">
+    <div class="gate-actions">
       <button id="password-save" class="primary" type="submit">Save the new password</button>
       <button id="password-cancel" class="ghost hidden" type="button">Cancel</button>
     </div>
   </form>
 </div>
 
-<script src="/assets/app.js?v=3.2.2m"></script>
+<script src="/assets/app.js?v=3.2.2n"></script>
 </body>
 </html>
