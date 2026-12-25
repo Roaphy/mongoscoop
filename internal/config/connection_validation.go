@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Roaphy/mongoscoop/internal/sshtunnel"
 )
 
 // ConnectionProblem is one failed check on a connection. Field is the box in
@@ -44,45 +46,111 @@ func ValidateConnection(c Connection, uriMode bool) *ConnectionProblem {
 		return fieldProblem("name", "Name", "Name: give the data source a name.")
 	}
 	if uriMode {
-		return validateConnectionString(strings.TrimSpace(c.URIString))
+		if problem := validateConnectionString(strings.TrimSpace(c.URIString)); problem != nil {
+			return problem
+		}
+	} else {
+		host := strings.Trim(strings.TrimSpace(c.Host), "[]")
+		if host == "" {
+			return fieldProblem("host", "Host", "Host: enter a host name or IP address.")
+		}
+		if !validHost(host) {
+			return fieldProblem("host", "Host", fmt.Sprintf("Host: %q is not a server name or IP address.", host))
+		}
+		port := strings.TrimSpace(c.Port)
+		if port == "" {
+			port = "27017"
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return fieldProblem("port", "Port", fmt.Sprintf("Port: %q is not a number between 1 and 65535.", port))
+		}
+		database := strings.Trim(strings.TrimSpace(c.Database), "/")
+		if database == "" {
+			return fieldProblem("database", "Database", "Database: enter a database name.")
+		}
+		if !validDatabaseName(database) {
+			return fieldProblem("database", "Database", fmt.Sprintf("Database: %q is not a valid database name.", database))
+		}
+		authDatabase := strings.TrimSpace(c.AuthDatabase)
+		if authDatabase != "" && !validDatabaseName(authDatabase) {
+			return fieldProblem("auth_database", "Auth database", fmt.Sprintf("Auth database: %q is not a valid database name.", authDatabase))
+		}
+		username := strings.TrimSpace(c.Username)
+		if username == "" {
+			return fieldProblem("username", "User", "User: enter the user name.")
+		}
+		if hasControl(username) {
+			return fieldProblem("username", "User", "User: remove control characters from the user name.")
+		}
+		if c.Password == "" {
+			return fieldProblem("password", "Password", "Password: enter the password.")
+		}
+		if problem := validateOptions(c.Options, "options", "Extra options"); problem != nil {
+			return problem
+		}
 	}
-	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
-	if host == "" {
-		return fieldProblem("host", "Host", "Host: enter a host name or IP address.")
+	return validateSSHConnection(c, uriMode)
+}
+
+// validateSSHConnection checks the optional jump host settings and the
+// combinations that cannot use a SOCKS5 tunnel safely.
+func validateSSHConnection(c Connection, uriMode bool) *ConnectionProblem {
+	anySSH := strings.TrimSpace(c.SSHHost) != "" || strings.TrimSpace(c.SSHPort) != "" ||
+		strings.TrimSpace(c.SSHUser) != "" || strings.TrimSpace(c.SSHAuth) != "" ||
+		strings.TrimSpace(c.SSHKeyPath) != "" || strings.TrimSpace(c.SSHKnownHosts) != "" ||
+		strings.TrimSpace(c.SSHFingerprint) != "" || c.SSHPassword != "" || c.SSHPassphrase != ""
+	if !anySSH {
+		return nil
 	}
-	if !validHost(host) {
-		return fieldProblem("host", "Host", fmt.Sprintf("Host: %q is not a server name or IP address.", host))
+	if strings.TrimSpace(c.SSHHost) == "" {
+		return fieldProblem("ssh_host", "SSH host", "SSH host: enter the jump host name or IP address.")
 	}
-	port := strings.TrimSpace(c.Port)
-	if port == "" {
-		port = "27017"
+	if err := sshtunnel.Validate(c.SSHConfig()); err != nil {
+		field := "ssh_host"
+		part := "SSH jump host"
+		msg := err.Error()
+		switch {
+		case strings.HasPrefix(msg, "SSH host:"):
+			field, part = "ssh_host", "SSH host"
+		case strings.HasPrefix(msg, "SSH port:"):
+			field, part = "ssh_port", "SSH port"
+		case strings.HasPrefix(msg, "SSH user:"):
+			field, part = "ssh_user", "SSH user"
+		case strings.HasPrefix(msg, "SSH password:"):
+			field, part = "ssh_password", "SSH password"
+		case strings.HasPrefix(msg, "SSH authentication:"):
+			field, part = "ssh_auth", "SSH authentication"
+		case strings.HasPrefix(msg, "SSH private key"):
+			field, part = "ssh_key_path", "SSH private key"
+		case strings.HasPrefix(msg, "SSH known_hosts"):
+			field, part = "ssh_known_hosts", "SSH known_hosts file"
+		case strings.HasPrefix(msg, "SSH fingerprint:"):
+			field, part = "ssh_fingerprint", "SSH fingerprint"
+		case strings.HasPrefix(msg, "SSH host key"):
+			field, part = "ssh_fingerprint", "SSH host key"
+		}
+		return fieldProblem(field, part, msg)
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return fieldProblem("port", "Port", fmt.Sprintf("Port: %q is not a number between 1 and 65535.", port))
-	}
-	database := strings.Trim(strings.TrimSpace(c.Database), "/")
-	if database == "" {
-		return fieldProblem("database", "Database", "Database: enter a database name.")
-	}
-	if !validDatabaseName(database) {
-		return fieldProblem("database", "Database", fmt.Sprintf("Database: %q is not a valid database name.", database))
-	}
-	authDatabase := strings.TrimSpace(c.AuthDatabase)
-	if authDatabase != "" && !validDatabaseName(authDatabase) {
-		return fieldProblem("auth_database", "Auth database", fmt.Sprintf("Auth database: %q is not a valid database name.", authDatabase))
-	}
-	username := strings.TrimSpace(c.Username)
-	if username == "" {
-		return fieldProblem("username", "User", "User: enter the user name.")
-	}
-	if hasControl(username) {
-		return fieldProblem("username", "User", "User: remove control characters from the user name.")
-	}
-	if c.Password == "" {
-		return fieldProblem("password", "Password", "Password: enter the password.")
-	}
-	if problem := validateOptions(c.Options, "options", "Extra options"); problem != nil {
-		return problem
+	if uriMode {
+		raw := strings.TrimSpace(c.URIString)
+		if strings.HasPrefix(strings.ToLower(raw), "mongodb+srv://") {
+			return fieldProblem("uri", "Connection string (SSH)", "SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port.")
+		}
+		if parsed, err := url.Parse(raw); err == nil {
+			for key := range parsed.Query() {
+				switch strings.ToLower(key) {
+				case "proxyhost", "proxyport", "proxyusername", "proxypassword":
+					return fieldProblem("uri", "Connection string (SSH)", "SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection string.")
+				}
+			}
+		}
+	} else {
+		for key := range parseOptions(c.Options) {
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "proxyhost", "proxyport", "proxyusername", "proxypassword":
+				return fieldProblem("options", "Extra options (SSH)", "SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from Extra options.")
+			}
+		}
 	}
 	return nil
 }

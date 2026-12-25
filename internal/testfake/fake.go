@@ -9,6 +9,7 @@ package testfake
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -65,7 +66,11 @@ func Main() int {
 	script := ""
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v") {
-		fmt.Println("2.5.0")
+		version := os.Getenv("FAKE_MONGOSH_VERSION")
+		if version == "" {
+			version = "2.5.0"
+		}
+		fmt.Println(version)
 		return 0
 	}
 	for i := 0; i < len(args); i++ {
@@ -149,6 +154,30 @@ func Main() int {
 	case strings.Contains(script, "FAKE_FAIL"):
 		fmt.Fprintln(os.Stderr, "MongoServerError: Authentication failed.")
 		return 1
+	case strings.Contains(script, "FAKE_PROXY"):
+		// Reports the proxy options from the connect line without printing the
+		// database password or the loopback proxy password.
+		first := strings.SplitN(strings.TrimSpace(script), "\n", 2)[0]
+		uri := ""
+		const prefix = "db = connect("
+		if strings.HasPrefix(first, prefix) && strings.HasSuffix(first, ");") {
+			inner := strings.TrimSuffix(strings.TrimPrefix(first, prefix), ");")
+			_ = json.Unmarshal([]byte(inner), &uri)
+		}
+		parsed, _ := url.Parse(uri)
+		q := parsed.Query()
+		args := strings.Join(os.Args[1:], " ")
+		row, _ := json.Marshal([]map[string]string{{
+			"db_host":        parsed.Host,
+			"proxy_host":     q.Get("proxyHost"),
+			"proxy_port":     q.Get("proxyPort"),
+			"proxy_auth_set": strconv.FormatBool(q.Get("proxyUsername") != "" && q.Get("proxyPassword") != ""),
+			"args_safe":      strconv.FormatBool(!strings.Contains(args, "proxyPassword") && !strings.Contains(args, "dbpass")),
+			"downgrade":      strconv.FormatBool(strings.Contains(uri, "tlsAllowInvalidHostnames") || strings.Contains(uri, "tlsInsecure") || strings.Contains(uri, "tlsAllowInvalidCertificates")),
+		}})
+		fmt.Println(columns + `["db_host","proxy_host","proxy_port","proxy_auth_set","args_safe","downgrade"]`)
+		fmt.Println(rows + string(row))
+		return 0
 	case strings.Contains(script, "FAKE_ARGS"):
 		// The arguments and the first script line, so a test can prove that the
 		// connection string stays out of the process arguments.
