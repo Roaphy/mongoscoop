@@ -60,6 +60,7 @@ install -m 0644 packaging/mongoscoop.svg "$stage/usr/share/icons/hicolor/scalabl
 install -m 0644 packaging/debian/copyright "$stage/usr/share/doc/$name/copyright"
 install -m 0644 README.md "$stage/usr/share/doc/$name/README.md"
 install -m 0644 LICENSE "$stage/usr/share/doc/$name/LICENSE"
+install -m 0644 NOTICE "$stage/usr/share/doc/$name/NOTICE"
 
 # The versions in these files come from the spec as well, so a bump only has to
 # happen in one place.
