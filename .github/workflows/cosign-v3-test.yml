@@ -1,0 +1,155 @@
+# Copyright 2026 Roaphy
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: cosign v3 test signing
+
+# Manual smoke test for the Cosign v3 migration. It signs a test blob and a
+# scratch GHCR image with Cosign v3.1.7, verifies both with v3.1.7, then checks
+# that Cosign v2.6.6 can verify the v3 outputs and that v3.1.7 can verify a
+# legacy v2.6.6 bundle. It uses only the scratch tag cosign-v3-test, never a
+# release tag, so run it before any release tag.
+on:
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: cosign-v3-test
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  SCRATCH_TAG: cosign-v3-test
+
+jobs:
+  sign-and-verify:
+    name: sign and verify a test blob and a scratch image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Set the lowercase image name
+        id: image
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Sign in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write the test blob and scratch Dockerfile
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP/cosign-v3-test"
+          mkdir -p "$dir"
+          printf 'mongoscoop cosign v3 test %s\n' "$GITHUB_SHA" > "$dir/blob.txt"
+          {
+            echo 'FROM scratch'
+            echo 'COPY blob.txt /blob.txt'
+          } > "$dir/Dockerfile"
+
+      - name: Build and push the scratch image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ runner.temp }}/cosign-v3-test
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:${{ env.SCRATCH_TAG }}
+          provenance: false
+          sbom: false
+
+      - name: Install cosign v3.1.7
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.7'
+
+      - name: Sign the test blob with cosign v3.1.7
+        env:
+          BLOB: ${{ runner.temp }}/cosign-v3-test/blob.txt
+        run: |
+          set -eux
+          cosign version
+          cosign sign-blob --yes --bundle "${BLOB}.bundle" "$BLOB"
+
+      - name: Sign the scratch image by digest with cosign v3.1.7
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
+        run: |
+          set -eux
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Verify with cosign v3.1.7
+        env:
+          BLOB: ${{ runner.temp }}/cosign-v3-test/blob.txt
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
+        run: |
+          set -eux
+          cosign verify-blob "$BLOB" --bundle "${BLOB}.bundle" \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          cosign verify "${IMAGE}@${DIGEST}" \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: Install cosign v2.6.6
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.6.6'
+
+      - name: Verify the v3 output with cosign v2.6.6
+        env:
+          BLOB: ${{ runner.temp }}/cosign-v3-test/blob.txt
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
+        run: |
+          set -eux
+          cosign version
+          cosign verify-blob "$BLOB" --bundle "${BLOB}.bundle" \
+            --new-bundle-format \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          cosign verify "${IMAGE}@${DIGEST}" \
+            --new-bundle-format --experimental-oci11 \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: Sign a legacy blob with cosign v2.6.6
+        env:
+          BLOB: ${{ runner.temp }}/cosign-v3-test/blob.txt
+        run: |
+          set -eux
+          cosign sign-blob --yes --bundle "${BLOB}.v2.bundle" "$BLOB"
+
+      - name: Install cosign v3.1.7 again
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.7'
+
+      - name: Verify the legacy v2.6.6 bundle with cosign v3.1.7
+        env:
+          BLOB: ${{ runner.temp }}/cosign-v3-test/blob.txt
+        run: |
+          set -eux
+          cosign verify-blob "$BLOB" --bundle "${BLOB}.v2.bundle" \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
