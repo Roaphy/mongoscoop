@@ -73,7 +73,7 @@ spec:
           # mongoscoop 3.2.2, pinned to the multi-arch digest. Each release
           # publishes container-image.txt with MONGOSCOOP_VERSION and
           # MONGOSCOOP_IMAGE; use that digest to update this line.
-          image: ghcr.io/roaphy/mongoscoop@sha256:ff926589598dc69eb456ef0b1280490356cfc3ac131622cefef58deda187093e
+          image: ghcr.io/roaphy/mongoscoop@sha256:b64e2e3fbf99313237b3e0c1d84aa68e6957af434c3fffa59335ac452a1af193
           imagePullPolicy: IfNotPresent
           args: ["gui", "--open=false", "--config", "/var/lib/mongoscoop/config.json"]
           env:
