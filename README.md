@@ -12,11 +12,11 @@
 
 Export MongoDB query results to an Excel file from a browser page instead of a shell: pick a saved data source, run a `mongosh` script, and download the rows as an `.xlsx` file. One static Go binary: no Node, no driver, no Python.
 
-mongoscoop is a self-hosted team/company server for MongoDB exports. Administrators manage data sources, scripts, users and groups; access uses role-based accounts and group sharing; every action is recorded in a tamper-evident audit trail; and a read-only script guard, with a read-only MongoDB login recommended behind it, protects the data path. The Shape builder synthesises query scripts deterministically from sampled documents and uses no model or outside service. The current release has no AI adapter; any future AI adapter must be local-only, opt-in and off by default. No SaaS AI or hosted model is required.
+mongoscoop is a self-hosted team server for MongoDB exports. Administrators manage data sources, scripts, users and groups; every action is recorded in a tamper-evident audit trail; and a read-only script guard, with a read-only MongoDB login recommended behind it, protects the data path. The Shape builder synthesises query scripts deterministically from sampled documents and uses no model or outside service.
 
 https://github.com/user-attachments/assets/c2ded179-dd36-43c8-a40d-88be82e95c0a
 
-*A 32-second tour of the 3.2.1 page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the users and groups, and the settings.*
+*A 32-second tour: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the users and groups, and the settings.*
 
 Install it once on the database host with one command. After that, data sources, scripts and exported files live in the browser. The command line is optional.
 
@@ -32,17 +32,16 @@ Why not `mongoexport`? It needs a `--fields` list and the filter retyped for eve
 - [First sign-in](#first-sign-in)
 - [Add a data source](#add-a-data-source)
 - [Run a query and take the file](#run-a-query-and-take-the-file)
-- [Shape: see what a collection holds](#shape-see-what-a-collection-holds)
+- [Shape](#shape)
 - [History](#history)
 - [Users and groups](#users-and-groups)
-- [Security and reliability](#security-and-reliability)
+- [Security](#security)
 - [Reach it from another machine](#reach-it-from-another-machine)
-- [Without the browser](#without-the-browser)
+- [Command line](#command-line)
+- [Health, readiness and metrics](#health-readiness-and-metrics)
 - [Troubleshooting](#troubleshooting)
-- [Support & Consulting](#support--consulting)
-- [Roadmap and open issues](#roadmap-and-open-issues)
-- [Contributing and code of conduct](#contributing-and-code-of-conduct)
-- [License](#license)
+- [Support](#support)
+- [Project files](#project-files)
 
 ## Install
 
@@ -242,7 +241,7 @@ With streaming on, mongosh is still the only execution engine, but the prelude s
 
 To keep a query small and fast on the server, filter and page with a cursor: use `db.orders.find({status: "paid"}).limit(50000)` or `.batchSize(1000)`, call `emit(db.orders.find({}))` (it iterates the cursor instead of calling `.toArray()`), or loop with `forEach` and `emitRow(doc)`. Avoid `find({}).toArray()` for large collections. The default row limit stays 1,000,000 and the page preview stays at its configured size; a row over the limit returns `400` with guidance to add a filter or ask the administrator to raise the limit.
 
-## Shape: see what a collection holds
+## Shape
 
 MongoDB has no schema to read, so a person who knows tables opens a collection and finds nothing to look at. The **Shape** card on the Export page reads one collection and writes the definition for you: the objects, the fields, the types, the values, and a search built from them.
 
@@ -299,35 +298,19 @@ A group is what a data source, a script and a run are shared with. An account ca
 
 The **Active** tick box turns an account off without deleting it. **Unlock now** releases an account that too many wrong passwords locked. **Export CSV** takes the list as a file, with no password in it.
 
-## Security and reliability
+## Security
 
-mongoscoop is open source. Its security comes from clean boundaries, role-based accounts and groups, session and TLS handling, a bounded read-only script guard with a read-only MongoDB login behind it, sealed secrets and private file modes, browser security headers, and the HMAC audit chain. It does not depend on hidden or obfuscated code. Report problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
+mongoscoop is read-only by design. It uses role-based accounts and groups, a bounded read-only script guard (with a read-only MongoDB login recommended behind it), sealed secrets, private file modes, browser security headers, an HMAC audit chain and backups with optional encryption. It does not depend on hidden or obfuscated code. Report problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
 
-**Backups and config recovery.** **Backup** can write a plain `.json` copy or, with a passphrase, an encrypted `.json.enc` file (AES-256-GCM, PBKDF2-HMAC-SHA256 with 210,000 iterations); restoring an encrypted backup asks for the same passphrase. If `config.json` is corrupted on startup, mongoscoop keeps the broken file as `config.json.broken`, restores the newest readable backup automatically and records the recovery in the activity log; startup stops with a clear error when no backup is readable.
+The full safeguards and limits are in [SECURITY.md](SECURITY.md). Common routes:
 
-**Audit chain and forwarding.** Activity log entries carry a sequence number, target and an HMAC-SHA256 chain (`prev_hash`, `hash`) keyed by `audit.key` (mode 0600, not copied into backups). Pruning and clearing write a signed checkpoint, and the newest hash is anchored in `audit.head.json`. Verify offline with `mongoscoop audit verify --file /var/lib/mongoscoop/audit.json` (the matching `audit.key`, checkpoint and head are read beside it), or `mongoscoop audit verify --config /path/to/config.json`. Administrators can optionally forward redacted JSON events to syslog (UDP, TCP or TLS) or an HTTPS webhook with an optional HMAC signature; forwarding is off by default and never blocks the local log.
-
-**Diagnostics.** Startup runs pre-flight checks: `mongosh` must be present and report a supported version, the data folder must be writable, and a port conflict names the process that holds the port. **Settings → Diagnostics** and `/healthz` show the check results.
-
-The full details are in [SECURITY.md](SECURITY.md). GitHub shows it on the Security tab.
-
-- [Reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)
-- [Supported versions](SECURITY.md#supported-versions)
-- [Security and support boundary](SECURITY.md#security-and-support-boundary)
-- [Design stance](SECURITY.md#design-stance)
 - [Read-only data path](SECURITY.md#read-only-data-path)
 - [Passwords and secrets](SECURITY.md#passwords-and-secrets)
 - [Sign-in and sessions](SECURITY.md#sign-in-and-sessions)
-- [Request checks](SECURITY.md#request-checks)
-- [Browser rules](SECURITY.md#browser-rules)
 - [Operations endpoints and metrics](SECURITY.md#operations-endpoints-and-metrics)
-- [Safe exports and result files](SECURITY.md#safe-exports-and-result-files)
-- [Activity log](SECURITY.md#activity-log)
-- [Config durability, backup and restore](SECURITY.md#config-durability-backup-and-restore)
-- [Audit chain, verify and forwarding](SECURITY.md#audit-chain-verify-and-forwarding)
-- [Automated checks](SECURITY.md#automated-checks)
-- [Repository and dependency controls](SECURITY.md#repository-and-dependency-controls)
-- [Deployment and compliance](SECURITY.md#deployment-and-compliance)
+- [Activity log](SECURITY.md#activity-log) and [audit chain, verify and forwarding](SECURITY.md#audit-chain-verify-and-forwarding)
+- [Backups and config recovery](SECURITY.md#config-durability-backup-and-restore)
+- [Automated checks](SECURITY.md#automated-checks), [repository controls](SECURITY.md#repository-and-dependency-controls) and [deployment](SECURITY.md#deployment-and-compliance)
 
 ## Reach it from another machine
 
@@ -381,7 +364,7 @@ Use `--bind 127.0.0.1` when a proxy on the same machine ends TLS instead. Protec
 
 Keep `bind` on `127.0.0.1` and let a proxy end TLS with automatic Let's Encrypt certificates. For example, Caddy:
 
-```
+```caddy
 example.com {
     reverse_proxy 127.0.0.1:8787 {
         header_up X-Forwarded-Proto {scheme}
@@ -393,7 +376,9 @@ Caddy gets and renews the certificate for `example.com` by itself and forwards `
 
 The operations listener stays on loopback; do not publish it through the same proxy. Reach the page only behind an administrator proxy or on a private, authenticated network, and never as an unauthenticated public route.
 
-## Without the browser
+## Command line
+
+Run the same guarded export from a terminal:
 
 ```bash
 mongoscoop run --connection Reporting --script extract.js --out data.csv
@@ -449,30 +434,16 @@ Keep both the UI and `/metrics` off public routes. Put the UI behind an administ
 
 When a run or a connection test fails, the page shows a short title and a "what to do" line. Open **Technical details** under the message to see the raw error. Failed runs and failed connection tests keep the raw error in the Activity log. Saving a data source tests the connection first; a save is refused when the host, login, TLS or network check fails.
 
-## Support & Consulting
+## Support
 
-Need help to run mongoscoop in your company? Email **ahmedhabeeb556@gmail.com** with the subject **[MongoScoop Support]** for installation and upgrades, Kubernetes deployment and TLS hardening, scoped custom integrations around the current export and API surfaces, or an SLA/support agreement.
+For installation, upgrade, Kubernetes, TLS, custom integration or SLA support, email `ahmedhabeeb556@gmail.com` with the subject `[MongoScoop Support]`. Paid work is agreed in writing before it starts.
 
-Paid consulting and SLA work is agreed in writing before work starts. Community bug reports and feature requests belong in [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues); they are public and best effort. Security problems must follow [SECURITY.md](SECURITY.md#reporting-a-vulnerability), not public issues or the support email. Do not send passwords, tokens, private keys, connection strings, customer data or live exploit payloads by email or in an issue.
+Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. Report security problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability). Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads by email or in an issue.
 
-## Roadmap and open issues
+## Project files
 
-Work is tracked in GitHub Issues and grouped into milestone waves. The open issues as of 2026-12-25 are listed below. They are not part of release 3.2.2. Search existing issues before opening a new one; see [CONTRIBUTING.md](CONTRIBUTING.md) for the deduplication rule.
-
-| Wave | Open issues |
-| --- | --- |
-| Phase 2: Automation and integrations | [#16 JSON and JSON Lines export format](https://github.com/Roaphy/mongoscoop/issues/16); [#18 email delivery of exports](https://github.com/Roaphy/mongoscoop/issues/18); [#19 REST API with tokens for automation](https://github.com/Roaphy/mongoscoop/issues/19) |
-| Phase 3: Enterprise and compliance | [#21 LDAP and Active Directory sign-in](https://github.com/Roaphy/mongoscoop/issues/21); [#23 SSO with OIDC sign-in](https://github.com/Roaphy/mongoscoop/issues/23); [#24 data masking and PII redaction](https://github.com/Roaphy/mongoscoop/issues/24) |
-| Phase 4: Differentiators | [#25 export to cloud storage (S3)](https://github.com/Roaphy/mongoscoop/issues/25); [#28 script versioning and history](https://github.com/Roaphy/mongoscoop/issues/28) |
-
-Phase 1: Production readiness has no open issues. Closed issues are already handled or rejected in the tracker; do not describe them as pending work.
-
-## Contributing and code of conduct
-
-Bug reports, documentation fixes and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request workflow, DCO and attribution expectations, issue deduplication and ownership rules. Participation is covered by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-
-## License
-
-Apache License 2.0 © 2026 Roaphy — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
-
-Releases published before the license change (`v3.2.2` and earlier) remain available under the MIT License. The MIT license text stays in the history of those releases; it is not replaced retroactively.
+- [Contributing](CONTRIBUTING.md) — pull request workflow, DCO, review rules and attribution.
+- [Code of Conduct](CODE_OF_CONDUCT.md) — community expectations and enforcement.
+- [Security policy](SECURITY.md) — vulnerability reporting, safeguards and limits.
+- [Issues and roadmap](https://github.com/Roaphy/mongoscoop/issues) — bug reports, feature requests and milestones.
+- [License](LICENSE) and [NOTICE](NOTICE) — Apache License 2.0, Copyright 2026 Roaphy. Releases through `v3.2.2` remain MIT-licensed.

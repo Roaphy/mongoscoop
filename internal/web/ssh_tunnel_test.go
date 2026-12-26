@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -285,5 +286,55 @@ func TestSSHNeedsMongoshVersionAndHostKey(t *testing.T) {
 	rec = post(t, handler, "/api/connection", srv)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "mongodb+srv") {
 		t.Fatalf("SRV with SSH was not refused clearly: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSSHConnectionRejectsUnsafeFilePathsBeforeDial(t *testing.T) {
+	handler := newServer(t, "")
+	fake := newTestSSHServer(t, "ssh-pass")
+	sshHost, sshPort := fake.Addr()
+	dir := t.TempDir()
+
+	base := map[string]any{
+		"name": "Unsafe SSH path", "mode": "fields", "host": "db.example.test", "port": "27017",
+		"database": "sales", "auth_database": "admin", "username": "reader", "password": "dbpass",
+		"ssh_host": sshHost, "ssh_port": sshPort, "ssh_user": "ops", "ssh_fingerprint": fake.Fingerprint(),
+		"groups": []string{"public"},
+	}
+
+	badKey := dir + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "id_ed25519"
+	keyBody := make(map[string]any, len(base)+2)
+	for key, value := range base {
+		keyBody[key] = value
+	}
+	keyBody["ssh_auth"] = "key"
+	keyBody["ssh_key_path"] = badKey
+	keyJSON, err := json.Marshal(keyBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := post(t, handler, "/api/connection", string(keyJSON))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "must not contain") || !strings.Contains(rec.Body.String(), "ssh_key_path") {
+		t.Fatalf("SSH key path with traversal was not refused clearly: %d %s", rec.Code, rec.Body)
+	}
+
+	knownBody := make(map[string]any, len(base)+2)
+	for key, value := range base {
+		knownBody[key] = value
+	}
+	knownBody["ssh_auth"] = "password"
+	knownBody["ssh_password"] = "ssh-pass"
+	knownBody["ssh_known_hosts"] = filepath.Join("ssh", "known_hosts")
+	knownJSON, err := json.Marshal(knownBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = post(t, handler, "/api/connection", string(knownJSON))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "absolute path") || !strings.Contains(rec.Body.String(), "ssh_known_hosts") {
+		t.Fatalf("relative SSH known_hosts path was not refused clearly: %d %s", rec.Code, rec.Body)
+	}
+
+	if fake.Authenticated() != 0 {
+		t.Fatal("an SSH connection with unsafe file paths reached the network")
 	}
 }

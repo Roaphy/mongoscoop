@@ -19,7 +19,7 @@ This is a small, maintainer-led project. Community response is best effort unles
 
 - **Security reports:** use GitHub private vulnerability reporting at the link above. This is the only channel for vulnerability details.
 - **Community bugs and feature requests:** use public GitHub Issues. Do not include secrets or exploit details.
-- **Installation, upgrade, Kubernetes, TLS hardening, integration and SLA work:** see **Support & Consulting** in [README.md](README.md#support--consulting) (email `ahmedhabeeb556@gmail.com`, subject `[MongoScoop Support]`). This is a separate paid/consulting channel, not a vulnerability disclosure path.
+- **Installation, upgrade, Kubernetes, TLS hardening, integration and SLA work:** see [Support](README.md#support). This is a separate paid/consulting channel, not a vulnerability disclosure path.
 - **Never send secrets or exploit payloads** to GitHub Issues, the support email or any public channel. Paid support does not change the private reporting process or promise a fix date unless a written agreement says so.
 
 ## Design stance
@@ -32,13 +32,11 @@ mongoscoop is a read-only query and export tool. It keeps the surface small:
 - shape query synthesis is deterministic and uses no model or outside service; the current release has no AI adapter. Any future AI adapter must be local-only, opt-in, off by default, and must not send credentials, schema samples or exported data to an external service;
 - security comes from clean boundaries, authentication and TLS, the read-only guard, private secret storage, browser rules and the audit chain, not from hidden or obfuscated source code. The source is public and open to review.
 
-The design follows secure coding and reliability practices aligned with OWASP ASVS guidance and ISO/IEC 25010 quality principles. The test layout follows ideas from ISO/IEC/IEEE 29119-4. This is a design alignment only. mongoscoop has no certification, no formal audit approval and no legal compliance claim for these standards.
-
 ## Read-only data path
 
 - **Read-only guard on every script.** Before a script runs, the runner adds a guard to the `mongosh` script. The guard wraps `db`, the collections it returns, the `Mongo` object and `db.runCommand`. Write calls throw an error before they reach MongoDB: insert, update, delete, replace, bulk write, index changes, collection and database drops, user and role changes, transactions, `mapReduce` and admin write commands. It also scans aggregation pipelines and commands for `$out` and `$merge`. It blocks `connect`, `new Mongo(...)`, `require()` for Node built-ins and file paths, and the `process`, `module`, `exports`, `__filename` and `__dirname` globals. It also blocks the `Function` and `eval` globals and function constructor chains, so a script cannot open another connection, start a shell, load a module or reach the service account's files through those runtime helpers. The test suite checks representative modules and globals, and a live guard test runs against a MongoDB login that can write.
 - **Read-only is forced.** The config sets `ReadOnly = true` on every load and every save. The runner sets it again before it writes a script. A caller cannot turn it off.
-- **A second wall: a read-only MongoDB login.** The guard stops writes that go through mongoscoop. It does not stop a MongoDB user who has write rights from using another tool. The README gives a read-only user recipe (`read` and `clusterMonitor`, never `readWrite`, `dbAdmin` or `root`).
+- **A second wall: a read-only MongoDB login.** The guard stops writes that go through mongoscoop. It does not stop a MongoDB user who has write rights from using another tool. See the [read-only user recipe](README.md#add-a-data-source) in the README.
 - **The web and CLI paths share the guard.** `mongoscoop run` and the web run path use the same guarded runner.
 
 ## Passwords and secrets
@@ -119,7 +117,6 @@ The design follows secure coding and reliability practices aligned with OWASP AS
 - **Corruption detection and auto-restore.** On load, a config that is not a JSON object, is not valid JSON or fails to unseal its sealed values is corrupt. The loader preserves the broken bytes as `config.json.broken`, sorts readable backups newest-first, restores the newest backup that parses and saves it atomically, and writes a `config auto-restored` entry into the audit chain (or an unreadable audit file is replaced; the recovery never fails just because of the audit log). If no backup can be restored, startup stops with a clear error and the broken file is kept for inspection.
 - **Backup (administrators only, optional encryption).** **Backup** copies `config.json` to `backups/config-YYYYMMDD-HHMMSS.json` with mode 0600, or with a passphrase to `config-YYYYMMDD-HHMMSS.json.enc`. Encrypted backups use AES-256-GCM with a fresh 16-byte salt and nonce and a key derived by PBKDF2-HMAC-SHA256 (210,000 iterations); the plaintext config is not present in the file. The optional passphrase is required to restore an encrypted backup; a wrong passphrase or damaged file gets 400 and changes nothing. Unencrypted backups stay available when the passphrase is left empty. Backups also copy `secret.key` beside them (audit.key is not copied), so an unencrypted backup folder opens its passwords on another server. Treat the backups folder as a secret.
 - **Restore (administrators only).** **Restore** checks the name against the exact backup name (including `.json.enc`), decrypts when needed, reads the file and requires a JSON object that loads as a config with at least one administrator. It saves the current config first as a fresh backup, so a restore can be undone by another restore. It then swaps the config under the server lock and writes it with the same atomic save. If the write fails, the server keeps the previous config in memory and on disk. A restore ends all sessions, because the account list may have changed. The action goes into the activity log.
-- **Restore is not a dry run.** It checks the backup before it changes anything, then it applies the backup. There is no separate test mode.
 
 ## Automated checks
 
@@ -129,9 +126,9 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
   - `go on ubuntu-latest` and `go on windows-latest` run `go vet ./...`, `go test ./...` and `go build ./...`. On Linux they also run `test/security.sh`.
   - `govulncheck` scans the Go code and modules for known vulnerabilities and puts its report in the job summary.
   - `live query against a real MongoDB` uses a MongoDB 7 service and the real `mongosh`. It runs the live tests, seeds demo data and exports a CSV through the CLI. It checks the SHA-256 of the `mongosh` download when MongoDB's index gives one. It also runs the read-only guard test with a MongoDB login that can write.
-  - **Security test list.** `test/security.sh` lists 65 security tests by name. It fails if one of them is deleted or renamed.
+  - **Security test list.** `test/security.sh` lists the security tests by name. It fails if one is deleted or renamed.
 - **Local check.** `test/check.sh` runs gofmt, the version check between the spec and the code, `go vet ./...`, `go test ./...`, the security test list and a syntax check of `app.js`.
-- **Packages (`packages.yml`).** Runs on push, pull request and manual dispatch. It builds the static Linux `amd64` binary, RPMs in Rocky Linux 8 and Rocky Linux 9 containers, and a deb in an Ubuntu 22.04 container. The RPM and deb jobs install the package, start it, sign in and check the first-password flow. The deb job also checks reinstall, remove and purge. On a `v*` tag, the release job writes the release notes, signs the binary and packages with keyless Cosign v3.1.7 (`cosign sign-blob --bundle`, protobuf bundle format) and attaches the artifacts with their `.bundle` signatures and build attestations to the GitHub release. Repository operators publish those signed artifacts to the RPM and APT repositories with the verified repository keys.
+- **Packages (`packages.yml`).** Runs on push, pull request and manual dispatch. It builds the static Linux `amd64` binary, RPMs in Rocky Linux 8 and Rocky Linux 9 containers, and a deb in an Ubuntu 22.04 container. The RPM and deb jobs install the package, start it, sign in and check the first-password flow. The deb job also checks reinstall, remove and purge. On a `v*` tag, the release job writes the release notes, signs the binary and packages with keyless Cosign v3.1.7 (`cosign sign-blob --bundle`, protobuf bundle format) and attaches the artifacts with their `.bundle` signatures and build attestations to the GitHub release.
 - **Container (`container.yml`).** Builds `linux/amd64` and `linux/arm64` images with buildx, pushes them to GHCR with build provenance and an SBOM, and signs the image by digest with keyless Cosign v3.1.7 using an OCI 1.1 referrer. The image carries the static binary and `mongosh`. Kubernetes manifests in `deploy/kubernetes` use a ConfigMap for config and a Secret projected into mode 0600 files for tokens; the process never receives the token values as environment variables.
 - **Cosign v3 test (`cosign-v3-test.yml`).** Runs on manual dispatch only. It signs a test blob and a scratch GHCR image tagged `cosign-v3-test` with Cosign v3.1.7 and verifies both with v3.1.7. It then installs Cosign v2.6.6 to verify the v3 outputs and to sign a legacy blob for v3.1.7 to verify. It never uses a release tag. Run it before a release tag.
 - **Release attestations.** The release job makes a signed SLSA build provenance attestation for the binary and each package with `actions/attest`. It has `contents: write`, `id-token: write` and `attestations: write`; no other job has these three permissions. Verify a release file with:
@@ -154,24 +151,8 @@ Every workflow uses GitHub-hosted runners. Every action in the workflows is pinn
 - **Secret scanning and push protection** are on for the repository.
 - **Private vulnerability reporting** is on. Use the link in [Reporting a vulnerability](#reporting-a-vulnerability).
 - **Code scanning** uses CodeQL and OSV-Scanner. CodeQL default setup is off because `codeql.yml` replaces it.
-- **Branch protection.** The active ruleset `Protect main` targets the default branch. It blocks branch deletion and force pushes, requires linear history and requires changes to go through a pull request. It has no bypass actors. Every pull request requires:
-  - at least two approvals from reviewers with write access, other than the pull request author, including at least one review from a code owner listed in `.github/CODEOWNERS`;
-  - approval of the most recent reviewable push;
-  - dismissal of stale approvals when a new commit is pushed;
-  - every review conversation resolved.
-  It also requires the branch to be up to date with `main` and these 11 status checks:
-  - `go on ubuntu-latest`
-  - `go on windows-latest`
-  - `govulncheck`
-  - `live query against a real MongoDB`
-  - `build the static binary`
-  - `rpm on el8`
-  - `rpm on el9`
-  - `deb on ubuntu-22.04`
-  - `Analyze (go)`
-  - `Analyze (javascript-typescript)`
-  - `OSV-Scanner pull request check / osv-scan`
-- **Ownership and review.** `.github/CODEOWNERS` currently lists `@Habeeb556` as the code owner for all paths. The ruleset's two-approval requirement applies to the repository owner's pull requests too. To add a reviewer or code owner, follow [CONTRIBUTING.md](CONTRIBUTING.md#path-ownership-and-reviewers); do not disable the ruleset to merge a change.
+- **Branch protection.** The active `Protect main` ruleset targets the default branch. It blocks deletion and force pushes, requires linear history and requires every change to go through a pull request with two approvals (including a code owner), stale-review dismissal, resolved conversations and all required status checks. It has no bypass actors. See [CONTRIBUTING.md](CONTRIBUTING.md#path-ownership-and-reviewers) for ownership and reviewer rules.
+- **Ownership.** `.github/CODEOWNERS` lists `@Habeeb556` as the code owner for all paths. Do not disable the ruleset to merge a change.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability. A problem can stay unknown until a scanner or a person finds it.
 
 ## Deployment and compliance

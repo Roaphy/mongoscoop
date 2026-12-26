@@ -577,39 +577,60 @@
     <section class="view hidden" id="view-settings">
       <header class="view-head">
         <div>
-          <h2>Settings</h2>
+          <div class="title-row">
+            <h2>Settings</h2>
+            <span id="settings-dirty" class="status-pill warn settings-dirty hidden" role="status" aria-live="polite">Unsaved changes</span>
+          </div>
           <p class="hint">The rules for this whole server. They are saved in its config file.</p>
         </div>
       </header>
 
-      <section class="card">
+      <section class="card" id="settings-signin-card">
         <header class="card-head">
           <h3>Sign-in</h3>
           <span class="hint">for every account</span>
         </header>
+        <p class="card-summary">Sign out idle browsers and lock accounts after repeated wrong passwords.</p>
         <div class="fields">
-          <label>Sign out after idle minutes<input id="settings-idle" type="number" min="0" max="1440" inputmode="numeric" /></label>
-          <label>Failed sign-ins before a wait<input id="settings-attempts" type="number" min="0" max="100" inputmode="numeric" /></label>
-          <label>Lock minutes<input id="settings-lock" type="number" min="1" max="1440" inputmode="numeric" /></label>
+          <label>Sign out after idle minutes<input id="settings-idle" type="number" min="0" max="1440" inputmode="numeric" /><span class="field-hint">0 = no automatic sign-out</span></label>
+          <label>Failed sign-ins before a wait<input id="settings-attempts" type="number" min="0" max="100" inputmode="numeric" /><span class="field-hint">0 = no lockout</span></label>
+          <label>Lock minutes<input id="settings-lock" type="number" min="1" max="1440" inputmode="numeric" /><span class="field-hint">How long a lock lasts</span></label>
           <label>Company name<input id="settings-company" maxlength="60" placeholder="leave empty to show none" autocomplete="off" /></label>
-          <label>Help address<input id="settings-help" maxlength="120" placeholder="it@example.com" autocomplete="off" /></label>
+          <label>Help address<input id="settings-help" maxlength="120" placeholder="e.g. it@example.com" autocomplete="off" spellcheck="false" /><span class="field-hint">Example placeholder only — enter your own help address.</span></label>
         </div>
-        <p class="hint form-hint">A browser that sends nothing for the idle time is signed out at once; <strong>0</strong> turns that off. After the given number of wrong passwords for one account within <strong>Lock minutes</strong>, that account is locked for the rest of that window and opens by itself; the computer that made those tries has to wait the same time, and sign-in asks the computer first. In Users the tag says <strong>Locked (timed)</strong> (the time it opens is in its hover text), or <strong>Computer wait</strong> when only the computer is waiting, and an administrator can press <strong>Unlock now</strong> to release both locks at once for that account; <strong>0</strong> turns both rules off. The company name is shown beside <strong>Mongo Scoop</strong> in the top bar, in the browser tab and on the sign-in page; leave it empty to show none. The help address is the contact under the Sign in button, for a first sign-in or an account with no access.</p>
+        <details class="details settings-details">
+          <summary>How sign-in limits and lock tags work</summary>
+          <div class="details-body">
+            <p>A browser that sends nothing for the idle time is signed out at once; <strong>0</strong> turns that off.</p>
+            <p>After the set number of wrong passwords for one account within <strong>Lock minutes</strong>, that account is locked until the window ends and then opens by itself. A computer with too many tries from one address also waits for that window; sign-in checks the computer wait first.</p>
+            <p><strong>Users tags:</strong> <strong>Locked (timed)</strong> means the account is locked; hover it for the time it opens. <strong>Computer wait</strong> means the account is not locked itself, but its failed tries also made a computer wait. <strong>Unlock now</strong> releases both locks for that account. <strong>0</strong> failed sign-ins turns lockout off.</p>
+            <p>The company name is shown beside <strong>Mongo Scoop</strong> in the top bar, browser tab and sign-in page; leave it empty to show none. The help address is the contact under the Sign in button for a first sign-in or an account with no access.</p>
+          </div>
+        </details>
       </section>
 
-      <section class="card">
+      <section class="card" id="settings-history-card">
         <header class="card-head">
           <h3>History and the page</h3>
           <span class="hint">what is kept, and what is shown</span>
         </header>
+        <p class="card-summary">Set how long history is kept and how many rows appear.</p>
         <div class="fields">
-          <label>Keep history days<input id="settings-keep" type="number" min="0" max="3650" inputmode="numeric" /></label>
-          <label>Keep runs<input id="settings-runs" type="number" min="0" max="1000" inputmode="numeric" /></label>
-          <label>Preview rows<input id="settings-preview" type="number" min="0" max="5000" inputmode="numeric" /></label>
-          <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /></label>
-          <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /></label>
+          <label>Keep history days<input id="settings-keep" type="number" min="0" max="3650" inputmode="numeric" /><span class="field-hint">0 = forever</span></label>
+          <label>Keep runs<input id="settings-runs" type="number" min="0" max="1000" inputmode="numeric" /><span class="field-hint">0 = default (25 runs)</span></label>
+          <label>Keep activity log days<input id="settings-audit" type="number" min="0" max="3650" inputmode="numeric" /><span class="field-hint">0 = forever</span></label>
+          <label>Preview rows<input id="settings-preview" type="number" min="0" max="5000" inputmode="numeric" /><span class="field-hint">0 = default (200 rows)</span></label>
+          <label>Most rows in one run<input id="settings-maxrows" type="number" min="0" max="10000000" inputmode="numeric" /><span class="field-hint">0 = no limit</span></label>
         </div>
-        <p class="hint form-hint">History older than the days, and the run over the count, is deleted with its Excel files. The preview shows this many rows under a run; the file keeps every row. A run with more rows than the limit is refused, so one query cannot fill the disk. <strong>0</strong> keeps everything or means no limit.</p>
+        <details class="details settings-details">
+          <summary>How history cleanup works</summary>
+          <div class="details-body">
+            <p>Runs older than <strong>Keep history days</strong> are deleted with their Excel files; <strong>0 = forever</strong>. When runs exceed <strong>Keep runs</strong>, the oldest runs and their files go first.</p>
+            <p><strong>Preview rows</strong> is how many rows appear under a run; the file keeps every row. <strong>0</strong> uses the default of 200.</p>
+            <p><strong>Most rows in one run</strong> refuses larger results so one query cannot fill the disk; <strong>0 = no limit</strong>.</p>
+            <p><strong>Keep activity log days</strong> sets what the Activity page shows and exports; <strong>0 = forever</strong>.</p>
+          </div>
+        </details>
       </section>
 
       <section class="card">
@@ -627,11 +648,89 @@
         <p class="hint form-hint">Summary date groups use UTC boundaries. The week bucket starts at 00:00 UTC on the chosen day.</p>
       </section>
 
-      <section class="card">
+      <section class="card" id="audit-forward-card">
+        <header class="card-head audit-forward-head">
+          <div class="audit-forward-heading">
+            <div class="audit-forward-title-row">
+              <h3>Audit forwarding</h3>
+              <span id="settings-audit-pill" class="status-pill neutral">Optional · Off</span>
+            </div>
+            <p class="hint">Optional JSON lines sent to syslog or an HTTPS webhook. Off by default.</p>
+          </div>
+          <label class="checkbox audit-forward-master">
+            <input id="settings-audit-forward" type="checkbox" role="switch" aria-controls="settings-audit-body" />
+            <span>Forward audit events to syslog or a webhook</span>
+          </label>
+        </header>
+        <div class="audit-forward-overview">
+          <p id="settings-audit-summary" class="audit-summary">Forwarding is off. No events leave this server.</p>
+          <button id="settings-audit-toggle" class="mini ghost hidden" type="button" aria-expanded="false" aria-controls="settings-audit-body">Show forwarding settings</button>
+        </div>
+        <div id="settings-audit-body" class="audit-forward-body hidden">
+          <div class="audit-grid">
+            <fieldset class="audit-pane">
+              <legend>Syslog</legend>
+              <div class="fields fields-stack">
+                <label>Syslog address<input id="settings-audit-syslog" placeholder="syslog.example.com:6514 (TCP), udp://host:514 for UDP" autocomplete="off" spellcheck="false" /></label>
+                <label>Syslog CA file<input id="settings-audit-syslog-ca" placeholder="/etc/mongoscoop/syslog-ca.pem" autocomplete="off" spellcheck="false" /></label>
+                <label>Syslog client certificate<input id="settings-audit-syslog-cert" placeholder="optional PEM file" autocomplete="off" spellcheck="false" /></label>
+                <label>Syslog client key<input id="settings-audit-syslog-key" placeholder="optional PEM file" autocomplete="off" spellcheck="false" /></label>
+              </div>
+              <label class="checkbox field audit-check"><input id="settings-audit-syslog-tls" type="checkbox" /> Use TLS for syslog</label>
+            </fieldset>
+            <fieldset class="audit-pane">
+              <legend>Webhook</legend>
+              <div class="fields fields-stack">
+                <label>Webhook URL<input id="settings-audit-webhook" placeholder="https://siem.example.com/audit" spellcheck="false" autocomplete="off" /></label>
+                <div class="field secret-field">
+                  <label for="settings-audit-webhook-secret">Webhook HMAC secret</label>
+                  <div id="settings-audit-webhook-secret-configured" class="secret-configured hidden">
+                    <span id="settings-audit-webhook-secret-state" class="status-pill good">Configured</span>
+                    <button id="settings-audit-webhook-secret-replace" class="mini ghost" type="button">Replace</button>
+                  </div>
+                  <div id="settings-audit-webhook-secret-edit" class="secret-edit">
+                    <div class="secret-input">
+                      <input id="settings-audit-webhook-secret" type="password" name="mongoscoop-webhook-hmac-secret" placeholder="Optional" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="settings-audit-webhook-secret-hint" />
+                      <button class="reveal-toggle" type="button" data-reveal="settings-audit-webhook-secret" data-label="webhook HMAC secret" aria-label="Show webhook HMAC secret" aria-pressed="false">Show</button>
+                    </div>
+                    <span id="settings-audit-webhook-secret-hint" class="field-hint">Used to sign each webhook request. The saved value is never shown.</span>
+                    <button id="settings-audit-webhook-secret-cancel" class="mini ghost secret-cancel hidden" type="button">Keep current secret</button>
+                  </div>
+                </div>
+              </div>
+              <label class="checkbox field warning-field">
+                <input id="settings-audit-webhook-http" type="checkbox" aria-describedby="settings-audit-webhook-http-hint" />
+                <span class="warning-copy">
+                  <strong>Allow plain HTTP webhook</strong>
+                  <span id="settings-audit-webhook-http-hint" class="field-hint">Warning: URL and events travel unencrypted. Use only on a trusted network.</span>
+                </span>
+              </label>
+            </fieldset>
+          </div>
+          <details class="details settings-details">
+            <summary>What events contain</summary>
+            <div class="details-body">
+              <p>Events stay in the local log even when forwarding fails. Outbound events contain the actor, time, action, target, non-secret metadata and chain hashes; passwords, connection strings, tokens and row values are redacted. TLS verification stays on unless a plain HTTP URL is explicitly allowed.</p>
+            </div>
+          </details>
+          <div class="form-actions settings-actionbar">
+            <div class="actionbar-copy">
+              <span id="settings-audit-test-hint" class="field-hint">Save an active, valid target first. The test uses saved settings.</span>
+            </div>
+            <div class="actionbar-buttons">
+              <button id="settings-audit-test" class="ghost" type="button" disabled>Send test event</button>
+            </div>
+          </div>
+          <p id="settings-audit-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="card" id="settings-jobs-card">
         <header class="card-head">
           <h3>Jobs and queue</h3>
           <span class="hint">how many queries may run or wait at once</span>
         </header>
+        <p class="card-summary">Workers run jobs at once; extra jobs wait in the queue.</p>
         <div class="fields">
           <label>Workers<input id="settings-workers" type="number" min="1" max="16" inputmode="numeric" /></label>
           <label>Queue limit<input id="settings-queue" type="number" min="1" max="100" inputmode="numeric" /></label>
@@ -641,58 +740,76 @@
           <label>Jobs per account<input id="settings-peruser" type="number" min="1" max="16" inputmode="numeric" /></label>
         </div>
         <label class="checkbox field"><input id="settings-retry" type="checkbox" checked /> Retry transient failures</label>
-        <p class="hint form-hint">Workers run jobs at the same time. Extra jobs wait in the queue up to the queue limit, then get a retry answer. The queue wait starts when a job is queued; <strong>Run timeout seconds</strong> is the time limit that starts when a job begins to run and applies to every run; an administrator may override it for one API run with <strong>timeout_seconds</strong>, up to <strong>Max run timeout seconds</strong>. <strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once; keep it at <strong>1</strong> so one account cannot start a new run until the previous one finishes. <strong>Retry transient failures</strong> retries a run up to 3 times after a transient network, rate-limit or server error, with a growing wait between tries; turn it off to stop after the first error, and tick <strong>Disable automatic retries</strong> on a data source to turn retries off there. The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
-        <div class="form-actions">
-          <button id="settings-save" class="primary" type="button">Save settings</button>
+        <details class="details settings-details">
+          <summary>How workers, queue waits and retries work</summary>
+          <div class="details-body">
+            <ul class="details-list">
+              <li><strong>Workers</strong> run jobs at the same time. Extra jobs wait in the queue up to <strong>Queue limit</strong>; a full queue answers with a retry message instead of blocking forever.</li>
+              <li><strong>Queue wait seconds</strong> starts when a job enters the queue.</li>
+              <li><strong>Run timeout seconds</strong> starts when a job begins to run and applies to every run. An administrator can override it for one API run with <strong>timeout_seconds</strong>, up to <strong>Max run timeout seconds</strong>.</li>
+              <li><strong>Jobs per account</strong> is the most queued and running jobs one account may hold at once. Keep it at <strong>1</strong> so an account cannot start a new run until the previous one finishes.</li>
+              <li><strong>Retry transient failures</strong> retries up to 3 times after a transient network, rate-limit or server error, with a growing wait between tries. Untick it to stop after the first error; tick <strong>Disable automatic retries</strong> on a data source to turn retries off there.</li>
+            </ul>
+            <p>The <strong>Dashboard</strong> shows how many workers are in use and how often jobs had to wait.</p>
+          </div>
+        </details>
+        <div class="form-actions settings-actionbar settings-save-bar">
+          <div class="actionbar-copy">
+            <strong class="settings-save-title">Save all settings</strong>
+            <span class="hint">Sign-in, History and the page, Dates and reports, Audit forwarding and Jobs and queue.</span>
+          </div>
+          <div class="actionbar-buttons">
+            <span id="settings-dirty-inline" class="status-pill warn hidden" role="status" aria-live="polite">Unsaved changes</span>
+            <button id="settings-save" class="primary" type="button">Save settings</button>
+          </div>
         </div>
-        <p id="settings-status" class="status"></p>
+        <p id="settings-status" class="status" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="card">
+      <section class="card" id="settings-backup-card">
         <header class="card-head">
           <h3>Backup</h3>
           <span class="hint">the config file, as it is now</span>
         </header>
+        <h4 class="settings-subhead">Create a backup</h4>
         <div class="fields">
-          <label>Backup passphrase (optional)<input id="backup-passphrase" type="password" autocomplete="new-password" /><span class="hint">Leave empty for an unencrypted backup. With a passphrase the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span></label>
+          <div class="field secret-field">
+            <label for="backup-passphrase">Backup passphrase (optional)</label>
+            <div class="secret-input">
+              <input id="backup-passphrase" type="password" name="mongoscoop-backup-passphrase" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="backup-passphrase-hint" />
+              <button class="reveal-toggle" type="button" data-reveal="backup-passphrase" data-label="backup passphrase" aria-label="Show backup passphrase" aria-pressed="false">Show</button>
+            </div>
+            <span id="backup-passphrase-hint" class="hint">Leave empty for an unencrypted backup. With a passphrase, the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span>
+          </div>
         </div>
-        <div class="form-actions">
-          <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
+        <div class="form-actions settings-actionbar">
+          <div class="actionbar-copy">
+            <span class="hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</span>
+          </div>
+          <div class="actionbar-buttons">
+            <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
+          </div>
         </div>
-        <p class="hint form-hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</p>
+        <p id="backup-status" class="status" role="status" aria-live="polite"></p>
         <p id="backup-last" class="hint form-hint"></p>
-        <div class="fields">
-          <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="off" placeholder="For an encrypted backup" /></label>
+        <div class="backup-restore-zone">
+          <h4 class="settings-subhead">Restore a backup</h4>
+          <div class="fields">
+            <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="new-password" placeholder="For an encrypted backup" /></label>
+          </div>
+          <div class="form-actions settings-actionbar danger-zone-bar">
+            <div class="actionbar-copy">
+              <strong class="danger-zone-title">Danger zone</strong>
+              <span class="hint">Overwrites all accounts, data sources and settings. Everyone is signed out.</span>
+            </div>
+            <div class="actionbar-buttons">
+              <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
+              <button id="settings-restore" class="ghost danger" type="button">Restore backup</button>
+            </div>
+          </div>
+          <p id="backup-restore-warning" class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
+          <p id="backup-restore-status" class="status" role="status" aria-live="polite"></p>
         </div>
-        <div class="form-actions">
-          <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
-          <button id="settings-restore" class="ghost" type="button">Restore backup</button>
-        </div>
-        <p class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
-        <p id="backup-status" class="status"></p>
-      </section>
-
-      <section class="card" id="audit-forward-card">
-        <header class="card-head">
-          <h3>Audit forwarding</h3>
-          <span class="hint">optional JSON lines for syslog or an HTTPS webhook; off by default</span>
-        </header>
-        <div class="fields">
-          <label class="checkbox"><input id="settings-audit-forward" type="checkbox" /> Forward audit events to syslog or a webhook</label>
-          <label>Syslog address<input id="settings-audit-syslog" placeholder="syslog.example.com:6514 (TCP), udp://host:514 for UDP" autocomplete="off" /></label>
-          <label class="checkbox"><input id="settings-audit-syslog-tls" type="checkbox" /> Use TLS for syslog</label>
-          <label>Syslog CA file<input id="settings-audit-syslog-ca" placeholder="/etc/mongoscoop/syslog-ca.pem" autocomplete="off" /></label>
-          <label>Syslog client certificate<input id="settings-audit-syslog-cert" placeholder="optional PEM file" autocomplete="off" /></label>
-          <label>Syslog client key<input id="settings-audit-syslog-key" placeholder="optional PEM file" autocomplete="off" /></label>
-          <label class="wide">Webhook URL<input id="settings-audit-webhook" placeholder="https://siem.example.com/audit" spellcheck="false" autocomplete="off" /></label>
-          <label>Webhook HMAC secret<input id="settings-audit-webhook-secret" type="password" placeholder="optional; leave empty to keep" autocomplete="new-password" /></label>
-          <label class="checkbox"><input id="settings-audit-webhook-http" type="checkbox" /> Allow plain HTTP webhook (not recommended)</label>
-        </div>
-        <p class="hint form-hint">Events stay in the local log even when forwarding fails. Outbound events contain the actor, time, action, target, non-secret metadata and chain hashes; passwords, connection strings, tokens and row values are redacted. TLS verification stays on unless a plain HTTP URL is explicitly allowed.</p>
-        <div class="form-actions">
-          <button id="settings-audit-test" class="ghost" type="button">Send test event</button>
-        </div>
-        <p id="settings-audit-status" class="status"></p>
       </section>
 
       <section class="card" id="diagnostics-card">
@@ -701,13 +818,19 @@
           <span class="hint">pre-flight checks for mongosh, data folder and port</span>
         </header>
         <div id="diagnostics-list" class="diagnostics-list">
-          <p id="diagnostics-status" class="status"></p>
+          <p id="diagnostics-status" class="status" role="status" aria-live="polite"></p>
           <p>mongosh: <strong id="diagnostics-mongosh">checking…</strong></p>
           <p>Data folder: <strong id="diagnostics-datadir">checking…</strong></p>
           <p>Port: <strong id="diagnostics-port">checking…</strong></p>
         </div>
-        <div class="form-actions">
-          <button id="diagnostics-refresh" class="ghost" type="button">Check again</button>
+        <div class="form-actions settings-actionbar">
+          <div class="actionbar-copy">
+            <span id="diagnostics-feedback" class="field-hint" role="status" aria-live="polite"></span>
+            <span id="diagnostics-checked" class="field-hint diagnostics-checked">Last checked: —</span>
+          </div>
+          <div class="actionbar-buttons">
+            <button id="diagnostics-refresh" class="ghost" type="button">Check again</button>
+          </div>
         </div>
       </section>
     </section>

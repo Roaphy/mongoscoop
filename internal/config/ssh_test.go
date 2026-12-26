@@ -97,6 +97,22 @@ func TestValidateSSHConnection(t *testing.T) {
 	}
 }
 
+func TestValidateSSHConnectionRejectsUnsafeFilePaths(t *testing.T) {
+	conn := validSSHConnection()
+	conn.SSHAuth = "key"
+	conn.SSHPassword = ""
+	conn.SSHKeyPath = filepath.Join("keys", "id_ed25519")
+	if problem := ValidateConnection(conn, false); problem == nil || problem.Field != "ssh_key_path" || !strings.Contains(problem.Message, "absolute path") {
+		t.Fatalf("relative SSH key path: %v", problem)
+	}
+
+	conn = validSSHConnection()
+	conn.SSHKnownHosts = filepath.Join("..", "known_hosts")
+	if problem := ValidateConnection(conn, false); problem == nil || problem.Field != "ssh_known_hosts" || !strings.Contains(problem.Message, "absolute path") {
+		t.Fatalf("relative known_hosts path: %v", problem)
+	}
+}
+
 func TestSSHSecretsSealedOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
