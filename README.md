@@ -14,9 +14,9 @@ Export MongoDB query results to an Excel file from a browser page instead of a s
 
 mongoscoop is a self-hosted team server for MongoDB exports. Administrators manage data sources, scripts, users and groups; every action is recorded in a tamper-evident audit trail; and a read-only script guard, with a read-only MongoDB login recommended behind it, protects the data path. The Shape builder synthesises query scripts deterministically from sampled documents and uses no model or outside service.
 
-https://github.com/user-attachments/assets/c2ded179-dd36-43c8-a40d-88be82e95c0a
+▶ **[Watch the tour of the page (52 seconds, MP4)](docs/mongoscoop-tour.mp4)** — a live recording of the 3.2.2 page: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the activity log, the users and groups, support, and the redesigned settings with Backup & Restore.
 
-*A 32-second tour: pick a data source, read the shape of one collection, build a search by clicking, make the Excel file, then view the history, the users and groups, and the settings.*
+
 
 Install it once on the database host with one command. After that, data sources, scripts and exported files live in the browser. The command line is optional.
 
