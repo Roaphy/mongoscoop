@@ -442,7 +442,7 @@ For installation, upgrade, Kubernetes, TLS, custom integration or SLA support, e
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. Report security problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability). Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads by email or in an issue.
 
-The sign-in page footer shows a **Support** link. It opens [the Support section](https://github.com/Roaphy/mongoscoop#support) by default. Set `support_url` in `config.json` to an `https://`, `http://` or `mailto:` destination to change it. In air-gapped builds, set `disable_external_links` to `true` to hide the Support link and block mailto links.
+The sign-in page footer shows a **Support** link. It opens [the Support section](https://github.com/Roaphy/mongoscoop#support) by default. An administrator can change it under **Settings** → **Support URL**, or set `support_url` in `config.json`, to an `https://`, `http://` or `mailto:` destination. Leave the field empty to use the default. In air-gapped builds, set `disable_external_links` to `true` to hide the Support link and block mailto links.
 
 ## Project files
 

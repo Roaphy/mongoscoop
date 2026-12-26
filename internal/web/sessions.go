@@ -524,9 +524,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		safe := html.EscapeString(help)
 		helpLine = `First sign-in, or no access? Ask your administrator: <a href="mailto:` + safe + `">` + safe + `</a>`
 	}
-	if supportURL == "" {
-		supportURL = config.DefaultSupportURL
-	}
+	supportURL = effectiveSupportURL(supportURL)
 	supportLine := loginSupportLine(supportURL, disableExternalLinks)
 	page = []byte(strings.ReplaceAll(string(page), "{{company}}", companyLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{help}}", helpLine))
@@ -534,6 +532,16 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(page)
+}
+
+// effectiveSupportURL returns the configured Support URL, or the default README
+// Support link when the setting is empty.
+func effectiveSupportURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return config.DefaultSupportURL
+	}
+	return raw
 }
 
 // loginSupportLine renders the footer Support link. External web links open

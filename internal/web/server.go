@@ -504,6 +504,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	companyName := s.cfg.CompanyName
 	helpEmail := s.cfg.HelpEmail
+	supportURL := effectiveSupportURL(s.cfg.SupportURL)
 	disableExternalLinks := s.cfg.DisableExternalLinks
 	weekStart := config.NormalizeWeekStart(s.cfg.WeekStart)
 	explainThreshold := s.cfg.ExplainThreshold
@@ -636,6 +637,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"max_per_user":             maxPerUser,
 		"company_name":             companyName,
 		"help_email":               helpEmail,
+		"support_url":              supportURL,
 		"week_start":               weekStart,
 		"explain_threshold":        explainThreshold,
 		"last_backup":              lastBackup,
@@ -2053,25 +2055,26 @@ func (record runRecord) contentType() string {
 }
 
 type settingsBody struct {
-	IdleMinutes         int    `json:"idle_minutes"`
-	ExplainThreshold    *int   `json:"explain_threshold"`
-	KeepDays            int    `json:"keep_days"`
-	KeepRuns            int    `json:"keep_runs"`
-	PreviewRows         int    `json:"preview_rows"`
-	SigninAttempts      int    `json:"signin_attempts"`
-	SigninLockMinutes   int    `json:"signin_lock_minutes"`
-	AuditDays           int    `json:"audit_days"`
-	MaxRows             int    `json:"max_rows"`
-	TimeoutSeconds      int    `json:"timeout_seconds"`
-	MaxTimeoutSeconds   int    `json:"max_timeout_seconds"`
-	RetryDisabled       *bool  `json:"retry_disabled"`
-	MaxWorkers          int    `json:"max_workers"`
-	QueueLimit          int    `json:"queue_limit"`
-	MaxQueueWaitSeconds int    `json:"max_queue_wait_seconds"`
-	MaxPerUser          int    `json:"max_per_user"`
-	CompanyName         string `json:"company_name"`
-	HelpEmail           string `json:"help_email"`
-	WeekStart           string `json:"week_start"`
+	IdleMinutes         int     `json:"idle_minutes"`
+	ExplainThreshold    *int    `json:"explain_threshold"`
+	KeepDays            int     `json:"keep_days"`
+	KeepRuns            int     `json:"keep_runs"`
+	PreviewRows         int     `json:"preview_rows"`
+	SigninAttempts      int     `json:"signin_attempts"`
+	SigninLockMinutes   int     `json:"signin_lock_minutes"`
+	AuditDays           int     `json:"audit_days"`
+	MaxRows             int     `json:"max_rows"`
+	TimeoutSeconds      int     `json:"timeout_seconds"`
+	MaxTimeoutSeconds   int     `json:"max_timeout_seconds"`
+	RetryDisabled       *bool   `json:"retry_disabled"`
+	MaxWorkers          int     `json:"max_workers"`
+	QueueLimit          int     `json:"queue_limit"`
+	MaxQueueWaitSeconds int     `json:"max_queue_wait_seconds"`
+	MaxPerUser          int     `json:"max_per_user"`
+	CompanyName         string  `json:"company_name"`
+	HelpEmail           string  `json:"help_email"`
+	SupportURL          *string `json:"support_url"`
+	WeekStart           string  `json:"week_start"`
 
 	AuditForwardEnabled   *bool   `json:"audit_forward_enabled"`
 	AuditSyslogAddr       *string `json:"audit_syslog_addr"`
@@ -2229,6 +2232,18 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "give a help address with an @ in it, or leave it empty")
 		return
 	}
+	supportURL := ""
+	if body.SupportURL != nil {
+		supportURL = effectiveSupportURL(*body.SupportURL)
+		if _, _, ok := safeSupportURL(supportURL); !ok {
+			writeError(w, http.StatusBadRequest, "give a Support URL that starts with https://, http:// or mailto:, or leave it empty for the default")
+			return
+		}
+	} else {
+		s.mu.Lock()
+		supportURL = effectiveSupportURL(s.cfg.SupportURL)
+		s.mu.Unlock()
+	}
 	weekStart := strings.ToLower(strings.TrimSpace(body.WeekStart))
 	if weekStart == "" {
 		weekStart = config.DefaultWeekStart
@@ -2266,6 +2281,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.cfg.MaxPerUser = maxPerUser
 	s.cfg.CompanyName = companyName
 	s.cfg.HelpEmail = helpEmail
+	s.cfg.SupportURL = supportURL
 	s.cfg.WeekStart = weekStart
 	s.cfg.AuditForwardEnabled = forward.Enabled
 	s.cfg.AuditSyslogAddr = forward.SyslogAddr
@@ -2288,6 +2304,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	maxWorkers, queueLimit = s.cfg.MaxWorkers, s.cfg.QueueLimit
 	maxQueueWait, maxPerUser = s.cfg.MaxQueueWaitSeconds, s.cfg.MaxPerUser
 	weekStart = config.NormalizeWeekStart(s.cfg.WeekStart)
+	supportURL = effectiveSupportURL(s.cfg.SupportURL)
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot save the config: "+err.Error())
@@ -2297,7 +2314,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if s.forwarder != nil {
 		s.forwarder.Update(forward)
 	}
-	_ = s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Target: "settings", Detail: "sign-in, history, queue, retry, date and audit forwarding rules"})
+	_ = s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "settings saved", Target: "settings", Detail: "sign-in, history, queue, retry, date, support and audit forwarding rules"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                     true,
 		"idle_minutes":           idleMinutes,
@@ -2316,6 +2333,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"max_queue_wait_seconds": maxQueueWait,
 		"max_per_user":           maxPerUser,
 		"company_name":           company,
+		"support_url":            supportURL,
 		"week_start":             weekStart,
 		"explain_threshold":      explainThreshold,
 	})

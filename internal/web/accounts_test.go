@@ -575,6 +575,99 @@ func TestLoginPageFooterSupportLink(t *testing.T) {
 	}
 }
 
+// The Support URL can be changed from Settings, keeps the default when blank,
+// validates the destination and applies to the sign-in footer.
+func TestSupportURLSettingIsSavedAndValidated(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	boss := admin(t, handler)
+	const defaultURL = "https://github.com/Roaphy/mongoscoop#support"
+
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"support_url":"`+defaultURL+`"`) {
+		t.Errorf("the state does not hold the default support URL: %s", state)
+	}
+
+	custom := "https://support.example.com/help"
+	recorder := boss.post(t, "/api/settings", `{"support_url":"`+custom+`"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("saving the Support URL: %d %s", recorder.Code, recorder.Body)
+	}
+	if !strings.Contains(recorder.Body.String(), `"support_url":"`+custom+`"`) {
+		t.Errorf("the save answer does not hold the Support URL: %s", recorder.Body)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"support_url":"`+custom+`"`) {
+		t.Errorf("the state does not hold the saved Support URL: %s", state)
+	}
+	page := signedOut(handler).get(t, "/login").Body.String()
+	if !strings.Contains(page, `href="`+custom+`"`) {
+		t.Error("the sign-in footer does not use the saved Support URL")
+	}
+	if !strings.Contains(page, `target="_blank" rel="noopener noreferrer"`) {
+		t.Error("the saved external Support link has no safe rel attributes")
+	}
+
+	// A partial settings save leaves the Support URL alone.
+	if recorder := boss.post(t, "/api/settings", `{"idle_minutes":9}`); recorder.Code != http.StatusOK {
+		t.Fatalf("a partial settings save: %d %s", recorder.Code, recorder.Body)
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"support_url":"`+custom+`"`) {
+		t.Errorf("a partial settings save changed the Support URL: %s", state)
+	}
+
+	// A mailto address is valid and does not open a blank tab.
+	if recorder := boss.post(t, "/api/settings", `{"support_url":"mailto:support@example.com"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("saving a mailto Support URL: %d %s", recorder.Code, recorder.Body)
+	}
+	page = signedOut(handler).get(t, "/login").Body.String()
+	if !strings.Contains(page, `href="mailto:support@example.com"`) {
+		t.Error("the sign-in footer does not use the mailto Support URL")
+	}
+	if strings.Contains(page, `target="_blank"`) {
+		t.Error("a mailto Support link opens a new tab")
+	}
+
+	// Empty or blank values keep the default destination.
+	for _, blank := range []string{`{"support_url":""}`, `{"support_url":"   "}`} {
+		if recorder := boss.post(t, "/api/settings", blank); recorder.Code != http.StatusOK {
+			t.Fatalf("saving a blank Support URL: %d %s", recorder.Code, recorder.Body)
+		}
+		if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"support_url":"`+defaultURL+`"`) {
+			t.Errorf("a blank Support URL did not fall back to the default: %s", state)
+		}
+		page = signedOut(handler).get(t, "/login").Body.String()
+		if !strings.Contains(page, `href="`+defaultURL+`"`) {
+			t.Error("the default Support URL is not in the sign-in footer")
+		}
+	}
+
+	// Unsafe schemes, credentials, spaces and oversized values are refused.
+	server.mu.Lock()
+	server.cfg.SupportURL = custom
+	server.mu.Unlock()
+	for _, bad := range []string{
+		`{"support_url":"javascript:alert(1)"}`,
+		`{"support_url":"data:text/html,hello"}`,
+		`{"support_url":"ftp://example.com/support"}`,
+		`{"support_url":"https://user:secret@example.com/support"}`,
+		`{"support_url":"https://example.com/a b"}`,
+		`{"support_url":"//example.com/support"}`,
+		`{"support_url":"https://"}`,
+		`{"support_url":"mailto:no-at-sign"}`,
+		`{"support_url":"` + strings.Repeat("x", 301) + `"}`,
+	} {
+		if recorder := boss.post(t, "/api/settings", bad); recorder.Code != http.StatusBadRequest {
+			t.Errorf("an unsafe Support URL was accepted: %s gave %d %s", bad, recorder.Code, recorder.Body)
+		}
+	}
+	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"support_url":"`+custom+`"`) {
+		t.Errorf("a refused Support URL changed the saved value: %s", state)
+	}
+
+	sara := savedUser(t, handler, "sara", "sales")
+	if recorder := sara.post(t, "/api/settings", `{"support_url":"https://support.example.com/help"}`); recorder.Code != http.StatusForbidden {
+		t.Fatalf("a standard user changing the Support URL: %d %s", recorder.Code, recorder.Body)
+	}
+}
+
 // One query cannot make a file bigger than the administrator allows.
 func TestRowLimitRefusesABigRun(t *testing.T) {
 	server, handler := newTestServer(t, "")
