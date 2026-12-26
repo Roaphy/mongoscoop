@@ -475,7 +475,7 @@ func TestLoginPageUsesTheCompanyNameAndHelp(t *testing.T) {
 	if !strings.Contains(page, `mailto:it@example.com`) {
 		t.Error("the sign-in page does not show the help address")
 	}
-	for _, left := range []string{"{{site}}", "{{company}}", "{{help}}"} {
+	for _, left := range []string{"{{site}}", "{{company}}", "{{help}}", "{{support}}"} {
 		if strings.Contains(page, left) {
 			t.Errorf("the placeholder %s was served as it is", left)
 		}
@@ -493,6 +493,85 @@ func TestLoginPageUsesTheCompanyNameAndHelp(t *testing.T) {
 	}
 	if strings.Contains(page, "login-company") {
 		t.Error("the sign-in page shows a company line with no company")
+	}
+}
+
+// The sign-in footer has a Support link that points at the README Support
+// section by default, opens external links safely, is configurable, and
+// disappears in air-gapped builds. Unsafe URLs never reach the page.
+func TestLoginPageFooterSupportLink(t *testing.T) {
+	server, handler := newTestServer(t, "")
+	page := signedOut(handler).get(t, "/login").Body.String()
+	for _, want := range []string{
+		`&copy; 2026 Roaphy`,
+		`by <strong>Roaphy</strong>`,
+		`id="login-support-entry"`,
+		`class="footer-link" id="login-support"`,
+		`href="https://github.com/Roaphy/mongoscoop#support"`,
+		`target="_blank" rel="noopener noreferrer"`,
+		`>Support</a>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the sign-in footer is missing %s", want)
+		}
+	}
+	if strings.Contains(page, "{{support}}") {
+		t.Error("the support placeholder was served as it is")
+	}
+
+	// A custom URL is escaped into the link, and the query marks it external.
+	server.mu.Lock()
+	server.cfg.SupportURL = "https://support.example.com/help?team=scoop&lang=en"
+	server.mu.Unlock()
+	page = signedOut(handler).get(t, "/login").Body.String()
+	if !strings.Contains(page, `href="https://support.example.com/help?team=scoop&amp;lang=en"`) {
+		t.Error("the custom Support URL is not in the sign-in footer")
+	}
+	if !strings.Contains(page, `rel="noopener noreferrer"`) {
+		t.Error("the custom external Support link has no safe rel attributes")
+	}
+
+	// A mailto destination works without opening a blank tab.
+	server.mu.Lock()
+	server.cfg.SupportURL = "mailto:support@example.com"
+	server.mu.Unlock()
+	page = signedOut(handler).get(t, "/login").Body.String()
+	if !strings.Contains(page, `href="mailto:support@example.com"`) {
+		t.Error("the mailto Support URL is not in the sign-in footer")
+	}
+	if strings.Contains(page, `target="_blank"`) {
+		t.Error("a mailto Support link opens a new tab")
+	}
+
+	// Air-gap mode removes the Support link.
+	server.mu.Lock()
+	server.cfg.SupportURL = "https://support.example.com/help"
+	server.cfg.DisableExternalLinks = true
+	server.mu.Unlock()
+	page = signedOut(handler).get(t, "/login").Body.String()
+	if strings.Contains(page, "login-support") {
+		t.Error("air-gapped sign-in page still shows the Support link")
+	}
+
+	// Script schemes and URLs with credentials never reach the page.
+	for _, bad := range []string{
+		"javascript:alert(1)",
+		"data:text/html,hello",
+		"https://user:secret@example.com/support",
+		"https://example.com/a b",
+		"//example.com/support",
+	} {
+		server.mu.Lock()
+		server.cfg.SupportURL = bad
+		server.cfg.DisableExternalLinks = false
+		server.mu.Unlock()
+		page = signedOut(handler).get(t, "/login").Body.String()
+		if strings.Contains(page, "login-support") {
+			t.Errorf("unsafe Support URL %q is rendered", bad)
+		}
+		if strings.Contains(page, "javascript:") || strings.Contains(page, "user:secret") {
+			t.Errorf("unsafe Support URL %q leaked into the page", bad)
+		}
 	}
 }
 

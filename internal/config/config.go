@@ -110,6 +110,10 @@ const (
 
 	// DefaultWeekStart keeps the old Monday boundary for existing configs.
 	DefaultWeekStart = WeekStartMonday
+
+	// DefaultSupportURL is the destination of the Support link on the sign-in
+	// page footer. It opens the Support section of the project README.
+	DefaultSupportURL = "https://github.com/Roaphy/mongoscoop#support"
 )
 
 // DefaultUsername is the built-in administrator's name.
@@ -365,6 +369,11 @@ type Config struct {
 	// it shows nothing.
 	HelpEmail string `json:"help_email"`
 
+	// SupportURL is the destination of the Support link in the sign-in page
+	// footer. Empty falls back to DefaultSupportURL. Set disable_external_links
+	// to true in air-gapped builds to hide the link.
+	SupportURL string `json:"support_url"`
+
 	// DisableExternalLinks hides the Support entry and prevents the page from
 	// creating a mailto link. Set this to true in config.json for air-gapped
 	// builds. The default is false.
@@ -409,6 +418,7 @@ func Default() *Config {
 		MaxPerUser:          DefaultMaxPerUser,
 		WeekStart:           DefaultWeekStart,
 		ExplainThreshold:    DefaultExplainThreshold,
+		SupportURL:          DefaultSupportURL,
 	}
 }
 
@@ -565,6 +575,10 @@ func (c *Config) normalize() {
 		c.MaxPerUser = DefaultMaxPerUser
 	}
 	c.CompanyName = strings.TrimSpace(c.CompanyName)
+	c.SupportURL = strings.TrimSpace(c.SupportURL)
+	if c.SupportURL == "" {
+		c.SupportURL = DefaultSupportURL
+	}
 	c.AuditSyslogAddr = strings.TrimSpace(c.AuditSyslogAddr)
 	c.AuditSyslogCAFile = strings.TrimSpace(c.AuditSyslogCAFile)
 	c.AuditSyslogCertFile = strings.TrimSpace(c.AuditSyslogCertFile)
