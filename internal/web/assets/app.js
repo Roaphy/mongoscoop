@@ -55,6 +55,7 @@ const state = {
     companyName: "", helpEmail: "", disableExternalLinks: false
   },
   audit: [],
+  diagnosticsCheckedAt: "",
   view: VIEWS.includes(WANTED_VIEW) ? WANTED_VIEW : "export",
   me: { username: "", role: "user", groups: [], isAdmin: false, createdAt: "" },
   mustChange: false
@@ -602,6 +603,7 @@ async function loadState(connectionId, scriptId) {
   state.lastBackup = data.last_backup || "";
   state.backups = Array.isArray(data.backups) ? data.backups : [];
   state.diagnostics = data.diagnostics || null;
+  state.diagnosticsCheckedAt = state.diagnostics ? new Date().toISOString() : "";
   state.mustChange = Boolean(data.must_change_password);
   state.settings = {
     idleMinutes: Number.isFinite(data.idle_minutes) ? data.idle_minutes : 5,
@@ -2565,6 +2567,11 @@ function renderDiagnostics() {
   const report = state.diagnostics;
   const status = byId("diagnostics-status");
   if (!status) return;
+  const checked = byId("diagnostics-checked");
+  if (checked) {
+    const when = formatDate(state.diagnosticsCheckedAt || "");
+    checked.textContent = when ? "Last checked: " + when : "Last checked: —";
+  }
   if (!report) {
     status.textContent = "No diagnostics result yet.";
     status.className = "status";
@@ -2583,6 +2590,244 @@ function renderDiagnostics() {
   } else {
     byId("diagnostics-port").textContent = "not checked";
   }
+}
+
+// Settings UI state. The baseline snapshot is the saved form after renderSettings;
+// any difference shows the Unsaved changes indicator.
+let settingsBaseline = "";
+let auditFieldsOpen = false;
+let webhookSecretReplacing = false;
+
+const SETTINGS_VALUE_IDS = [
+  "settings-idle", "settings-attempts", "settings-lock", "settings-company", "settings-help",
+  "settings-keep", "settings-runs", "settings-preview", "settings-maxrows", "settings-audit",
+  "settings-week-start",
+  "settings-audit-forward", "settings-audit-syslog", "settings-audit-syslog-tls",
+  "settings-audit-syslog-ca", "settings-audit-syslog-cert", "settings-audit-syslog-key",
+  "settings-audit-webhook", "settings-audit-webhook-secret", "settings-audit-webhook-http",
+  "settings-timeout", "settings-max-timeout", "settings-retry", "settings-workers",
+  "settings-queue", "settings-queuewait", "settings-peruser"
+];
+
+function settingsFormSnapshot() {
+  return JSON.stringify(SETTINGS_VALUE_IDS.map((id) => {
+    const field = byId(id);
+    if (!field) return "";
+    return field.type === "checkbox" ? (field.checked ? "1" : "0") : field.value;
+  }));
+}
+
+function settingsDirty() {
+  return settingsBaseline !== "" && settingsFormSnapshot() !== settingsBaseline;
+}
+
+function updateSettingsDirty() {
+  const dirty = settingsDirty();
+  for (const id of ["settings-dirty", "settings-dirty-inline"]) {
+    const chip = byId(id);
+    if (chip) chip.classList.toggle("hidden", !dirty);
+  }
+}
+
+function setSecretVisibility(inputId, visible) {
+  const input = byId(inputId);
+  if (!input) return;
+  input.type = visible ? "text" : "password";
+  const button = document.querySelector('[data-reveal="' + inputId + '"]');
+  if (!button) return;
+  const label = button.dataset.label || "value";
+  button.textContent = visible ? "Hide" : "Show";
+  button.setAttribute("aria-label", (visible ? "Hide " : "Show ") + label);
+  button.setAttribute("aria-pressed", visible ? "true" : "false");
+}
+
+for (const button of document.querySelectorAll("[data-reveal]")) {
+  button.addEventListener("click", () => {
+    const input = byId(button.dataset.reveal);
+    if (!input) return;
+    setSecretVisibility(input.id, input.type === "password");
+  });
+}
+
+function auditShortHost(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  if (/^https?:\/\//i.test(text)) {
+    try { return new URL(text).host || text; } catch (_) { return text; }
+  }
+  return text.replace(/^(udp|tcp):\/\//i, "").replace(/\/.*$/, "");
+}
+
+function auditDraft() {
+  return {
+    enabled: byId("settings-audit-forward").checked,
+    syslog: byId("settings-audit-syslog").value.trim(),
+    syslogTLS: byId("settings-audit-syslog-tls").checked,
+    syslogCAFile: byId("settings-audit-syslog-ca").value.trim(),
+    syslogCertFile: byId("settings-audit-syslog-cert").value.trim(),
+    syslogKeyFile: byId("settings-audit-syslog-key").value.trim(),
+    webhookURL: byId("settings-audit-webhook").value.trim(),
+    webhookSecret: byId("settings-audit-webhook-secret").value,
+    webhookAllowHTTP: byId("settings-audit-webhook-http").checked
+  };
+}
+
+function savedAuditDraft() {
+  const settings = state.settings;
+  return {
+    enabled: Boolean(settings.auditForwardEnabled),
+    syslog: String(settings.auditSyslogAddr || "").trim(),
+    syslogTLS: Boolean(settings.auditSyslogTLS),
+    syslogCAFile: String(settings.auditSyslogCAFile || "").trim(),
+    syslogCertFile: String(settings.auditSyslogCertFile || "").trim(),
+    syslogKeyFile: String(settings.auditSyslogKeyFile || "").trim(),
+    webhookURL: String(settings.auditWebhookURL || "").trim(),
+    webhookSecret: settings.auditWebhookSecretSet ? "saved" : "",
+    webhookAllowHTTP: Boolean(settings.auditWebhookAllowHTTP)
+  };
+}
+
+function auditTargetParts(draft) {
+  const parts = [];
+  const syslogHost = auditShortHost(draft.syslog);
+  const webhookHost = auditShortHost(draft.webhookURL);
+  if (syslogHost) parts.push("Syslog (" + syslogHost + ")");
+  if (webhookHost) parts.push("Webhook (" + webhookHost + ")");
+  return parts;
+}
+
+function auditTargetShort(draft) {
+  const parts = auditTargetParts(draft);
+  return parts.length === 2 ? "Syslog + webhook" : (parts[0] || "");
+}
+
+function auditTargetLong(draft) {
+  return auditTargetParts(draft).join(" and ");
+}
+
+function auditHasDetails(draft) {
+  return Boolean(
+    draft.syslog || draft.webhookURL || draft.webhookSecret ||
+    draft.syslogCAFile || draft.syslogCertFile || draft.syslogKeyFile ||
+    draft.syslogTLS || draft.webhookAllowHTTP || state.settings.auditWebhookSecretSet
+  );
+}
+
+function savedAuditForwardValid() {
+  const draft = savedAuditDraft();
+  if (!draft.enabled) return false;
+  if (!draft.syslog && !draft.webhookURL) return false;
+  if (draft.syslog) {
+    const raw = draft.syslog.replace(/^udp:\/\//i, "");
+    if (/[\s/]/.test(raw)) return false;
+    const match = raw.match(/^(\[[^\]]+\]|[^:]+):(\d+)$/);
+    if (!match) return false;
+    const port = Number(match[2]);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+    if (draft.syslogTLS && /^udp:\/\//i.test(draft.syslog)) return false;
+    if ((draft.syslogCertFile === "") !== (draft.syslogKeyFile === "")) return false;
+  }
+  if (draft.webhookURL) {
+    const allowed = /^https:\/\//i.test(draft.webhookURL) ||
+      (draft.webhookAllowHTTP && /^http:\/\//i.test(draft.webhookURL));
+    if (!allowed) return false;
+    try {
+      const url = new URL(draft.webhookURL);
+      if (!url.hostname || url.username || url.password) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function renderWebhookSecretState() {
+  const configured = byId("settings-audit-webhook-secret-configured");
+  const edit = byId("settings-audit-webhook-secret-edit");
+  const cancel = byId("settings-audit-webhook-secret-cancel");
+  const input = byId("settings-audit-webhook-secret");
+  const hint = byId("settings-audit-webhook-secret-hint");
+  if (!configured || !edit || !cancel || !input || !hint) return;
+  if (!state.settings.auditWebhookSecretSet) {
+    configured.classList.add("hidden");
+    edit.classList.remove("hidden");
+    cancel.classList.add("hidden");
+    input.placeholder = "Optional";
+    hint.textContent = "Used to sign each webhook request. The saved value is never shown.";
+    return;
+  }
+  if (webhookSecretReplacing) {
+    configured.classList.add("hidden");
+    edit.classList.remove("hidden");
+    cancel.classList.remove("hidden");
+    input.placeholder = "Enter a new secret";
+    hint.textContent = "Enter a new secret to replace the saved one, or choose Keep current secret.";
+  } else {
+    configured.classList.remove("hidden");
+    edit.classList.add("hidden");
+    cancel.classList.add("hidden");
+    if (input.value !== "") input.value = "";
+    input.placeholder = "Optional";
+    setSecretVisibility("settings-audit-webhook-secret", false);
+  }
+}
+
+function updateAuditForwardUI() {
+  const checkbox = byId("settings-audit-forward");
+  const body = byId("settings-audit-body");
+  const toggle = byId("settings-audit-toggle");
+  const pill = byId("settings-audit-pill");
+  const summary = byId("settings-audit-summary");
+  if (!checkbox || !body || !toggle || !pill || !summary) return;
+  const draft = auditDraft();
+  const saved = savedAuditDraft();
+  const hasDetails = auditHasDetails(draft) || auditHasDetails(saved);
+  body.classList.toggle("hidden", !auditFieldsOpen);
+  toggle.classList.toggle("hidden", !(checkbox.checked || hasDetails));
+  toggle.textContent = auditFieldsOpen ? "Hide forwarding settings" : "Show forwarding settings";
+  toggle.setAttribute("aria-expanded", auditFieldsOpen ? "true" : "false");
+  renderWebhookSecretState();
+  if (checkbox.checked) {
+    const longTarget = auditTargetLong(draft);
+    if (longTarget) {
+      pill.textContent = "Active · " + auditTargetShort(draft);
+      pill.className = "status-pill good";
+      summary.textContent = settingsDirty()
+        ? "Save settings to start forwarding events to " + longTarget + "."
+        : "Forwarding events to " + longTarget + ".";
+    } else {
+      pill.textContent = "Needs a target";
+      pill.className = "status-pill warn";
+      summary.textContent = "Add a syslog address or an HTTPS webhook URL, then save settings.";
+    }
+  } else {
+    pill.textContent = "Optional · Off";
+    pill.className = "status-pill neutral";
+    const savedTarget = auditTargetLong(saved);
+    summary.textContent = savedTarget
+      ? "Forwarding is off. Saved target: " + savedTarget + "."
+      : "Forwarding is off. No events leave this server.";
+  }
+  const testButton = byId("settings-audit-test");
+  const testHint = byId("settings-audit-test-hint");
+  if (testButton && testHint) {
+    let reason = "";
+    if (settingsDirty()) {
+      reason = "Save settings first. The test event uses the saved configuration.";
+    } else if (!state.settings.auditForwardEnabled) {
+      reason = "Turn on forwarding and save settings to send a test event.";
+    } else if (!savedAuditForwardValid()) {
+      reason = "Add a valid syslog address or webhook URL, then save settings.";
+    }
+    testButton.disabled = reason !== "";
+    testButton.setAttribute("aria-disabled", reason !== "" ? "true" : "false");
+    testHint.textContent = reason || "Sends one test event to the saved target(s).";
+  }
+}
+
+function settingsFieldChanged() {
+  updateSettingsDirty();
+  updateAuditForwardUI();
 }
 
 function renderSettings() {
@@ -2615,12 +2860,52 @@ function renderSettings() {
   byId("settings-audit-syslog-key").value = settings.auditSyslogKeyFile;
   byId("settings-audit-webhook").value = settings.auditWebhookURL;
   byId("settings-audit-webhook-secret").value = "";
-  byId("settings-audit-webhook-secret").placeholder = settings.auditWebhookSecretSet ? "saved — leave empty to keep" : "optional";
   byId("settings-audit-webhook-http").checked = settings.auditWebhookAllowHTTP;
+  webhookSecretReplacing = false;
+  auditFieldsOpen = settings.auditForwardEnabled;
+  setSecretVisibility("backup-passphrase", false);
+  setSecretVisibility("settings-audit-webhook-secret", false);
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
     : "kept for ever";
+  settingsBaseline = settingsFormSnapshot();
+  updateSettingsDirty();
+  updateAuditForwardUI();
 }
+
+for (const id of SETTINGS_VALUE_IDS) {
+  if (id === "settings-audit-forward") continue;
+  const field = byId(id);
+  if (!field) continue;
+  field.addEventListener("input", settingsFieldChanged);
+  field.addEventListener("change", settingsFieldChanged);
+}
+
+byId("settings-audit-forward").addEventListener("change", () => {
+  auditFieldsOpen = byId("settings-audit-forward").checked;
+  settingsFieldChanged();
+});
+
+byId("settings-audit-toggle").addEventListener("click", () => {
+  auditFieldsOpen = !auditFieldsOpen;
+  updateAuditForwardUI();
+});
+
+byId("settings-audit-webhook-secret-replace").addEventListener("click", () => {
+  webhookSecretReplacing = true;
+  byId("settings-audit-webhook-secret").value = "";
+  setSecretVisibility("settings-audit-webhook-secret", false);
+  renderWebhookSecretState();
+  settingsFieldChanged();
+  byId("settings-audit-webhook-secret").focus();
+});
+
+byId("settings-audit-webhook-secret-cancel").addEventListener("click", () => {
+  webhookSecretReplacing = false;
+  byId("settings-audit-webhook-secret").value = "";
+  renderWebhookSecretState();
+  settingsFieldChanged();
+});
 
 // loadAudit reads the log and draws it. Only an administrator is allowed to,
 // and the server refuses a standard user's request in any case.
@@ -3610,6 +3895,7 @@ byId("settings-backup").addEventListener("click", async () => {
       state.backups = [{ name, at: answer.at || state.lastBackup || "", encrypted: Boolean(answer.encrypted) }, ...(state.backups || []).filter((b) => b.name !== name)];
     }
     byId("backup-passphrase").value = "";
+    setSecretVisibility("backup-passphrase", false);
     renderLastBackup();
     setStatus(status, "Saved a copy" + (answer.encrypted ? " (encrypted)" : "") + ": " + answer.path, "good");
   } catch (error) {
@@ -3618,7 +3904,7 @@ byId("settings-backup").addEventListener("click", async () => {
 });
 
 byId("settings-restore").addEventListener("click", async () => {
-  const status = byId("backup-status");
+  const status = byId("backup-restore-status");
   const pick = byId("backup-restore-pick");
   const name = pick ? pick.value : "";
   if (!name) {
@@ -3626,7 +3912,7 @@ byId("settings-restore").addEventListener("click", async () => {
     return;
   }
   const when = formatStamp((state.backups || []).find((b) => b.name === name)?.at || "");
-  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nEvery account, data source and setting returns to that moment, and everyone is signed out. The config that is live now is kept as a new backup first.";
+  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nThis overwrites every account, data source and setting with the backup, and signs everyone out. The config that is live now is kept as a new backup first.";
   if (!window.confirm(ask)) return;
   setStatus(status, "Restoring…");
   const restorePassphrase = byId("backup-restore-passphrase").value;
@@ -3642,23 +3928,59 @@ byId("settings-restore").addEventListener("click", async () => {
 
 byId("settings-audit-test").addEventListener("click", async () => {
   const status = byId("settings-audit-status");
+  const button = byId("settings-audit-test");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   setStatus(status, "Sending a test event…");
   try {
     await api("/api/audit/forward/test", {});
     setStatus(status, "The test event was sent.", "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
+  } finally {
+    button.removeAttribute("aria-busy");
+    updateAuditForwardUI();
   }
 });
 
 byId("diagnostics-refresh").addEventListener("click", async () => {
   const status = byId("diagnostics-status");
+  const button = byId("diagnostics-refresh");
+  const feedback = byId("diagnostics-feedback");
+  const list = byId("diagnostics-list");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.classList.add("is-loading");
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "Checking…";
+  if (list) list.setAttribute("aria-busy", "true");
+  if (feedback) {
+    feedback.textContent = "Checking mongosh, data folder and port…";
+    feedback.className = "field-hint";
+  }
   setStatus(status, "Checking…");
   try {
     state.diagnostics = await api("/api/diagnostics", {});
+    state.diagnosticsCheckedAt = new Date().toISOString();
     renderDiagnostics();
+    if (feedback) {
+      const report = state.diagnostics || {};
+      feedback.textContent = report.ok ? "Checks updated: all passed." : "Checks updated: attention needed.";
+      feedback.className = "field-hint " + (report.ok ? "feedback-good" : "feedback-warn");
+    }
   } catch (error) {
     setStatus(status, error.message, "bad");
+    if (feedback) {
+      feedback.textContent = "Check failed: " + error.message;
+      feedback.className = "field-hint feedback-bad";
+    }
+  } finally {
+    button.disabled = false;
+    button.classList.remove("is-loading");
+    button.removeAttribute("aria-busy");
+    button.textContent = "Check again";
+    if (list) list.removeAttribute("aria-busy");
   }
 });
 
