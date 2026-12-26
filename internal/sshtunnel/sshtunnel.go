@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -117,12 +118,42 @@ func FingerprintString(sum []byte) string {
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum)
 }
 
+// checkedSSHFilePath validates an administrator-configured SSH key or
+// known_hosts path. It must be an absolute path with no traversal components
+// or control characters. The path comes from settings, never from a browser
+// request that a standard user can reach, but the checks keep a bad setting
+// from reading a directory or another file type.
+func checkedSSHFilePath(raw, label string) (string, error) {
+	if strings.ContainsRune(raw, 0) || strings.ContainsAny(raw, "\r\n") {
+		return "", fmt.Errorf("%s: remove control characters from the file path.", label)
+	}
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s %s must be an absolute path.", label, path)
+	}
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf(`%s %s must not contain ".." in the file path.`, label, path)
+	}
+	return filepath.Clean(path), nil
+}
+
 // CheckKeyFile checks that path is a regular file and, on systems with Unix
 // permissions, that no other account can read it.
-func CheckKeyFile(path string) error {
-	path = strings.TrimSpace(path)
+func CheckKeyFile(raw string) error {
+	path, err := checkedSSHFilePath(raw, "SSH private key")
+	if err != nil {
+		return err
+	}
 	if path == "" {
 		return errors.New("SSH private key: enter the path to the key file.")
+	}
+	// Repeat the traversal guard at the file call so this path flow is closed
+	// at the sink as well as at the settings boundary.
+	if strings.Contains(path, "..") {
+		return errors.New("SSH private key path is not valid.")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -178,12 +209,19 @@ func Validate(cfg Config) error {
 		return errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported.")
 	}
 	if strings.TrimSpace(cfg.KnownHosts) != "" {
-		info, err := os.Stat(strings.TrimSpace(cfg.KnownHosts))
+		path, err := checkedSSHFilePath(cfg.KnownHosts, "SSH known_hosts file")
 		if err != nil {
-			return fmt.Errorf("SSH known_hosts file %s cannot be read: %w", strings.TrimSpace(cfg.KnownHosts), err)
+			return err
+		}
+		if strings.Contains(path, "..") {
+			return errors.New("SSH known_hosts file path is not valid.")
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("SSH known_hosts file %s cannot be read: %w", path, err)
 		}
 		if info.IsDir() {
-			return fmt.Errorf("SSH known_hosts %s is a directory, not a file", strings.TrimSpace(cfg.KnownHosts))
+			return fmt.Errorf("SSH known_hosts %s is a directory, not a file", path)
 		}
 	}
 	if strings.TrimSpace(cfg.Fingerprint) != "" {
@@ -197,13 +235,19 @@ func Validate(cfg Config) error {
 // hostKeyCallback builds the mandatory host-key check. It never returns
 // ssh.InsecureIgnoreHostKey; there is no option to skip verification.
 func hostKeyCallback(cfg Config) (ssh.HostKeyCallback, error) {
-	knownPath := strings.TrimSpace(cfg.KnownHosts)
+	knownPath, err := checkedSSHFilePath(cfg.KnownHosts, "SSH known_hosts file")
+	if err != nil {
+		return nil, err
+	}
 	pinText := strings.TrimSpace(cfg.Fingerprint)
 	if knownPath == "" && pinText == "" {
 		return nil, errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported.")
 	}
 	var known ssh.HostKeyCallback
 	if knownPath != "" {
+		if strings.Contains(knownPath, "..") {
+			return nil, errors.New("SSH known_hosts file path is not valid.")
+		}
 		cb, err := knownhosts.New(knownPath)
 		if err != nil {
 			return nil, fmt.Errorf("SSH known_hosts file %s cannot be used: %w", knownPath, err)
@@ -342,9 +386,19 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 		if err := CheckKeyFile(cfg.KeyPath); err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(cfg.KeyPath)
+		keyPath, err := checkedSSHFilePath(cfg.KeyPath, "SSH private key")
 		if err != nil {
-			return nil, fmt.Errorf("SSH private key %s cannot be read: %w", cfg.KeyPath, err)
+			return nil, err
+		}
+		if keyPath == "" {
+			return nil, errors.New("SSH private key: enter the path to the key file.")
+		}
+		if strings.Contains(keyPath, "..") {
+			return nil, errors.New("SSH private key path is not valid.")
+		}
+		data, err := os.ReadFile(keyPath)
+		if err != nil {
+			return nil, fmt.Errorf("SSH private key %s cannot be read: %w", keyPath, err)
 		}
 		var signer ssh.Signer
 		if cfg.Passphrase != "" {
@@ -355,9 +409,9 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 		if err != nil {
 			var missing *ssh.PassphraseMissingError
 			if errors.As(err, &missing) {
-				return nil, fmt.Errorf("SSH private key %s is encrypted; enter its passphrase", cfg.KeyPath)
+				return nil, fmt.Errorf("SSH private key %s is encrypted; enter its passphrase", keyPath)
 			}
-			return nil, fmt.Errorf("SSH private key %s cannot be used: %w", cfg.KeyPath, err)
+			return nil, fmt.Errorf("SSH private key %s cannot be used: %w", keyPath, err)
 		}
 		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
 	default:

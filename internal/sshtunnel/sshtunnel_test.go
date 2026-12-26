@@ -491,6 +491,93 @@ func TestPrivateKeyPermissionAndPassphrase(t *testing.T) {
 	}
 }
 
+func TestSSHFilePathsRejectUnsafeValues(t *testing.T) {
+	keyPath, _ := writeClientKey(t, "")
+	dir := t.TempDir()
+	knownPath := filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(knownPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := Config{
+		Host: "bastion.example.test", Port: "22", User: "ops", Auth: "password",
+		Password: "ssh-pass", Fingerprint: strings.Repeat("0", 64),
+	}
+	if err := Validate(base); err != nil {
+		t.Fatalf("base config refused: %v", err)
+	}
+	keyCfg := base
+	keyCfg.Auth = "key"
+	keyCfg.Password = ""
+	keyCfg.KeyPath = keyPath
+	if err := Validate(keyCfg); err != nil {
+		t.Fatalf("valid SSH key path refused: %v", err)
+	}
+	knownCfg := base
+	knownCfg.KnownHosts = knownPath
+	if err := Validate(knownCfg); err != nil {
+		t.Fatalf("valid known_hosts path refused: %v", err)
+	}
+	if _, err := hostKeyCallback(knownCfg); err != nil {
+		t.Fatalf("valid known_hosts callback refused: %v", err)
+	}
+
+	traversal := dir + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "known_hosts"
+	badKeys := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"empty", "   ", "enter the path"},
+		{"relative", filepath.Join("keys", "id_ed25519"), "absolute path"},
+		{"traversal", traversal, `must not contain ".."`},
+		{"newline", keyPath + "\n", "control characters"},
+		{"nul", keyPath + "\x00", "control characters"},
+		{"directory", dir, "directory"},
+	}
+	for _, tc := range badKeys {
+		if err := CheckKeyFile(tc.path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("CheckKeyFile(%s) error = %v, want %q", tc.name, err, tc.want)
+		}
+		bad := keyCfg
+		bad.KeyPath = tc.path
+		if err := Validate(bad); err == nil {
+			t.Errorf("Validate accepted %s key path %q", tc.name, tc.path)
+		}
+	}
+	// A traversal path is stopped before any file read or outbound dial.
+	badKey := keyCfg
+	badKey.KeyPath = traversal
+	if _, err := authMethods(badKey); err == nil || !strings.Contains(err.Error(), `must not contain ".."`) {
+		t.Errorf("authMethods accepted a traversal key path: %v", err)
+	}
+	if _, err := Dial(context.Background(), badKey); err == nil || !strings.Contains(err.Error(), `must not contain ".."`) {
+		t.Errorf("Dial accepted a traversal key path: %v", err)
+	}
+
+	badKnown := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"relative", filepath.Join("ssh", "known_hosts"), "absolute path"},
+		{"traversal", traversal, `must not contain ".."`},
+		{"newline", knownPath + "\n", "control characters"},
+		{"nul", knownPath + "\x00", "control characters"},
+		{"directory", dir, "directory"},
+		{"missing", filepath.Join(dir, "missing_known_hosts"), "cannot be read"},
+	}
+	for _, tc := range badKnown {
+		cfg := base
+		cfg.KnownHosts = tc.path
+		if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Validate(%s known_hosts) error = %v, want %q", tc.name, err, tc.want)
+		}
+		if _, err := hostKeyCallback(cfg); err == nil {
+			t.Errorf("hostKeyCallback accepted %s known_hosts path %q", tc.name, tc.path)
+		}
+	}
+}
+
 func TestPasswordAuthWrongPasswordDoesNotLeak(t *testing.T) {
 	fake := newFakeSSH(t, fakeSSHOptions{password: "right-secret"})
 	host, port := hostAndPort(t, fake.Addr())
