@@ -436,6 +436,8 @@ When a run or a connection test fails, the page shows a short title and a "what 
 
 ## Support
 
+mongoscoop is created and maintained by Ahmed Habeeb ([@Habeeb556](https://github.com/Habeeb556)).
+
 For installation, upgrade, Kubernetes, TLS, custom integration or SLA support, email `ahmedhabeeb556@gmail.com` with the subject `[MongoScoop Support]`. Paid work is agreed in writing before it starts.
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. Report security problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability). Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads by email or in an issue.
@@ -446,4 +448,5 @@ Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug 
 - [Code of Conduct](CODE_OF_CONDUCT.md) — community expectations and enforcement.
 - [Security policy](SECURITY.md) — vulnerability reporting, safeguards and limits.
 - [Issues and roadmap](https://github.com/Roaphy/mongoscoop/issues) — bug reports, feature requests and milestones.
-- [License](LICENSE) and [NOTICE](NOTICE) — Apache License 2.0, Copyright 2026 Roaphy. Releases through `v3.2.2` remain MIT-licensed.
+- [Authors](AUTHORS) — copyright holder and maintainer: Ahmed Habeeb (@Habeeb556).
+- [License](LICENSE) and [NOTICE](NOTICE) — Apache License 2.0, Copyright 2026 Ahmed Habeeb. Releases through `v3.2.2` remain MIT-licensed.

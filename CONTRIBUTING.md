@@ -43,6 +43,7 @@ Before opening a new issue:
 
 ## DCO and attribution
 
+- The copyright holder and maintainer is Ahmed Habeeb ([@Habeeb556](https://github.com/Habeeb556)). See [AUTHORS](AUTHORS), [LICENSE](LICENSE) and [NOTICE](NOTICE).
 - Sign off every commit with `git commit -s`. The sign-off certifies the Developer Certificate of Origin 1.1: you have the right to submit the work under the project license. No DCO bot is configured at present; maintainers check this manually.
 - Keep existing copyright and license notices. Do not add third-party code unless its license is compatible with Apache-2.0, and update `NOTICE` when required.
 - If you use an AI assistant, you remain responsible for the change and for its tests. Keep `Co-Authored-By` trailers accurate, and never put credentials, customer data or private source data into a prompt or commit.
@@ -51,7 +52,7 @@ Before opening a new issue:
 
 ## License and contributions
 
-- mongoscoop is licensed under Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- mongoscoop is licensed under Apache License 2.0, Copyright 2026 Ahmed Habeeb. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [AUTHORS](AUTHORS).
 - Releases through `v3.2.2` were published under the MIT License and remain available under MIT.
 - By contributing, you agree that your contribution is licensed under Apache-2.0 and that you have the right to submit it.
 - Do not change the project license without owner approval. This is not legal advice.
