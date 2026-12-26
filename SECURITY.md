@@ -62,7 +62,7 @@ mongoscoop is a read-only query and export tool with a small surface:
 ## Automated checks and repository controls
 
 - **Continuous checks.** CI runs formatting, vet, unit and handler tests, live MongoDB and `mongosh` tests, read-only guard tests, package install checks, container builds, CodeQL, OSV-Scanner, OpenSSF Scorecard and dependency updates. Local checks run with `bash test/check.sh`.
-- **Release integrity.** Release files and container images include build provenance attestations and keyless cosign signatures. Release verification commands are in [Verify a release](README.md#verify-a-release).
+- **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. Release verification commands are in [Verify a release](README.md#verify-a-release).
 - **Repository protections.** Pull requests require review, code owner approval, resolved conversations and required checks. Dependabot, secret scanning and push protection, private vulnerability reporting and code scanning are enabled. `.github/CODEOWNERS` is the source of truth for path ownership.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability.
 

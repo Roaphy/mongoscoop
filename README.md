@@ -93,8 +93,8 @@ On a host, mongoscoop reads `/etc/mongoscoop/config.json` when it exists, or the
 Install the newer package over the old one, restart the service and check the version:
 
 ```bash
-sudo dnf -y upgrade ./mongoscoop-<version>-1.el9.x86_64.rpm
-# or: sudo dpkg -i ./mongoscoop_<version>_amd64.deb && sudo apt-get -f install
+sudo dnf -y upgrade ./mongoscoop-3.2.2-1.el9.x86_64.rpm
+# or: sudo dpkg -i ./mongoscoop_3.2.2_amd64.deb && sudo apt-get -f install
 sudo systemctl restart mongoscoop
 mongoscoop --version
 ```
@@ -106,19 +106,24 @@ Config, accounts, data sources and history stay in the data folder. Restarting s
 Release artifacts include signed build provenance attestations and keyless cosign signatures. Use the file name you downloaded:
 
 ```bash
-gh attestation verify <file> --repo Roaphy/mongoscoop
-cosign verify-blob <file> --bundle <file>.bundle \
+gh attestation verify ./mongoscoop --repo Roaphy/mongoscoop
+cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle \
   --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-For the container image, verify the digest:
+For the container image, verify the tag and digest with Cosign v3.1.7 or later:
 
 ```bash
+cosign verify ghcr.io/roaphy/mongoscoop:<tag> \
+  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify ghcr.io/roaphy/mongoscoop@<digest> \
   --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+With Cosign v2.6.6, add `--new-bundle-format` for a blob bundle and `--experimental-oci11` for an image. Releases after 3.2.2 use the Cosign v3 bundle format and OCI 1.1 referrers; older bundles through 3.2.2 use the legacy format and verify with the same command.
 
 These checks show where and how a file was built. They do not prove that the software has no bugs. See [SECURITY.md](SECURITY.md#automated-checks-and-repository-controls) for release and repository controls.
 
