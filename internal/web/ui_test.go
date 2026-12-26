@@ -59,10 +59,18 @@ func TestPageServesTheNewControls(t *testing.T) {
 		`id="settings-timeout"`,
 		"Run timeout seconds",
 		`id="backup-last"`,
+		`id="backup-last-relative"`,
+		`id="backup-passphrase-generate"`,
+		`id="settings-restore-card"`,
 		`id="backup-restore-pick"`,
+		`id="backup-restore-encrypted"`,
+		`id="backup-restore-confirm"`,
 		`id="settings-restore"`,
+		"Current configuration snapshot",
+		"Create backup",
 		"Restore backup",
-		"Restoring replaces every account",
+		"A pre-restore snapshot is saved automatically for rollback.",
+		"everyone is signed out",
 		"Lock minutes",
 		`href="/api/audit.csv"`,
 		`id="users-export"`,
@@ -157,14 +165,22 @@ func TestScriptCarriesThePageBehaviour(t *testing.T) {
 		"setUserActive(user, nextActive, null)",
 		"function renderLastBackup(",
 		"function renderBackupPicks(",
+		"function relativeFromNow(",
+		"function updateRestoreSelection(",
+		"function backupPassphraseStrength(",
+		"function updateBackupPassphraseStrength(",
+		"function generateBackupPassphrase(",
 		`api("/api/backup/restore"`,
 		"state.backups",
 		"function armLockRefresh(",
 		"async function refreshLockRows(",
 		"Date.parse(user.locked_until",
-		"Last backup: ",
+		`line.textContent = "Last backup: " + when;`,
+		"line.title = relative ?",
+		"relativeLine.textContent = relative",
 		"No backup saved yet.",
 		"state.lastBackup",
+		"backup-restore-confirm",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script is missing the row turn on or off check: %s", want)
@@ -403,8 +419,22 @@ func TestSettingsDisclosureSecretHygieneAndDiagnosticsFeedback(t *testing.T) {
 		`data-reveal="backup-passphrase"`,
 		`id="settings-dirty" class="status-pill warn settings-dirty hidden"`,
 		`id="settings-dirty-inline" class="status-pill warn hidden"`,
-		`id="settings-restore" class="ghost danger" type="button">Restore backup<`,
-		`id="backup-restore-warning" class="hint form-hint">Restoring replaces every account`,
+		`<h3>Backup</h3>`,
+		`Current configuration snapshot`,
+		`id="backup-last" class="backup-last">No backup saved yet.<`,
+		`id="backup-last-relative" class="hint backup-last-relative"`,
+		`id="backup-passphrase-generate" class="ghost" type="button" aria-label="Generate backup passphrase">Generate<`,
+		`id="backup-passphrase-strength" class="field-hint backup-strength warn" role="status" aria-live="polite">Empty passphrase — the backup will be unencrypted.<`,
+		`AES-256-GCM encryption with a PBKDF2-HMAC-SHA256 key`,
+		`a copy of <code>secret.key</code> sits beside the backup`,
+		`It does not replace the backup passphrase.`,
+		`id="settings-backup" class="primary" type="button">Create backup<`,
+		`id="settings-restore-card"`,
+		`id="backup-restore-encrypted" class="status-pill neutral">No backup selected<`,
+		`id="backup-restore-warning" class="restore-callout" role="note">`,
+		`A pre-restore snapshot is saved automatically for rollback.`,
+		`id="backup-restore-confirm" type="checkbox" disabled`,
+		`id="settings-restore" class="ghost danger" type="button" disabled>Restore backup<`,
 		`id="backup-restore-status" class="status"`,
 		`placeholder="e.g. it@example.com"`,
 		`Example placeholder only`,
@@ -427,7 +457,8 @@ func TestSettingsDisclosureSecretHygieneAndDiagnosticsFeedback(t *testing.T) {
 	for _, order := range [][2]string{
 		{`id="audit-forward-card"`, `id="settings-jobs-card"`},
 		{`id="settings-jobs-card"`, `id="settings-backup-card"`},
-		{`id="settings-backup-card"`, `id="diagnostics-card"`},
+		{`id="settings-backup-card"`, `id="settings-restore-card"`},
+		{`id="settings-restore-card"`, `id="diagnostics-card"`},
 	} {
 		before := strings.Index(page, order[0])
 		after := strings.Index(page, order[1])
@@ -456,10 +487,36 @@ func TestSettingsDisclosureSecretHygieneAndDiagnosticsFeedback(t *testing.T) {
 		`button.textContent = "Checking…";`,
 		`feedback.textContent = report.ok ? "Checks updated: all passed." : "Checks updated: attention needed.";`,
 		`feedback.textContent = "Check failed: " + error.message;`,
-		`const ask = "Restore the backup from "`,
+		`function relativeFromNow(value) {`,
+		`line.title = relative ? when + " (" + relative + ")" : when;`,
+		`function updateRestoreSelection() {`,
+		`pill.textContent = "Encrypted · AES-256-GCM";`,
+		`pill.textContent = "Unencrypted";`,
+		`if (item.version) bits.push("version " + item.version);`,
+		`if (item.size) bits.push(String(item.size));`,
+		`pass.disabled = !encrypted;`,
+		`Not needed: this backup is not encrypted.`,
+		`confirm.checked = false;`,
+		`const ready = Boolean(item && confirm && confirm.checked && (!encrypted || (pass && pass.value.trim() !== "")));`,
+		`Tick the confirmation box before restoring.`,
+		`function generateBackupPassphrase() {`,
+		`window.crypto.getRandomValues(bytes);`,
+		`hint.textContent = "Strong passphrase generated. Copy it now — it cannot be recovered.";`,
+		`byId("backup-passphrase-generate").addEventListener("click"`,
+		`byId("backup-restore-confirm").addEventListener("change", updateRestoreSelection);`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js is missing the Settings UX behaviour %s", want)
+		}
+	}
+	for _, gone := range []string{"the config file, as it is now", "Save a config backup", `class="backup-restore-zone"`, "Danger zone"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the Settings page still holds the old backup copy: %s", gone)
+		}
+	}
+	for _, gone := range []string{`const ask = "Restore the backup from "`, "window.confirm(ask)", "danger-zone-title", ".backup-restore-zone"} {
+		if strings.Contains(script, gone) || strings.Contains(style, gone) {
+			t.Errorf("the Settings scripts or styles still hold the old restore behaviour: %s", gone)
 		}
 	}
 
@@ -470,7 +527,14 @@ func TestSettingsDisclosureSecretHygieneAndDiagnosticsFeedback(t *testing.T) {
 		`.secret-input {`,
 		`.reveal-toggle {`,
 		`.settings-actionbar {`,
-		`.backup-restore-zone {`,
+		`.backup-meta-row {`,
+		`.backup-strength.warn {`,
+		`.backup-crypto {`,
+		`.restore-panel {`,
+		`.restore-meta {`,
+		`.restore-callout {`,
+		`.restore-confirm {`,
+		`.restore-confirm:has(input:focus-visible) {`,
 		`.field-hint {`,
 		`.diagnostics-checked {`,
 		`.settings-dirty {`,

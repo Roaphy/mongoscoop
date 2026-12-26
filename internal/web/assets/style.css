@@ -1865,14 +1865,98 @@ tr.pick-row:hover td { background: var(--accent-soft); }
 .secret-edit { display: grid; gap: 6px; }
 .secret-cancel { justify-self: start; }
 
-.backup-restore-zone { margin-top: 16px; padding: 12px 14px 14px; border: 1px solid var(--danger-line); border-radius: 10px; background: var(--danger-soft); }
-.backup-restore-zone .settings-subhead { margin-top: 0; color: var(--danger); }
-.backup-restore-zone .fields { grid-template-columns: minmax(0, 1fr); }
-.backup-restore-zone .form-actions.settings-actionbar { border-top-color: var(--danger-line); }
-.backup-restore-zone button.ghost.danger { background: #fff; border-color: var(--danger); font-weight: 650; }
-.backup-restore-zone button.ghost.danger:hover { background: #fbe8e7; }
-.danger-zone-title { color: var(--danger); font-size: 13px; font-weight: 650; }
-.danger-zone-bar { margin-top: 12px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--danger-line); border-radius: 0; background: transparent; }
+/* Backup and restore: a calm metadata card for creating a backup, and one
+   neutral panel for restoring. Red stays on the destructive controls only. */
+.backup-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: -2px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.backup-last { margin: 0; color: var(--ink); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.backup-last-relative { font-size: 12px; }
+.backup-last-relative:not(:empty)::before { content: "·"; margin-right: 6px; color: var(--muted); }
+.backup-passphrase-row { align-items: stretch; }
+.backup-passphrase-row input { min-width: 0; }
+.backup-strength { font-weight: 550; }
+.backup-strength.warn { color: var(--warn); }
+.backup-strength.good { color: var(--accent); }
+.backup-crypto {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.backup-crypto p { margin: 0; }
+.backup-crypto strong { color: var(--ink); font-weight: 650; }
+.backup-crypto code { font: 11.5px/1 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace; color: var(--ink); }
+
+.restore-card .restore-panel {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.restore-panel .field { margin-top: 12px; }
+.restore-panel > .field:first-child { margin-top: 0; }
+.restore-select-field select { width: 100%; }
+.restore-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 24px;
+  margin-top: 10px;
+}
+.restore-meta .field-hint { font-variant-numeric: tabular-nums; }
+.restore-panel .secret-field { margin-top: 12px; }
+.restore-panel .secret-input { align-items: stretch; }
+.restore-callout {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.restore-callout-title { display: block; margin-bottom: 2px; font-size: 12.5px; font-weight: 650; }
+.restore-callout p { margin: 0; color: var(--muted); }
+.restore-confirm {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 12px;
+  min-height: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.restore-confirm input[type="checkbox"] { margin-top: 2px; accent-color: var(--danger); }
+.restore-confirm span { min-width: 0; }
+.restore-confirm:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 6px; }
+.restore-panel .form-actions.settings-actionbar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top-color: var(--line);
+}
+.restore-panel .settings-actionbar > .status { flex: 1 1 100%; margin: 0; min-height: 0; }
+.restore-panel .settings-actionbar > .actionbar-buttons { margin-left: auto; }
+.restore-panel button.ghost.danger:not(:disabled) { border-color: var(--danger); font-weight: 650; }
+.restore-panel button.ghost.danger:not(:disabled):hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
 
 .diagnostics-list { display: grid; gap: 6px; margin-top: 2px; }
 .diagnostics-list p { margin: 0; font-size: 13.5px; }
@@ -1887,4 +1971,6 @@ tr.pick-row:hover td { background: var(--accent-soft); }
   .audit-forward-master { border-radius: var(--control-radius); }
   .settings-actionbar > .actionbar-buttons { width: 100%; margin-left: 0; justify-content: flex-start; }
   .settings-actionbar .actionbar-buttons .grow { flex-basis: 100%; }
+  .backup-passphrase-row { flex-wrap: wrap; }
+  .backup-passphrase-row input { flex-basis: 100%; }
 }

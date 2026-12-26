@@ -452,6 +452,24 @@ function formatStamp(value) {
   return day + " " + time;
 }
 
+// A short relative time for backup metadata: "2 hours ago", "3 days ago".
+function relativeFromNow(value) {
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "";
+  const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? "1 minute ago" : minutes + " minutes ago";
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : hours + " hours ago";
+  const days = Math.round(hours / 24);
+  if (days < 30) return days === 1 ? "1 day ago" : days + " days ago";
+  const months = Math.round(days / 30);
+  if (months < 12) return months === 1 ? "1 month ago" : months + " months ago";
+  const years = Math.round(months / 12);
+  return years === 1 ? "1 year ago" : years + " years ago";
+}
+
 async function api(path, body) {
   const options = body === undefined
     ? { method: "GET" }
@@ -2527,14 +2545,100 @@ function renderLastBackup() {
   const line = byId("backup-last");
   if (!line) return;
   const when = formatStamp(state.lastBackup || "");
-  line.textContent = when
-    ? "Last backup: " + when + "."
-    : "No backup saved yet.";
+  const relative = relativeFromNow(state.lastBackup || "");
+  const relativeLine = byId("backup-last-relative");
+  if (when) {
+    line.textContent = "Last backup: " + when;
+    line.title = relative ? when + " (" + relative + ")" : when;
+    if (relativeLine) relativeLine.textContent = relative;
+  } else {
+    line.textContent = "No backup saved yet.";
+    line.title = "";
+    if (relativeLine) relativeLine.textContent = "";
+  }
+  updateBackupPassphraseStrength();
   renderBackupPicks();
 }
 
-// The Restore pick list holds the saved backups, newest first. With none
-// saved the list is empty and Restore has nothing to do.
+// The selected restore backup drives the encryption status, passphrase field,
+// confirmation box and Restore button. A new pick clears the old answers.
+let lastRestorePick = null;
+
+function restoreBackupItem(name) {
+  return (state.backups || []).find((item) => item && item.name === name) || null;
+}
+
+function isEncryptedBackup(item) {
+  return Boolean(item && (item.encrypted || String(item.name || "").endsWith(".enc")));
+}
+
+function updateRestoreSelection() {
+  const pick = byId("backup-restore-pick");
+  if (!pick) return;
+  const name = pick.value || "";
+  const pass = byId("backup-restore-passphrase");
+  const confirm = byId("backup-restore-confirm");
+  const reveal = document.querySelector('[data-reveal="backup-restore-passphrase"]');
+  const pill = byId("backup-restore-encrypted");
+  const meta = byId("backup-restore-when");
+  const hint = byId("backup-restore-passphrase-hint");
+  const button = byId("settings-restore");
+
+  if (lastRestorePick !== null && lastRestorePick !== name) {
+    if (pass) pass.value = "";
+    if (confirm) confirm.checked = false;
+    setSecretVisibility("backup-restore-passphrase", false);
+  }
+  lastRestorePick = name;
+
+  const item = name ? restoreBackupItem(name) : null;
+  const encrypted = isEncryptedBackup(item);
+
+  if (pill) {
+    if (!item) {
+      pill.textContent = "No backup selected";
+      pill.className = "status-pill neutral";
+    } else if (encrypted) {
+      pill.textContent = "Encrypted · AES-256-GCM";
+      pill.className = "status-pill good";
+    } else {
+      pill.textContent = "Unencrypted";
+      pill.className = "status-pill warn";
+    }
+  }
+  if (meta) {
+    if (!item) {
+      meta.textContent = "";
+    } else {
+      const bits = [];
+      const when = formatStamp(item.at || "");
+      if (when) bits.push("Saved " + when);
+      const relative = relativeFromNow(item.at || "");
+      if (relative) bits.push(relative);
+      if (item.version) bits.push("version " + item.version);
+      if (item.size) bits.push(String(item.size));
+      meta.textContent = bits.join(" · ");
+    }
+  }
+  if (pass) {
+    pass.disabled = !encrypted;
+    pass.placeholder = encrypted ? "Enter restore passphrase" : (item ? "Not needed" : "Select a backup first");
+  }
+  if (hint) {
+    hint.textContent = !item
+      ? "Select an encrypted backup to enter its passphrase."
+      : encrypted
+        ? "Enter the passphrase for this encrypted backup."
+        : "Not needed: this backup is not encrypted.";
+  }
+  if (reveal) reveal.disabled = !encrypted;
+  if (confirm) confirm.disabled = !item;
+  const ready = Boolean(item && confirm && confirm.checked && (!encrypted || (pass && pass.value.trim() !== "")));
+  if (button) button.disabled = !ready;
+}
+
+// The Restore pick list holds the saved backups, newest first. With none saved
+// the list is empty and Restore has nothing to do.
 function renderBackupPicks() {
   const pick = byId("backup-restore-pick");
   if (!pick) return;
@@ -2552,14 +2656,54 @@ function renderBackupPicks() {
       const option = document.createElement("option");
       option.value = item.name;
       const when = formatStamp(item.at || "");
-      const lock = item.encrypted ? " (encrypted)" : "";
+      const lock = item.encrypted ? " (encrypted)" : " (unencrypted)";
       option.textContent = (when ? when + " — " : "") + item.name + lock;
       pick.append(option);
     }
   }
   if (keep && [...pick.options].some((o) => o.value === keep)) pick.value = keep;
-  const button = byId("settings-restore");
-  if (button) button.disabled = !pick.value;
+  if (!pick.value && pick.options.length > 0) pick.value = pick.options[0].value;
+  updateRestoreSelection();
+}
+
+function backupPassphraseStrength(value) {
+  const text = String(value || "");
+  if (text.trim() === "") {
+    return { label: "Empty passphrase — the backup will be unencrypted.", tone: "warn" };
+  }
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((re) => re.test(text)).length;
+  if (text.length < 12 || (text.length < 16 && kinds < 3)) {
+    return { label: "Weak passphrase — use 12 or more characters, or Generate.", tone: "warn" };
+  }
+  if (text.length >= 20 || (text.length >= 16 && kinds >= 3)) {
+    return { label: "Strong passphrase.", tone: "good" };
+  }
+  return { label: "Fair passphrase — 16 or more characters is stronger.", tone: "neutral" };
+}
+
+function updateBackupPassphraseStrength() {
+  const input = byId("backup-passphrase");
+  const hint = byId("backup-passphrase-strength");
+  if (!input || !hint) return;
+  const strength = backupPassphraseStrength(input.value);
+  hint.textContent = strength.label;
+  hint.className = "field-hint backup-strength " + strength.tone;
+}
+
+function generateBackupPassphrase() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = new Uint8Array(24);
+  if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    if (i > 0 && i % 4 === 0) out += "-";
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
 }
 
 function renderDiagnostics() {
@@ -2864,7 +3008,9 @@ function renderSettings() {
   webhookSecretReplacing = false;
   auditFieldsOpen = settings.auditForwardEnabled;
   setSecretVisibility("backup-passphrase", false);
+  setSecretVisibility("backup-restore-passphrase", false);
   setSecretVisibility("settings-audit-webhook-secret", false);
+  updateBackupPassphraseStrength();
   byId("audit-note").textContent = settings.auditDays > 0
     ? "kept for " + settings.auditDays + " days"
     : "kept for ever";
@@ -3883,9 +4029,29 @@ supportDialog.addEventListener("click", (event) => {
   closeSupport();
 });
 
+byId("backup-passphrase").addEventListener("input", updateBackupPassphraseStrength);
+
+byId("backup-passphrase-generate").addEventListener("click", () => {
+  const input = byId("backup-passphrase");
+  if (!input) return;
+  input.value = generateBackupPassphrase();
+  setSecretVisibility("backup-passphrase", true);
+  const hint = byId("backup-passphrase-strength");
+  if (hint) {
+    hint.textContent = "Strong passphrase generated. Copy it now — it cannot be recovered.";
+    hint.className = "field-hint backup-strength good";
+  }
+  input.focus();
+  input.select();
+});
+
+byId("backup-restore-pick").addEventListener("change", updateRestoreSelection);
+byId("backup-restore-confirm").addEventListener("change", updateRestoreSelection);
+byId("backup-restore-passphrase").addEventListener("input", updateRestoreSelection);
+
 byId("settings-backup").addEventListener("click", async () => {
   const status = byId("backup-status");
-  setStatus(status, "Copying…");
+  setStatus(status, "Creating backup…");
   try {
     const passphrase = byId("backup-passphrase").value;
     const answer = await api("/api/backup", passphrase ? { passphrase } : {});
@@ -3897,7 +4063,7 @@ byId("settings-backup").addEventListener("click", async () => {
     byId("backup-passphrase").value = "";
     setSecretVisibility("backup-passphrase", false);
     renderLastBackup();
-    setStatus(status, "Saved a copy" + (answer.encrypted ? " (encrypted)" : "") + ": " + answer.path, "good");
+    setStatus(status, "Backup created" + (answer.encrypted ? " (encrypted)" : "") + ": " + answer.path, "good");
   } catch (error) {
     setStatus(status, error.message, "bad");
   }
@@ -3906,16 +4072,28 @@ byId("settings-backup").addEventListener("click", async () => {
 byId("settings-restore").addEventListener("click", async () => {
   const status = byId("backup-restore-status");
   const pick = byId("backup-restore-pick");
+  const confirm = byId("backup-restore-confirm");
+  const button = byId("settings-restore");
   const name = pick ? pick.value : "";
   if (!name) {
     setStatus(status, "Make a backup first, then restore it here.", "bad");
     return;
   }
-  const when = formatStamp((state.backups || []).find((b) => b.name === name)?.at || "");
-  const ask = "Restore the backup from " + (when ? when + " " : "") + "(" + name + ")?\n\nThis overwrites every account, data source and setting with the backup, and signs everyone out. The config that is live now is kept as a new backup first.";
-  if (!window.confirm(ask)) return;
+  if (!confirm || !confirm.checked) {
+    setStatus(status, "Tick the confirmation box before restoring.", "bad");
+    return;
+  }
+  const item = restoreBackupItem(name);
+  const encrypted = isEncryptedBackup(item);
+  const passField = byId("backup-restore-passphrase");
+  const restorePassphrase = passField ? passField.value : "";
+  if (encrypted && restorePassphrase.trim() === "") {
+    setStatus(status, "This backup is encrypted. Enter its passphrase.", "bad");
+    return;
+  }
   setStatus(status, "Restoring…");
-  const restorePassphrase = byId("backup-restore-passphrase").value;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   try {
     await api("/api/backup/restore", restorePassphrase ? { name, passphrase: restorePassphrase } : { name });
     // The restore ends every session, this one too. The sign-in page takes
@@ -3923,6 +4101,8 @@ byId("settings-restore").addEventListener("click", async () => {
     window.location.href = "/login";
   } catch (error) {
     setStatus(status, error.message, "bad");
+    button.removeAttribute("aria-busy");
+    updateRestoreSelection();
   }
 });
 

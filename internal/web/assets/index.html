@@ -769,46 +769,74 @@
       <section class="card" id="settings-backup-card">
         <header class="card-head">
           <h3>Backup</h3>
-          <span class="hint">the config file, as it is now</span>
+          <span class="hint">Current configuration snapshot</span>
         </header>
-        <h4 class="settings-subhead">Create a backup</h4>
+        <div class="backup-meta-row" aria-live="polite">
+          <p id="backup-last" class="backup-last">No backup saved yet.</p>
+          <span id="backup-last-relative" class="hint backup-last-relative"></span>
+        </div>
         <div class="fields">
           <div class="field secret-field">
-            <label for="backup-passphrase">Backup passphrase (optional)</label>
-            <div class="secret-input">
-              <input id="backup-passphrase" type="password" name="mongoscoop-backup-passphrase" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="backup-passphrase-hint" />
+            <label for="backup-passphrase">Backup passphrase</label>
+            <div class="secret-input backup-passphrase-row">
+              <input id="backup-passphrase" type="password" name="mongoscoop-backup-passphrase" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="backup-passphrase-strength backup-passphrase-crypto" />
               <button class="reveal-toggle" type="button" data-reveal="backup-passphrase" data-label="backup passphrase" aria-label="Show backup passphrase" aria-pressed="false">Show</button>
+              <button id="backup-passphrase-generate" class="ghost" type="button" aria-label="Generate backup passphrase">Generate</button>
             </div>
-            <span id="backup-passphrase-hint" class="hint">Leave empty for an unencrypted backup. With a passphrase, the file is encrypted with AES-256-GCM and needs the same passphrase to restore.</span>
+            <span id="backup-passphrase-strength" class="field-hint backup-strength warn" role="status" aria-live="polite">Empty passphrase — the backup will be unencrypted.</span>
           </div>
+        </div>
+        <div id="backup-passphrase-crypto" class="backup-crypto">
+          <p><strong>With a passphrase:</strong> AES-256-GCM encryption with a PBKDF2-HMAC-SHA256 key (210,000 iterations). Restore needs the same passphrase.</p>
+          <p><strong>Key file:</strong> a copy of <code>secret.key</code> sits beside the backup so an unencrypted backup folder opens its saved passwords on another server. It does not replace the backup passphrase. Keep the folder private.</p>
         </div>
         <div class="form-actions settings-actionbar">
           <div class="actionbar-copy">
-            <span class="hint">The backup holds every account, data source and setting, and a copy of the key beside it, so the folder opens on another server. Keep it somewhere safe.</span>
+            <span class="hint">Includes every account, data source, setting and saved secret.</span>
           </div>
           <div class="actionbar-buttons">
-            <button id="settings-backup" class="ghost" type="button">Save a config backup</button>
+            <button id="settings-backup" class="primary" type="button">Create backup</button>
           </div>
         </div>
         <p id="backup-status" class="status" role="status" aria-live="polite"></p>
-        <p id="backup-last" class="hint form-hint"></p>
-        <div class="backup-restore-zone">
-          <h4 class="settings-subhead">Restore a backup</h4>
-          <div class="fields">
-            <label>Restore passphrase<input id="backup-restore-passphrase" type="password" autocomplete="new-password" placeholder="For an encrypted backup" /></label>
+      </section>
+
+      <section class="card restore-card" id="settings-restore-card">
+        <header class="card-head">
+          <h3>Restore a Backup</h3>
+          <span class="hint">Roll back to a saved snapshot</span>
+        </header>
+        <div class="restore-panel">
+          <div class="field restore-select-field">
+            <label for="backup-restore-pick">Backup to restore</label>
+            <select id="backup-restore-pick" aria-describedby="backup-restore-meta"></select>
           </div>
-          <div class="form-actions settings-actionbar danger-zone-bar">
-            <div class="actionbar-copy">
-              <strong class="danger-zone-title">Danger zone</strong>
-              <span class="hint">Overwrites all accounts, data sources and settings. Everyone is signed out.</span>
+          <div id="backup-restore-meta" class="restore-meta" aria-live="polite">
+            <span id="backup-restore-encrypted" class="status-pill neutral">No backup selected</span>
+            <span id="backup-restore-when" class="field-hint"></span>
+          </div>
+          <div class="field secret-field">
+            <label for="backup-restore-passphrase">Restore passphrase</label>
+            <div class="secret-input">
+              <input id="backup-restore-passphrase" type="password" name="mongoscoop-restore-passphrase" autocomplete="new-password" autocapitalize="off" spellcheck="false" disabled aria-describedby="backup-restore-passphrase-hint" />
+              <button class="reveal-toggle" type="button" data-reveal="backup-restore-passphrase" data-label="restore passphrase" aria-label="Show restore passphrase" aria-pressed="false" disabled>Show</button>
             </div>
+            <span id="backup-restore-passphrase-hint" class="field-hint">Select an encrypted backup to enter its passphrase.</span>
+          </div>
+          <div id="backup-restore-warning" class="restore-callout" role="note">
+            <strong class="restore-callout-title">Before you restore</strong>
+            <p>All accounts, data sources and settings return to the selected snapshot, and everyone is signed out. A pre-restore snapshot is saved automatically for rollback.</p>
+          </div>
+          <label class="checkbox field restore-confirm" for="backup-restore-confirm">
+            <input id="backup-restore-confirm" type="checkbox" disabled />
+            <span>I understand this replaces the current configuration and signs everyone out.</span>
+          </label>
+          <div class="form-actions settings-actionbar">
+            <p id="backup-restore-status" class="status" role="status" aria-live="polite"></p>
             <div class="actionbar-buttons">
-              <select id="backup-restore-pick" class="grow" aria-label="Backup to restore"></select>
-              <button id="settings-restore" class="ghost danger" type="button">Restore backup</button>
+              <button id="settings-restore" class="ghost danger" type="button" disabled>Restore backup</button>
             </div>
           </div>
-          <p id="backup-restore-warning" class="hint form-hint">Restoring replaces every account, data source and setting with those in the chosen backup, and signs everyone out. The config that is live now is kept as a new backup first, so the restore can be undone. Only an administrator can restore.</p>
-          <p id="backup-restore-status" class="status" role="status" aria-live="polite"></p>
         </div>
       </section>
 
