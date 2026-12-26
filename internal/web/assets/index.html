@@ -597,7 +597,6 @@
           <label>Lock minutes<input id="settings-lock" type="number" min="1" max="1440" inputmode="numeric" /><span class="field-hint">How long a lock lasts</span></label>
           <label>Company name<input id="settings-company" maxlength="60" placeholder="leave empty to show none" autocomplete="off" /></label>
           <label>Help address<input id="settings-help" maxlength="120" placeholder="e.g. it@example.com" autocomplete="off" spellcheck="false" /><span class="field-hint">Example placeholder only — enter your own help address.</span></label>
-          <label>Support URL<input id="settings-support" maxlength="300" placeholder="https://github.com/Roaphy/mongoscoop#support" autocomplete="off" spellcheck="false" inputmode="url" /><span class="field-hint">Link in the sign-in footer. Leave empty to use the default README Support link.</span></label>
         </div>
         <details class="details settings-details">
           <summary>How sign-in limits and lock tags work</summary>
@@ -605,7 +604,7 @@
             <p>A browser that sends nothing for the idle time is signed out at once; <strong>0</strong> turns that off.</p>
             <p>After the set number of wrong passwords for one account within <strong>Lock minutes</strong>, that account is locked until the window ends and then opens by itself. A computer with too many tries from one address also waits for that window; sign-in checks the computer wait first.</p>
             <p><strong>Users tags:</strong> <strong>Locked (timed)</strong> means the account is locked; hover it for the time it opens. <strong>Computer wait</strong> means the account is not locked itself, but its failed tries also made a computer wait. <strong>Unlock now</strong> releases both locks for that account. <strong>0</strong> failed sign-ins turns lockout off.</p>
-            <p>The company name is shown beside <strong>Mongo Scoop</strong> in the top bar, browser tab and sign-in page; leave it empty to show none. The help address is the contact under the Sign in button for a first sign-in or an account with no access. The support URL is the <strong>Support</strong> link in the sign-in page footer; it accepts an <strong>https://</strong> or <strong>http://</strong> link, or a <strong>mailto</strong> email address, and is hidden when external links are disabled.</p>
+            <p>The company name is shown beside <strong>Mongo Scoop</strong> in the top bar, browser tab and sign-in page; leave it empty to show none. The help address is the contact under the Sign in button for a first sign-in or an account with no access.</p>
           </div>
         </details>
       </section>

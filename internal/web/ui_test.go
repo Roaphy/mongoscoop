@@ -31,7 +31,6 @@ func TestPageServesTheNewControls(t *testing.T) {
 	for _, id := range []string{
 		`id="settings-company"`,
 		`id="settings-help"`,
-		`id="settings-support"`,
 		`id="user-form-status"`,
 		`id="user-active"`,
 		`class="checkbox active-check"`,
@@ -85,6 +84,9 @@ func TestPageServesTheNewControls(t *testing.T) {
 	}
 	if strings.Contains(page, `id="settings-site"`) {
 		t.Error("the page still has the site name box")
+	}
+	if strings.Contains(page, "settings-support") || strings.Contains(page, "Support URL") {
+		t.Error("the page still has the Support URL box")
 	}
 	// The page asks for the script and sheet by version, so a browser cannot
 	// keep the old bytes under the same name after a deploy.
@@ -391,30 +393,21 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 	}
 }
 
-// Settings has a Support URL field that loads from state and saves through the
-// settings endpoint, while leaving the default URL to the server.
-func TestSettingsOffersSupportURL(t *testing.T) {
+// Settings has no Support URL control; the sign-in footer link is fixed.
+func TestSettingsHasNoSupportURLControl(t *testing.T) {
 	handler := newServer(t, "")
 	boss := admin(t, handler)
 	page := boss.get(t, "/").Body.String()
 	script := boss.get(t, "/assets/app.js").Body.String()
 
-	for _, want := range []string{
-		`<label>Support URL<input id="settings-support" maxlength="300" placeholder="https://github.com/Roaphy/mongoscoop#support"`,
-		`Leave empty to use the default README Support link.`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the Settings page is missing %s", want)
+	for _, unwanted := range []string{"settings-support", "Support URL", "README Support link"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the Settings page still holds %s", unwanted)
 		}
 	}
-	for _, want := range []string{
-		`supportUrl: data.support_url || "",`,
-		`"settings-support"`,
-		`byId("settings-support").value = settings.supportUrl;`,
-		`support_url: byId("settings-support").value.trim(),`,
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("app.js does not hold %s", want)
+	for _, unwanted := range []string{"supportUrl", "support_url", "settings-support"} {
+		if strings.Contains(script, unwanted) {
+			t.Errorf("app.js still holds %s", unwanted)
 		}
 	}
 }

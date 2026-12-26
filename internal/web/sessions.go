@@ -505,12 +505,10 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the sign-in page is missing from this build")
 		return
 	}
-	// The administrator's company name, help address and Support link go into
-	// the page.
+	// The administrator's company name and help address go into the page.
 	s.mu.Lock()
 	company := strings.TrimSpace(s.cfg.CompanyName)
 	help := strings.TrimSpace(s.cfg.HelpEmail)
-	supportURL := strings.TrimSpace(s.cfg.SupportURL)
 	disableExternalLinks := s.cfg.DisableExternalLinks
 	s.mu.Unlock()
 	companyLine := ""
@@ -524,8 +522,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		safe := html.EscapeString(help)
 		helpLine = `First sign-in, or no access? Ask your administrator: <a href="mailto:` + safe + `">` + safe + `</a>`
 	}
-	supportURL = effectiveSupportURL(supportURL)
-	supportLine := loginSupportLine(supportURL, disableExternalLinks)
+	supportLine := loginSupportLine(config.DefaultSupportURL, disableExternalLinks)
 	page = []byte(strings.ReplaceAll(string(page), "{{company}}", companyLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{help}}", helpLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{support}}", supportLine))
@@ -534,18 +531,8 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Write(page)
 }
 
-// effectiveSupportURL returns the configured Support URL, or the default README
-// Support link when the setting is empty.
-func effectiveSupportURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return config.DefaultSupportURL
-	}
-	return raw
-}
-
-// loginSupportLine renders the footer Support link. External web links open
-// in a new tab without an opener or referrer; air-gapped builds get no link.
+// loginSupportLine renders the fixed footer Support link. External web links
+// open in a new tab without an opener or referrer; air-gapped builds get no link.
 func loginSupportLine(raw string, disabled bool) string {
 	if disabled {
 		return ""

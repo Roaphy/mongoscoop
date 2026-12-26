@@ -206,9 +206,8 @@ Settings changed in the admin page are stored in `config.json`. Common keys incl
 | `tls_cert`, `tls_key` | PEM certificate chain and private key for built-in HTTPS; set both or neither. |
 | `ops_addr` | Loopback address for the separate health and metrics listener. |
 | `mongosh_bin` | Path to `mongosh` when it is not on `PATH`. |
-| `support_url` | URL for the sign-in page Support link: `https://`, `http://` or `mailto:`. Defaults to the repository Support section. |
 | `exports.streaming` | Enable the bounded streaming export path for large runs. |
-| `disable_external_links` | Remove external links from the UI for air-gapped builds. |
+| `disable_external_links` | Hide external links, including the sign-in footer Support link, for air-gapped builds. |
 
 Use built-in HTTPS by setting `tls_cert` and `tls_key` to PEM files readable only by the service account, or keep `bind` on loopback and place mongoscoop behind an authenticated TLS reverse proxy. If remote users need direct access, restrict `bind` to a private interface, allow only trusted networks in your firewall, and use TLS. Never expose the UI or operations listener as an unauthenticated public route.
 
@@ -260,7 +259,7 @@ When a run or connection test fails, the page shows a short message and a **Tech
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. Report security problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability). For commercial or consulting support, contact the maintainers through the repository. Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads in a public issue.
 
-The sign-in page footer shows a **Support** link. It opens [the Support section](https://github.com/Roaphy/mongoscoop#support) by default. An administrator can change it under **Settings** → **Support URL**, or set `support_url` in `config.json`, to an `https://`, `http://` or `mailto:` destination. Leave the field empty to use the default. In air-gapped builds, set `disable_external_links` to `true` to hide the Support link and block mailto links.
+The sign-in page footer shows a fixed **Support** link that opens [the Support section](https://github.com/Roaphy/mongoscoop#support). It cannot be changed in Settings or in `config.json`. In air-gapped builds, set `disable_external_links` to `true` to hide the Support link and block mailto links.
 
 Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Authors](AUTHORS), [License](LICENSE), [Notice](NOTICE) and [Release notes template](packaging/release-notes.md).
 

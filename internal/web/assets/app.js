@@ -650,7 +650,6 @@ async function loadState(connectionId, scriptId) {
     maxPerUser: Number.isFinite(data.max_per_user) && data.max_per_user > 0 ? data.max_per_user : 1,
     companyName: data.company_name || "",
     helpEmail: data.help_email || "",
-    supportUrl: data.support_url || "",
     disableExternalLinks: Boolean(data.disable_external_links),
     weekStart: ["monday", "sunday", "saturday"].includes(data.week_start) ? data.week_start : "monday"
   };
@@ -2744,7 +2743,7 @@ let auditFieldsOpen = false;
 let webhookSecretReplacing = false;
 
 const SETTINGS_VALUE_IDS = [
-  "settings-idle", "settings-attempts", "settings-lock", "settings-company", "settings-help", "settings-support",
+  "settings-idle", "settings-attempts", "settings-lock", "settings-company", "settings-help",
   "settings-keep", "settings-runs", "settings-preview", "settings-maxrows", "settings-audit",
   "settings-week-start",
   "settings-audit-forward", "settings-audit-syslog", "settings-audit-syslog-tls",
@@ -2984,7 +2983,6 @@ function renderSettings() {
   byId("settings-lock").value = String(settings.signinLockMinutes || 15);
   byId("settings-company").value = settings.companyName;
   byId("settings-help").value = settings.helpEmail;
-  byId("settings-support").value = settings.supportUrl;
   byId("settings-keep").value = String(settings.keepDays);
   byId("settings-runs").value = String(settings.keepRuns);
   byId("settings-preview").value = String(settings.previewRows);
@@ -3938,7 +3936,6 @@ byId("settings-save").addEventListener("click", async () => {
       audit_days: audit,
       company_name: byId("settings-company").value.trim(),
       help_email: byId("settings-help").value.trim(),
-      support_url: byId("settings-support").value.trim(),
       week_start: byId("settings-week-start").value,
       audit_forward_enabled: byId("settings-audit-forward").checked,
       audit_syslog_addr: byId("settings-audit-syslog").value.trim(),
