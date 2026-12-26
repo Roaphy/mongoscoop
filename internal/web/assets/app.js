@@ -64,7 +64,7 @@ const editing = { connectionId: "", scriptId: "", username: "", group: "" };
 
 const byId = (id) => document.getElementById(id);
 
-const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";
+const SUPPORT_EMAIL = "moustafa.hassan300@gmail.com";
 const SUPPORT_SUBJECT = "[MongoScoop Support]";
 let supportReturnFocus = null;
 let supportPointerDownTarget = null;

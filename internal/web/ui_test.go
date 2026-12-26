@@ -893,7 +893,7 @@ func TestActivitySupportAndAirGapUI(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";`,
+		`const SUPPORT_EMAIL = "moustafa.hassan300@gmail.com";`,
 		`const SUPPORT_SUBJECT = "[MongoScoop Support]";`,
 		`function supportOneLine(value, max) {`,
 		`.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ")`,
@@ -1020,7 +1020,7 @@ func TestSupportModalUXAndAirGapUI(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`const SUPPORT_EMAIL = "ahmedhabeeb556@gmail.com";`,
+		`const SUPPORT_EMAIL = "moustafa.hassan300@gmail.com";`,
 		`const SUPPORT_SUBJECT = "[MongoScoop Support]";`,
 		`function supportOneLine(value, max) {`,
 		`.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ")`,

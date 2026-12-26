@@ -438,7 +438,7 @@ When a run or a connection test fails, the page shows a short title and a "what 
 
 mongoscoop is created and maintained by Ahmed Habeeb ([@Habeeb556](https://github.com/Habeeb556)).
 
-For installation, upgrade, Kubernetes, TLS, custom integration or SLA support, email `ahmedhabeeb556@gmail.com` with the subject `[MongoScoop Support]`. Paid work is agreed in writing before it starts.
+For installation, upgrade, Kubernetes, TLS, custom integration or SLA support, email `moustafa.hassan300@gmail.com` with the subject `[MongoScoop Support]`. Paid work is agreed in writing before it starts.
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. Report security problems privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability). Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads by email or in an issue.
 

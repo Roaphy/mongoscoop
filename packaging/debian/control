@@ -1,7 +1,7 @@
 Package: mongoscoop
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: Ahmed Habeeb <ahmedhabeeb556@gmail.com>
+Maintainer: Ahmed Habeeb <moustafa.hassan300@gmail.com>
 Installed-Size: @INSTALLED_SIZE@
 Depends: adduser
 Suggests: mongodb-mongosh
