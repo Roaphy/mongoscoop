@@ -90,13 +90,13 @@ docker run -d --name mongoscoop -p 127.0.0.1:8787:8787 \
   ghcr.io/roaphy/mongoscoop:latest
 ```
 
-The image seeds its writable config from `/etc/mongoscoop/config.json` on first start. The example at `deploy/container-config.json` listens on `0.0.0.0:8787` inside the container, so publish it on loopback only (`-p 127.0.0.1:8787:8787`) or put it behind an authenticating TLS proxy. For a local build: `docker build -t mongoscoop .`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop:<tag> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+The image seeds its writable config from `/etc/mongoscoop/config.json` on first start. The example at `deploy/container-config.json` listens on `0.0.0.0:8787` inside the container, so publish it on loopback only (`-p 127.0.0.1:8787:8787`) or put it behind an authenticating TLS proxy. For a local build: `docker build -t mongoscoop .`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop:<tag> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`. Use Cosign v3.1.7 or later. Releases after 3.2.2 use the Cosign v3 bundle format and OCI 1.1 referrers; older releases through 3.2.2 verify with the same command.
 
 ### Kubernetes
 
 `deploy/kubernetes` has a Deployment, Service, ConfigMap, Secret, PVC and kustomization. Both images are pinned by full digest (no mutable tag): the busybox init image and the mongoscoop image. The ConfigMap seeds `/etc/mongoscoop/config.json`; a non-root init container copies it to the writable data folder. The Secret is projected into private files with mode 0600 inside the pod, and the container reads the login and metrics tokens through `MONGOSCOOP_TOKEN_FILE` and `MONGOSCOOP_METRICS_TOKEN_FILE`. Replace the placeholder values in `secret.yaml` first:
 
-Each release attaches `container-image.txt` to the GitHub release with `MONGOSCOOP_VERSION` and `MONGOSCOOP_IMAGE` (the exact multi-arch digest). To update the manifest, replace the `image:` line in `deploy/kubernetes/deployment.yaml` with that `MONGOSCOOP_IMAGE` value; the test suite rejects any mutable tag in `deploy/kubernetes`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop@<digest> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+Each release attaches `container-image.txt` to the GitHub release with `MONGOSCOOP_VERSION` and `MONGOSCOOP_IMAGE` (the exact multi-arch digest). To update the manifest, replace the `image:` line in `deploy/kubernetes/deployment.yaml` with that `MONGOSCOOP_IMAGE` value; the test suite rejects any mutable tag in `deploy/kubernetes`. Verify the signature with `cosign verify ghcr.io/roaphy/mongoscoop@<digest> --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`. Use Cosign v3.1.7 or later.
 
 ```bash
 kubectl apply -k deploy/kubernetes
@@ -148,7 +148,7 @@ gh attestation verify ./mongoscoop-3.2.2-1.el9.x86_64.rpm --repo Roaphy/mongosco
 gh attestation verify ./mongoscoop_3.2.2_amd64.deb --repo Roaphy/mongoscoop
 ```
 
-Use the file names that you downloaded. Each release file also has a keyless cosign signature bundle (`<file>.bundle`) from the same workflow; verify it with:
+Use the file names that you downloaded. Each release file also has a keyless cosign signature bundle (`<file>.bundle`) from the same workflow. Use Cosign v3.1.7 or later to verify it. Releases after 3.2.2 use the new protobuf bundle format; bundles from older releases through 3.2.2 use the legacy format and verify with the same command. With Cosign v2.6.6, add `--new-bundle-format` to verify a new bundle, and add `--experimental-oci11` too for an image. For example:
 
 ```bash
 cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle \
