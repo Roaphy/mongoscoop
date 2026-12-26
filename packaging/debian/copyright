@@ -3,7 +3,7 @@ Upstream-Name: mongoscoop
 Source: https://github.com/Roaphy/mongoscoop
 
 Files: *
-Copyright: 2026 Roaphy
+Copyright: 2026 Ahmed Habeeb
 License: Apache-2.0
  The complete text of the Apache License 2.0 is in
  /usr/share/common-licenses/Apache-2.0 on Debian systems and in

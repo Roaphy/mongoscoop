@@ -7,7 +7,7 @@ This page lists the security safeguards and repository controls for mongoscoop. 
 Report vulnerabilities privately through GitHub private vulnerability reporting:
 https://github.com/Roaphy/mongoscoop/security/advisories/new
 
-Do not disclose a vulnerability in a public issue, discussion or pull request. Do not include live secrets, passwords, tokens, private keys, connection strings, customer data or real exploit payloads. Use a minimal description with the affected version, impact and reproduction steps that use dummy values. The maintainer aims to answer within 7 days and to agree on a disclosure date within 30 days.
+Do not disclose a vulnerability in a public issue, discussion or pull request. Do not include live secrets, passwords, tokens, private keys, connection strings, customer data or real exploit payloads. Use a minimal description with the affected version, impact and reproduction steps that use dummy values. The maintainer, Ahmed Habeeb ([@Habeeb556](https://github.com/Habeeb556)), aims to answer within 7 days and to agree on a disclosure date within 30 days.
 
 ## Supported versions
 
