@@ -371,3 +371,52 @@ func TestDisableExternalLinksDefaultsAndSave(t *testing.T) {
 		t.Errorf("the saved file does not carry disable_external_links: %s", raw)
 	}
 }
+
+// The sign-in footer Support link opens the README Support section by default.
+// An old config without support_url keeps that default, and a custom value
+// survives a save and load.
+func TestSupportURLDefaultsAndSave(t *testing.T) {
+	if Default().SupportURL != DefaultSupportURL {
+		t.Fatalf("Default().SupportURL = %q, want %q", Default().SupportURL, DefaultSupportURL)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.SupportURL != DefaultSupportURL {
+		t.Errorf("an old config without support_url = %q, want the default", old.SupportURL)
+	}
+	old.SupportURL = "  https://support.example.com/mongo  "
+	if err := old.Save(); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.SupportURL != "https://support.example.com/mongo" {
+		t.Errorf("saved support_url = %q, want the trimmed custom URL", back.SupportURL)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"support_url": "https://support.example.com/mongo"`) {
+		t.Errorf("the saved file does not carry support_url: %s", raw)
+	}
+	back.SupportURL = "   "
+	if err := back.Save(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SupportURL != DefaultSupportURL {
+		t.Errorf("empty support_url = %q, want the default", again.SupportURL)
+	}
+}

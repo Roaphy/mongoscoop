@@ -31,6 +31,7 @@ func TestPageServesTheNewControls(t *testing.T) {
 	for _, id := range []string{
 		`id="settings-company"`,
 		`id="settings-help"`,
+		`id="settings-support"`,
 		`id="user-form-status"`,
 		`id="user-active"`,
 		`class="checkbox active-check"`,
@@ -383,6 +384,34 @@ func TestSettingsOfferRunTimeoutAndSavePlacement(t *testing.T) {
 		"retryDisabled: Boolean(data.retry_disabled),",
 		`byId("settings-retry").checked = !settings.retryDisabled;`,
 		`retry_disabled: !byId("settings-retry").checked,`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js does not hold %s", want)
+		}
+	}
+}
+
+// Settings has a Support URL field that loads from state and saves through the
+// settings endpoint, while leaving the default URL to the server.
+func TestSettingsOffersSupportURL(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	page := boss.get(t, "/").Body.String()
+	script := boss.get(t, "/assets/app.js").Body.String()
+
+	for _, want := range []string{
+		`<label>Support URL<input id="settings-support" maxlength="300" placeholder="https://github.com/Roaphy/mongoscoop#support"`,
+		`Leave empty to use the default README Support link.`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Settings page is missing %s", want)
+		}
+	}
+	for _, want := range []string{
+		`supportUrl: data.support_url || "",`,
+		`"settings-support"`,
+		`byId("settings-support").value = settings.supportUrl;`,
+		`support_url: byId("settings-support").value.trim(),`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)

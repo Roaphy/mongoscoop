@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -504,10 +505,13 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the sign-in page is missing from this build")
 		return
 	}
-	// The administrator's company name and help address go into the page.
+	// The administrator's company name, help address and Support link go into
+	// the page.
 	s.mu.Lock()
 	company := strings.TrimSpace(s.cfg.CompanyName)
 	help := strings.TrimSpace(s.cfg.HelpEmail)
+	supportURL := strings.TrimSpace(s.cfg.SupportURL)
+	disableExternalLinks := s.cfg.DisableExternalLinks
 	s.mu.Unlock()
 	companyLine := ""
 	if company != "" {
@@ -520,11 +524,75 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		safe := html.EscapeString(help)
 		helpLine = `First sign-in, or no access? Ask your administrator: <a href="mailto:` + safe + `">` + safe + `</a>`
 	}
+	supportURL = effectiveSupportURL(supportURL)
+	supportLine := loginSupportLine(supportURL, disableExternalLinks)
 	page = []byte(strings.ReplaceAll(string(page), "{{company}}", companyLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{help}}", helpLine))
+	page = []byte(strings.ReplaceAll(string(page), "{{support}}", supportLine))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(page)
+}
+
+// effectiveSupportURL returns the configured Support URL, or the default README
+// Support link when the setting is empty.
+func effectiveSupportURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return config.DefaultSupportURL
+	}
+	return raw
+}
+
+// loginSupportLine renders the footer Support link. External web links open
+// in a new tab without an opener or referrer; air-gapped builds get no link.
+func loginSupportLine(raw string, disabled bool) string {
+	if disabled {
+		return ""
+	}
+	href, external, ok := safeSupportURL(raw)
+	if !ok {
+		return ""
+	}
+	attrs := ""
+	if external {
+		attrs = ` target="_blank" rel="noopener noreferrer"`
+	}
+	return `<span class="footer-entry" id="login-support-entry"><span class="dot" aria-hidden="true">&middot;</span><a class="footer-link" id="login-support" href="` +
+		html.EscapeString(href) + `"` + attrs + `>Support</a></span>`
+}
+
+// safeSupportURL accepts only an absolute http(s) link or a mailto address.
+// That keeps script schemes, URL credentials and control characters out of the
+// sign-in footer. The external result says whether the link leaves the site.
+func safeSupportURL(raw string) (href string, external bool, ok bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 300 {
+		return "", false, false
+	}
+	for _, r := range raw {
+		if r <= 0x20 || r == 0x7f {
+			return "", false, false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil {
+		return "", false, false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https", "http":
+		if u.Host == "" {
+			return "", false, false
+		}
+		return raw, true, true
+	case "mailto":
+		if u.Opaque == "" || !validHelpEmail(u.Opaque) {
+			return "", false, false
+		}
+		return raw, false, true
+	default:
+		return "", false, false
+	}
 }
 
 func (s *Server) findUser(username string) (config.User, bool) {
