@@ -14,29 +14,32 @@
 
 name: security scans
 
-# Non-blocking Go security checks: govulncheck, container image scan and
-# RPM/DEB package scan. The shared logic lives in Roaphy/.github. Results are
-# uploaded to GitHub Code Scanning as SARIF and never block a pull request.
+# Non-blocking RPM and DEB package scans with Trivy. The shared logic lives in
+# Roaphy/.github. Results are uploaded to GitHub Code Scanning as SARIF and
+# never block a pull request. Container image, deployment (IaC), OSV-Scanner
+# and Scorecard scans run in security.yml through reusable-security.yml;
+# govulncheck runs in tests.yml through reusable-go.yml.
 on:
   pull_request:
   schedule:
     - cron: '45 6 * * 1'
   workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   go-security:
     name: Go security scans
-    # Pinned to the Roaphy/.github main commit with the DEB scan image fix.
+    # Pinned to the Roaphy/.github main commit with the reusable workflow set.
     # Bump this SHA when the shared workflow changes.
-    uses: Roaphy/.github/.github/workflows/go-security.yml@84f60640026f3d7999253583c3b575c7cd8d04bf
+    uses: Roaphy/.github/.github/workflows/go-security.yml@c4e45b77d01b3787fb97b35627b4a31f52472d1e
     permissions:
       contents: read
       security-events: write
     with:
-      govulncheck: true
-      scan_container: true
+      govulncheck: false
+      scan_container: false
       scan_packages: true
       rpm_build_command: |
         set -eux

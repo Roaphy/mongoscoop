@@ -1,0 +1,39 @@
+# Copyright 2026 Ahmed Habeeb
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: security
+
+# Shared Roaphy security scans: OpenSSF Scorecard (default-branch push,
+# schedule and manual runs only), OSV-Scanner (PR diff scan on pull_request,
+# full scan on other events), and Trivy scans for the container image
+# (Dockerfile) and deployment manifests (deploy/). CodeQL runs in codeql.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '45 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    uses: Roaphy/.github/.github/workflows/reusable-security.yml@c4e45b77d01b3787fb97b35627b4a31f52472d1e
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      security-events: write

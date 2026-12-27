@@ -61,7 +61,7 @@ mongoscoop is a read-only query and export tool with a small surface:
 
 ## Automated checks and repository controls
 
-- **Continuous checks.** CI runs formatting, vet, unit and handler tests, live MongoDB and `mongosh` tests, read-only guard tests, package install checks, container builds, CodeQL, OSV-Scanner, OpenSSF Scorecard and dependency updates. Local checks run with `bash test/check.sh`.
+- **Continuous checks.** CI calls the shared Roaphy reusable workflows, pinned to a full 40-character commit SHA: `reusable-go.yml` (gofmt, go vet, go test -race, golangci-lint v2 and govulncheck), `reusable-security.yml` (OpenSSF Scorecard, OSV-Scanner, and Trivy container and deployment scans), and `go-security.yml` (Trivy RPM and DEB package scans). It also runs CodeQL, the live MongoDB and `mongosh` tests, read-only guard tests, package install checks, container builds, dependency updates and the Roaphy Gate. Local checks run with `bash test/check.sh`.
 - **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. See [Verifying a release](#verifying-a-release).
 - **Repository protections.** Pull requests require review, code owner approval, resolved conversations and required checks. Dependabot, secret scanning and push protection, private vulnerability reporting and code scanning are enabled. `.github/CODEOWNERS` is the source of truth for path ownership.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability.
