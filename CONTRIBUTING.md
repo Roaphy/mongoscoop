@@ -29,10 +29,15 @@ Before opening a new issue:
    bash test/check.sh
    ```
    At minimum, run `gofmt`, `go vet ./...`, `go test ./...` and the JavaScript syntax check used by the project.
-5. Commit with a clear message and sign off with `git commit -s`, which certifies the Developer Certificate of Origin 1.1.
+5. Commit with a clear message that follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) and sign off with `git commit -s`, which certifies the Developer Certificate of Origin 1.1.
 6. Open a pull request that explains what changed, why and how it was tested. Link the issue it fixes.
 7. Wait for required checks and approvals. Do not merge with failed required checks.
 8. Keep the branch up to date with `main`. Use squash merge unless a maintainer asks for another allowed method.
+
+## Continuous checks and the Roaphy Gate
+
+- CI calls the shared Roaphy workflows from `Roaphy/.github`, pinned to a full 40-character commit SHA: `reusable-go.yml` (gofmt, go vet, go test -race, golangci-lint v2 with `.golangci.yml`, and govulncheck), `reusable-security.yml` (OpenSSF Scorecard, OSV-Scanner, and container/deployment Trivy scans), `go-security.yml` (RPM and DEB package Trivy scans), and `reusable-roaphy-gate.yml`.
+- The Roaphy Gate checks required files, workflow pinning and permissions, tracked scratch files, and README links and badges. It runs on pull requests and pushes to `main`. While the migrated checks settle on the Incubating tier, the Gate runs with `strict: false` until live runs pass on `main`.
 
 ## Ownership and review
 
