@@ -62,9 +62,30 @@ mongoscoop is a read-only query and export tool with a small surface:
 ## Automated checks and repository controls
 
 - **Continuous checks.** CI runs formatting, vet, unit and handler tests, live MongoDB and `mongosh` tests, read-only guard tests, package install checks, container builds, CodeQL, OSV-Scanner, OpenSSF Scorecard and dependency updates. Local checks run with `bash test/check.sh`.
-- **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. Release verification commands are in [Verify a release](README.md#verify-a-release). With Cosign v2.6.6, add `--new-bundle-format` for a blob bundle and `--experimental-oci11` for an image. Releases after 3.2.2 use the Cosign v3 bundle format and OCI 1.1 referrers; older bundles through 3.2.2 use the legacy format and verify with the same command.
+- **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. See [Verifying a release](#verifying-a-release).
 - **Repository protections.** Pull requests require review, code owner approval, resolved conversations and required checks. Dependabot, secret scanning and push protection, private vulnerability reporting and code scanning are enabled. `.github/CODEOWNERS` is the source of truth for path ownership.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability.
+
+### Verifying a release
+
+Release artifacts include signed build provenance attestations and keyless cosign signatures. Use the file name you downloaded:
+
+```bash
+gh attestation verify ./mongoscoop --repo Roaphy/mongoscoop
+cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle \
+  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+For a container image, verify the digest:
+
+```bash
+cosign verify ghcr.io/roaphy/mongoscoop@<digest> \
+  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+With Cosign v2.6.6, add `--new-bundle-format` for a blob bundle and `--experimental-oci11` for an image. Releases after 3.2.2 use the Cosign v3 bundle format and OCI 1.1 referrers; older bundles through 3.2.2 use the legacy format and verify with the same command. These checks show where and how a file was built. They do not prove that the software has no bugs.
 
 ## Deployment guidance
 

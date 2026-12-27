@@ -5,14 +5,13 @@
 [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml)
 [![OSV-Scanner](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
+[![OpenSSF Scorecard](https://github.com/Roaphy/mongoscoop/actions/workflows/scorecard.yml/badge.svg)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Contents**
 
 - [Overview](#overview)
 - [Install and upgrade](#install-and-upgrade)
-- [Verify a release](#verify-a-release)
 - [Use mongoscoop](#use-mongoscoop)
 - [Configuration and command line](#configuration-and-command-line)
 - [Security and support](#security-and-support)
@@ -92,27 +91,6 @@ mongoscoop --version
 
 Config, accounts, data sources and history stay in the data folder. To roll back, install the older package the same way.
 
-## Verify a release
-
-Release artifacts include signed build provenance attestations and keyless cosign signatures. Use the file name you downloaded:
-
-```bash
-gh attestation verify ./mongoscoop --repo Roaphy/mongoscoop
-cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle \
-  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
-For a container image, verify the digest:
-
-```bash
-cosign verify ghcr.io/roaphy/mongoscoop@<digest> \
-  --certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
-Cosign version flags and bundle format notes are in [SECURITY.md](SECURITY.md#automated-checks-and-repository-controls). These checks show where and how a file was built. They do not prove that the software has no bugs.
-
 ## Use mongoscoop
 
 ### First sign-in
@@ -168,7 +146,7 @@ emit(rows);
 
 A cursor (`emit(db.orders.find({}))`) and `emitRow({...})` also work. Choose **Excel file (.xlsx)** or **CSV file (.csv)** above **Run and make the file**. The page previews the first rows; **Download** gives all rows in the chosen format. Nested documents become dotted columns, `ObjectId` values are hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
 
-Runs continue on the server when the page closes or an idle session ends. **History** keeps recent runs with their files, and owners or administrators can cancel queued or running jobs. **Schedule run** queues a script for later. Limits for workers, queue size, timeouts, retries, row counts, preview rows and history retention are set under **Settings**. An optional bounded streaming export path is available with `exports.streaming` in `config.json` for large exports.
+Runs continue on the server when the page closes or an idle session ends. **History** keeps recent runs with their files, and owners or administrators can cancel queued or running jobs. **Schedule run** queues a script for later. Limits for workers, queue size, timeouts, retries, row counts, preview rows and history retention are set under **Settings**.
 
 ![The Shape card after Read shape: collection diagram, definition, fields with example values, search builder and generated query](docs/mongoscoop-shape.png)
 
@@ -191,7 +169,7 @@ Settings changed in the admin page are stored in `config.json`. Common keys incl
 | `ops_addr` | Loopback address for the separate health and metrics listener. |
 | `mongosh_bin` | Path to `mongosh` when it is not on `PATH`. |
 | `exports.streaming` | Enable the bounded streaming export path for large runs. |
-| `disable_external_links` | Hide external links, including the fixed Support link on the sign-in page, for air-gapped builds. |
+| `disable_external_links` | Hide external links, including the Support link on the sign-in page, for air-gapped builds. |
 
 For TLS, network and monitoring rules, see [SECURITY.md](SECURITY.md#deployment-guidance). Health probes (`/healthz`, `/readyz`) and Prometheus metrics (`/metrics`) are served only by the separate loopback listener; see [SECURITY.md](SECURITY.md#operations-and-monitoring).
 
@@ -208,7 +186,7 @@ mongoscoop audit verify --config <path-to-config>
 
 ## Security and support
 
-Security is documented in [SECURITY.md](SECURITY.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability); do not open a public issue. Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. For commercial or consulting support, contact the maintainers through the repository. Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads in a public issue.
+Security is documented in [SECURITY.md](SECURITY.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability); do not open a public issue.
 
 ### Troubleshooting
 
@@ -226,6 +204,6 @@ When a run or connection test fails, the page shows a short message and a **Tech
 
 ### Support
 
-The sign-in page footer shows a fixed **Support** link that opens this section. It cannot be changed in Settings or in `config.json`.
+Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. For commercial or consulting support, contact the maintainers through the repository. Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads in a public issue.
 
-Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Authors](AUTHORS), [License](LICENSE), [Notice](NOTICE) and [Release notes template](packaging/release-notes.md).
+Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Authors](AUTHORS), [License](LICENSE) and [Notice](NOTICE).

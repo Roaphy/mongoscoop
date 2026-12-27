@@ -115,25 +115,24 @@ func TestCosignV3TestWorkflow(t *testing.T) {
 }
 
 func TestDocsDescribeCosignV3Verification(t *testing.T) {
+	// Release verification is maintainer and operator material, so it lives
+	// in SECURITY.md; the README stays focused on end users.
 	readme := repoFile(t, "README.md")
+	if strings.Contains(readme, "cosign verify") {
+		t.Error("README.md still repeats the release verification commands")
+	}
+	security := repoFile(t, "SECURITY.md")
 	for _, want := range []string{
 		"cosign verify ghcr.io/roaphy/mongoscoop@<digest>",
 		"cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle",
 		"--certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/'",
 		"--certificate-oidc-issuer https://token.actions.githubusercontent.com",
-		"SECURITY.md#automated-checks-and-repository-controls",
-	} {
-		if !strings.Contains(readme, want) {
-			t.Errorf("README.md is missing %q", want)
-		}
-	}
-	security := repoFile(t, "SECURITY.md")
-	for _, want := range []string{
 		"Cosign v3.1.7",
 		"cosign-v3-test.yml",
 		"cosign-v3-test",
 		"--new-bundle-format",
 		"--experimental-oci11",
+		"#verifying-a-release",
 	} {
 		if !strings.Contains(security, want) {
 			t.Errorf("SECURITY.md is missing %q", want)
