@@ -2,11 +2,7 @@
 
 *scoop the data out, hand it over.*
 
-[![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml)
-[![CodeQL](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml)
-[![OSV-Scanner](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml)
-[![OpenSSF Scorecard](https://github.com/Roaphy/mongoscoop/actions/workflows/scorecard.yml/badge.svg)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![release](https://img.shields.io/github/v/release/Roaphy/mongoscoop)](https://github.com/Roaphy/mongoscoop/releases/latest) [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
 
 **Contents**
 
