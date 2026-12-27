@@ -117,14 +117,11 @@ func TestCosignV3TestWorkflow(t *testing.T) {
 func TestDocsDescribeCosignV3Verification(t *testing.T) {
 	readme := repoFile(t, "README.md")
 	for _, want := range []string{
-		"Cosign v3.1.7",
-		"cosign verify ghcr.io/roaphy/mongoscoop:<tag>",
 		"cosign verify ghcr.io/roaphy/mongoscoop@<digest>",
 		"cosign verify-blob ./mongoscoop --bundle ./mongoscoop.bundle",
 		"--certificate-identity-regexp 'https://github.com/Roaphy/mongoscoop/'",
 		"--certificate-oidc-issuer https://token.actions.githubusercontent.com",
-		"--new-bundle-format",
-		"--experimental-oci11",
+		"SECURITY.md#automated-checks-and-repository-controls",
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README.md is missing %q", want)
@@ -135,6 +132,8 @@ func TestDocsDescribeCosignV3Verification(t *testing.T) {
 		"Cosign v3.1.7",
 		"cosign-v3-test.yml",
 		"cosign-v3-test",
+		"--new-bundle-format",
+		"--experimental-oci11",
 	} {
 		if !strings.Contains(security, want) {
 			t.Errorf("SECURITY.md is missing %q", want)
