@@ -54,7 +54,7 @@ chmod +x ./mongoscoop
 ./mongoscoop --open=false
 ```
 
-It listens on loopback port `8787` by default and keeps its config in `~/.config/mongoscoop` unless `MONGOSCOOP_HOME` is set. Run `mongoscoop --help` for all options.
+It keeps its config in `~/.config/mongoscoop` unless `MONGOSCOOP_HOME` is set. Run `mongoscoop --help` for all options.
 
 ### Containers and Kubernetes
 
@@ -91,7 +91,7 @@ Config, accounts, data sources and history stay in the data folder. To roll back
 
 ### First sign-in
 
-Open `http://<host>:<port>/` (by default `127.0.0.1:8787`). Sign in with the initial `admin` account and set a new password before using the page. A new password needs at least 12 characters, with a letter and a digit or symbol. Sessions live in memory, so a restart signs everyone out.
+Open `http://<host>:<port>/`. Sign in with the initial `admin` account and set a new password before using the page. A new password needs at least 12 characters, with a letter and a digit or symbol. Sessions live in memory, so a restart signs everyone out.
 
 Forgot the administrator password? Reset it on the server and restart the service:
 
@@ -108,7 +108,7 @@ An administrator adds a source under **Data sources** → **New data source**. E
 mongodb://<user>:<password>@<host>:<port>/<database>?authSource=admin
 ```
 
-Replica sets, `mongodb+srv://` strings and TLS options are supported. **Test** checks the connection, **Databases** lists what the login can reach, and **Save** stores the source. Use the **Groups** checkboxes to choose who can use it; an empty selection limits it to administrators.
+TLS options are supported. **Test** checks the connection, **Databases** lists what the login can reach, and **Save** stores the source. Use the **Groups** checkboxes to choose who can use it; an empty selection limits it to administrators.
 
 Use a read-only MongoDB login. The script guard blocks writes, but a login without write rights is a stronger boundary:
 
@@ -125,7 +125,7 @@ db.getSiblingDB("<auth-db>").createUser({
 
 Never give the export login `readWrite`, `dbAdmin` or `root`. Use `readAnyDatabase` instead of `read` when one login must export from several databases.
 
-**SSH jump host (optional).** Enter the bastion host, port, user and authentication (password or private key). Host-key verification is always required with a `known_hosts` file or pinned fingerprint; skipping verification is not supported. SSH needs `mongosh` 1.1.8 or newer and does not support `mongodb+srv://`. Keep the private key file private (`chmod 600`). See [SECURITY.md](SECURITY.md#passwords-and-sessions) for credential handling.
+**SSH jump host (optional).** Enter the bastion host, port, user and authentication (password or private key). Host-key verification is always required with a `known_hosts` file or pinned fingerprint; skipping verification is not supported. SSH needs `mongosh` 1.1.8 or newer and does not support `mongodb+srv://`. Keep the private key file private (`chmod 600`). For credential handling, see [Passwords and sessions](SECURITY.md#passwords-and-sessions).
 
 ### Run and export
 
@@ -142,7 +142,7 @@ emit(rows);
 
 A cursor (`emit(db.orders.find({}))`) and `emitRow({...})` also work. Choose **Excel file (.xlsx)** or **CSV file (.csv)** above **Run and make the file**. The page previews the first rows; **Download** gives all rows in the chosen format. Nested documents become dotted columns, `ObjectId` values are hex, dates are ISO 8601 UTC, and arrays stay JSON in one cell.
 
-Runs continue on the server when the page closes or an idle session ends. **History** keeps recent runs with their files, and owners or administrators can cancel queued or running jobs. **Schedule run** queues a script for later. Limits for workers, queue size, timeouts, retries, row counts, preview rows and history retention are set under **Settings**.
+Runs continue on the server when the page closes or an idle session ends. Owners or administrators can cancel queued or running jobs. **Schedule run** queues a script for later. Limits for workers, queue size, timeouts, retries, row counts, preview rows and history retention are set under **Settings**.
 
 ![The Shape card after Read shape: collection diagram, definition, fields with example values, search builder and generated query](docs/mongoscoop-shape.png)
 
@@ -160,40 +160,39 @@ Settings changed in the admin page are stored in `config.json`. Common keys incl
 
 | Key | Purpose |
 | --- | --- |
-| `bind`, `port` | UI listen address and port; loopback by default. |
+| `bind`, `port` | UI listen address and port; `127.0.0.1:8787` by default. |
 | `tls_cert`, `tls_key` | PEM certificate chain and private key for built-in HTTPS; set both or neither. |
 | `ops_addr` | Loopback address for the separate health and metrics listener. |
-| `mongosh_bin` | Path to `mongosh` when it is not on `PATH`. |
+| `mongosh_bin` | Path to `mongosh`. |
 | `exports.streaming` | Enable the bounded streaming export path for large runs. |
 | `disable_external_links` | Hide external links, including the Support link on the sign-in page, for air-gapped builds. |
 
-For TLS, network and monitoring rules, see [SECURITY.md](SECURITY.md#deployment-guidance). Health probes (`/healthz`, `/readyz`) and Prometheus metrics (`/metrics`) are served only by the separate loopback listener; see [SECURITY.md](SECURITY.md#operations-and-monitoring).
+For TLS, network and monitoring rules, see [Deployment guidance](SECURITY.md#deployment-guidance). Health probes (`/healthz`, `/readyz`) and Prometheus metrics (`/metrics`) are served only by the separate loopback listener.
 
 ### Command line
 
 ```bash
 mongoscoop run --connection <name> --script <script-file> --out <file.csv>
 mongoscoop run --connection <name> --code 'emit(db.<collection>.find({}).limit(10).toArray());'
-mongoscoop passwd --config <path-to-config>
 mongoscoop audit verify --config <path-to-config>
 ```
 
-`run` uses the same read-only guard as the browser. Without `--out`, CSV goes to standard output and the row count to standard error. `passwd` resets an account password. `audit verify` checks the activity log hash chain and exits non-zero if it detects tampering.
+`run` uses the same read-only guard as the browser. Without `--out`, CSV goes to standard output and the row count to standard error. `audit verify` checks the activity log hash chain and exits non-zero if it detects tampering.
 
 ## Security and support
 
-Security is documented in [SECURITY.md](SECURITY.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md#reporting-a-vulnerability); do not open a public issue.
+Report vulnerabilities privately through [Reporting a vulnerability](SECURITY.md#reporting-a-vulnerability); do not open a public issue.
 
 ### Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| `mongosh was not found` or startup fails | Install `mongosh`, set `mongosh_bin`, and check **Settings → Diagnostics** and `/healthz`. |
+| `mongosh was not found` or startup fails | Check **Settings → Diagnostics** and `/healthz`. |
 | Port is in use | Stop the other process or choose another `port` with `--port`. |
 | Authentication failed | Check `<user>`, `<password>`, `authSource` and that the user exists in that database. |
 | Not authorized | Grant the login read access and `clusterMonitor` for listing databases. |
 | Read-only or write refused | The script contains a write operation. Change it to a read query. |
-| Timeout, queue full or job limit | Narrow the query, wait for the current run, or adjust job limits in **Settings**. |
+| Timeout, queue full or job limit | Narrow the query or wait for the current run. |
 | Export runs out of disk space | Free space in the data folder or reduce the result with a filter or row limit. |
 
 When a run or connection test fails, the page shows a short message and a **Technical details** section with the raw error. Failed runs also keep the error in **Activity**.
@@ -202,4 +201,4 @@ When a run or connection test fails, the page shows a short message and a **Tech
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. For commercial or consulting support, contact the maintainers through the repository. Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads in a public issue.
 
-Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Authors](AUTHORS), [License](LICENSE) and [Notice](NOTICE).
+Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Authors](AUTHORS), [License](LICENSE) and [Notice](NOTICE).
