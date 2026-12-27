@@ -1,17 +1,43 @@
 # build output
 /dist/
 /rpmbuild/
+/bin/
 /mongoscoop
 /mongoscoop.exe
+*.exe
 *.rpm
+*.test
+*.out
+coverage.out
+coverage.html
 
 # local state (connections and passwords live here)
 config.json
 runs/
 test/out.csv
+tmp/
+
+# local secrets and environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.bundle
+
+# logs
+*.log
+
+# untracked local scratch (never commit)
+.tmpedit/
+shape-desktop/
+cmd/mongoscoop-shape/
 
 # editor / OS
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
 .idea/
 .vscode/
 
