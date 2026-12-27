@@ -153,7 +153,7 @@ func (f *fakeSSH) handle(c net.Conn) {
 		_ = c.Close()
 		return
 	}
-	defer serverConn.Close()
+	defer func() { _ = serverConn.Close() }()
 	go ssh.DiscardRequests(reqs)
 	for newCh := range chans {
 		if newCh.ChannelType() != "direct-tcpip" {
@@ -191,8 +191,8 @@ func (f *fakeSSH) handle(c net.Conn) {
 		}
 		go ssh.DiscardRequests(chReqs)
 		go func() {
-			defer target.Close()
-			defer ch.Close()
+			defer func() { _ = target.Close() }()
+			defer func() { _ = ch.Close() }()
 			var wg sync.WaitGroup
 			wg.Add(2)
 			go func() {
@@ -228,7 +228,7 @@ func startEcho(t *testing.T) string {
 				return
 			}
 			go func() {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_, _ = io.Copy(c, c)
 			}()
 		}
@@ -654,14 +654,14 @@ func TestDialTimeoutAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			defer c.Close()
+			defer func() { _ = c.Close() }()
 			time.Sleep(2 * time.Second)
 		}
 	}()
@@ -808,7 +808,7 @@ func TestTLSHostnamePreservedThroughTunnel(t *testing.T) {
 				return
 			}
 			go func() {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_, _ = c.Write([]byte("mongo-ok"))
 				buf := make([]byte, 16)
 				_, _ = c.Read(buf)
@@ -845,7 +845,7 @@ func TestTLSHostnamePreservedThroughTunnel(t *testing.T) {
 		if conn == nil {
 			return "", errors.New("SOCKS connect failed")
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		tlsConn := tls.Client(conn, &tls.Config{RootCAs: pool, ServerName: serverName})
 		if err := tlsConn.Handshake(); err != nil {
 			return "", err

@@ -440,14 +440,14 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tcpListener.Close()
+	defer func() { _ = tcpListener.Close() }()
 	tcpLines := make(chan string, 1)
 	go func() {
 		conn, err := tcpListener.Accept()
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		line, _ := bufio.NewReader(conn).ReadString('\n')
 		tcpLines <- line
 	}()
@@ -477,7 +477,7 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer udpConn.Close()
+	defer func() { _ = udpConn.Close() }()
 	if err := udpConn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}

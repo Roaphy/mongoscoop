@@ -116,7 +116,7 @@ func (r Runner) RunText(ctx context.Context, uri, code string, text TextOption) 
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 
 	path := filepath.Join(dir, "query.js")
 	// The guard is not a choice any more: every script through the runner can
@@ -159,7 +159,7 @@ func (r Runner) runCode(ctx context.Context, uri, code string) (*Output, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "probe.js")
 	if err := os.WriteFile(path, []byte(connectLine(uri)+"\n"+code), 0o600); err != nil {
 		return nil, err

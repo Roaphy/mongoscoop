@@ -90,7 +90,7 @@ type Tunnel struct {
 func NormalizeFingerprint(raw string) ([]byte, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return nil, errors.New("SSH fingerprint: enter a SHA-256 fingerprint.")
+		return nil, errors.New("SSH fingerprint: enter a SHA-256 fingerprint")
 	}
 	lower := strings.ToLower(raw)
 	if strings.HasPrefix(lower, "sha256:") {
@@ -98,17 +98,17 @@ func NormalizeFingerprint(raw string) ([]byte, error) {
 		text = strings.TrimRight(text, "=")
 		sum, err := base64.RawStdEncoding.DecodeString(text)
 		if err != nil || len(sum) != sha256.Size {
-			return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters.")
+			return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters")
 		}
 		return sum, nil
 	}
 	clean := strings.NewReplacer(":", "", " ", "").Replace(lower)
 	if len(clean) != sha256.Size*2 {
-		return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters.")
+		return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters")
 	}
 	sum, err := hex.DecodeString(clean)
 	if err != nil {
-		return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters.")
+		return nil, errors.New("SSH fingerprint: use SHA256:<base64> or 64 hex characters")
 	}
 	return sum, nil
 }
@@ -125,17 +125,17 @@ func FingerprintString(sum []byte) string {
 // from reading a directory or another file type.
 func checkedSSHFilePath(raw, label string) (string, error) {
 	if strings.ContainsRune(raw, 0) || strings.ContainsAny(raw, "\r\n") {
-		return "", fmt.Errorf("%s: remove control characters from the file path.", label)
+		return "", fmt.Errorf("%s: remove control characters from the file path", label)
 	}
 	path := strings.TrimSpace(raw)
 	if path == "" {
 		return "", nil
 	}
 	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("%s %s must be an absolute path.", label, path)
+		return "", fmt.Errorf("%s %s must be an absolute path", label, path)
 	}
 	if strings.Contains(path, "..") {
-		return "", fmt.Errorf(`%s %s must not contain ".." in the file path.`, label, path)
+		return "", fmt.Errorf(`%s %s must not contain ".." in the file path`, label, path)
 	}
 	return filepath.Clean(path), nil
 }
@@ -148,12 +148,12 @@ func CheckKeyFile(raw string) error {
 		return err
 	}
 	if path == "" {
-		return errors.New("SSH private key: enter the path to the key file.")
+		return errors.New("SSH private key: enter the path to the key file")
 	}
 	// Repeat the traversal guard at the file call so this path flow is closed
 	// at the sink as well as at the settings boundary.
 	if strings.Contains(path, "..") {
-		return errors.New("SSH private key path is not valid.")
+		return errors.New("SSH private key path is not valid")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -172,41 +172,41 @@ func CheckKeyFile(raw string) error {
 func Validate(cfg Config) error {
 	host := strings.TrimSpace(cfg.Host)
 	if host == "" {
-		return errors.New("SSH host: enter the jump host name or IP address.")
+		return errors.New("SSH host: enter the jump host name or IP address")
 	}
 	if strings.ContainsAny(host, " \t\r\n/?#@\\") {
-		return fmt.Errorf("SSH host: %q is not a server name or IP address.", host)
+		return fmt.Errorf("SSH host: %q is not a server name or IP address", host)
 	}
 	port := strings.TrimSpace(cfg.Port)
 	if port == "" {
 		port = DefaultPort
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("SSH port: %q is not a number between 1 and 65535.", port)
+		return fmt.Errorf("SSH port: %q is not a number between 1 and 65535", port)
 	}
 	if strings.TrimSpace(cfg.User) == "" {
-		return errors.New("SSH user: enter the login name on the jump host.")
+		return errors.New("SSH user: enter the login name on the jump host")
 	}
 	if strings.ContainsAny(cfg.User, "\r\n") {
-		return errors.New("SSH user: remove line breaks from the user name.")
+		return errors.New("SSH user: remove line breaks from the user name")
 	}
 	switch strings.ToLower(strings.TrimSpace(cfg.Auth)) {
 	case "password", "pass":
 		if cfg.Password == "" {
-			return errors.New("SSH password: enter the password for the jump host.")
+			return errors.New("SSH password: enter the password for the jump host")
 		}
 	case "key", "":
 		if strings.TrimSpace(cfg.KeyPath) == "" {
-			return errors.New("SSH private key: enter the path to the key file.")
+			return errors.New("SSH private key: enter the path to the key file")
 		}
 		if err := CheckKeyFile(cfg.KeyPath); err != nil {
 			return err
 		}
 	default:
-		return errors.New(`SSH authentication: pick "password" or "key".`)
+		return errors.New(`SSH authentication: pick "password" or "key"`)
 	}
 	if strings.TrimSpace(cfg.KnownHosts) == "" && strings.TrimSpace(cfg.Fingerprint) == "" {
-		return errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported.")
+		return errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported")
 	}
 	if strings.TrimSpace(cfg.KnownHosts) != "" {
 		path, err := checkedSSHFilePath(cfg.KnownHosts, "SSH known_hosts file")
@@ -214,7 +214,7 @@ func Validate(cfg Config) error {
 			return err
 		}
 		if strings.Contains(path, "..") {
-			return errors.New("SSH known_hosts file path is not valid.")
+			return errors.New("SSH known_hosts file path is not valid")
 		}
 		info, err := os.Stat(path)
 		if err != nil {
@@ -241,12 +241,12 @@ func hostKeyCallback(cfg Config) (ssh.HostKeyCallback, error) {
 	}
 	pinText := strings.TrimSpace(cfg.Fingerprint)
 	if knownPath == "" && pinText == "" {
-		return nil, errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported.")
+		return nil, errors.New("SSH host key: set a known_hosts file or a pinned SHA-256 fingerprint; skipping host-key verification is not supported")
 	}
 	var known ssh.HostKeyCallback
 	if knownPath != "" {
 		if strings.Contains(knownPath, "..") {
-			return nil, errors.New("SSH known_hosts file path is not valid.")
+			return nil, errors.New("SSH known_hosts file path is not valid")
 		}
 		cb, err := knownhosts.New(knownPath)
 		if err != nil {
@@ -391,10 +391,10 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 			return nil, err
 		}
 		if keyPath == "" {
-			return nil, errors.New("SSH private key: enter the path to the key file.")
+			return nil, errors.New("SSH private key: enter the path to the key file")
 		}
 		if strings.Contains(keyPath, "..") {
-			return nil, errors.New("SSH private key path is not valid.")
+			return nil, errors.New("SSH private key path is not valid")
 		}
 		data, err := os.ReadFile(keyPath)
 		if err != nil {
@@ -415,7 +415,7 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 		}
 		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
 	default:
-		return nil, errors.New(`SSH authentication: pick "password" or "key".`)
+		return nil, errors.New(`SSH authentication: pick "password" or "key"`)
 	}
 }
 
@@ -454,18 +454,18 @@ func (t *Tunnel) ApplyToURI(raw string) (string, error) {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme == "mongodb+srv" {
-		return "", errors.New("SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port.")
+		return "", errors.New("SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port")
 	}
 	if scheme != "mongodb" {
-		return "", errors.New("SSH jump host: use a mongodb:// connection string.")
+		return "", errors.New("SSH jump host: use a mongodb:// connection string")
 	}
 	if u.Host == "" {
-		return "", errors.New("SSH jump host: the connection string has no database host.")
+		return "", errors.New("SSH jump host: the connection string has no database host")
 	}
 	q := u.Query()
 	for _, key := range []string{"proxyHost", "proxyPort", "proxyUsername", "proxyPassword"} {
 		if q.Get(key) != "" {
-			return "", errors.New("SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection options.")
+			return "", errors.New("SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection options")
 		}
 	}
 	q.Set("proxyHost", t.host)
@@ -542,7 +542,7 @@ func (t *Tunnel) acceptLoop() {
 		go func() {
 			defer t.wg.Done()
 			defer t.forget(conn)
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			t.serveSOCKS(conn)
 		}()
 	}
@@ -671,8 +671,8 @@ func readAddress(r io.Reader, atyp byte) (string, error) {
 }
 
 func pipe(local, remote net.Conn) {
-	defer local.Close()
-	defer remote.Close()
+	defer func() { _ = local.Close() }()
+	defer func() { _ = remote.Close() }()
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {

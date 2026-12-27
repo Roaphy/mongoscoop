@@ -73,7 +73,7 @@ func newTestSSHServer(t *testing.T, password string) *testSSHServer {
 			s.wg.Add(1)
 			go func() {
 				defer s.wg.Done()
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				cfg := &ssh.ServerConfig{PasswordCallback: func(meta ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
 					if string(pass) == s.password {
 						return nil, nil
@@ -88,7 +88,7 @@ func newTestSSHServer(t *testing.T, password string) *testSSHServer {
 				s.mu.Lock()
 				s.authed++
 				s.mu.Unlock()
-				defer serverConn.Close()
+				defer func() { _ = serverConn.Close() }()
 				go ssh.DiscardRequests(reqs)
 				for newCh := range chans {
 					_ = newCh.Reject(ssh.UnknownChannelType, "test server opens no channels")

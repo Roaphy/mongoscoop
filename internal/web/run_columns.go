@@ -24,8 +24,6 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/Roaphy/mongoscoop/internal/export"
 )
 
 const (
@@ -141,25 +139,6 @@ func validateRunLayout(layout []runColumn, available []string) ([]runColumn, str
 	return cleaned, ""
 }
 
-// layoutTable turns a layout and canonical rows into header names and rows
-// keyed by those header names. Missing source fields become blank cells.
-func layoutTable(layout []runColumn, rows []map[string]any) ([]string, []map[string]any) {
-	headers := make([]string, len(layout))
-	for i, column := range layout {
-		headers[i] = column.Name
-	}
-	flatRows := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		flat := export.Row(row)
-		out := make(map[string]any, len(layout))
-		for _, column := range layout {
-			out[column.Name] = flat[column.Source]
-		}
-		flatRows = append(flatRows, out)
-	}
-	return headers, flatRows
-}
-
 // handleRunColumns saves a column layout for a finished run. Only the owner or
 // an administrator may change it; the query is never run again.
 func (s *Server) handleRunColumns(w http.ResponseWriter, r *http.Request) {
@@ -209,27 +188,4 @@ func (s *Server) handleRunColumns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": updated})
-}
-
-// rebuiltRunTable returns the saved rows laid out with the run's current column
-// layout. A run without a private row store keeps its original file instead.
-func (s *Server) rebuiltRunTable(record runRecord) ([]string, []map[string]any, bool) {
-	if len(record.ColumnLayout) == 0 {
-		return nil, nil, false
-	}
-	stored, err := s.runs.readRows(record.ID)
-	if err != nil {
-		return nil, nil, false
-	}
-	headers, rows := layoutTable(record.ColumnLayout, stored.Rows)
-	return headers, rows, true
-}
-
-// serveRunDownload writes a rebuilt run file with no client cache, so a layout
-// change is visible on the next download of the same link.
-func serveRunDownload(w http.ResponseWriter, r *http.Request, record runRecord, name, contentType string, body []byte) {
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, name, record.StartedAt, bytes.NewReader(body))
 }

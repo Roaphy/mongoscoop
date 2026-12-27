@@ -273,22 +273,6 @@ func (rs *runStore) prune(days int) (int, error) {
 	})
 }
 
-// deleteEmpty drops the runs that exported no rows, which is what a script with
-// a mistake in it leaves behind.
-func (rs *runStore) deleteEmpty() (int, error) {
-	return rs.deleteMatching(func(record runRecord) bool { return record.Rows == 0 })
-}
-
-// deleteOne drops a single run and its CSV.
-func (rs *runStore) deleteOne(id string) (int, error) {
-	return rs.deleteMatching(func(record runRecord) bool { return record.ID == id })
-}
-
-// clear drops the whole history, CSVs included.
-func (rs *runStore) clear() (int, error) {
-	return rs.deleteMatching(func(runRecord) bool { return true })
-}
-
 // renameGroup follows a renamed group on every run shared with it: the same
 // people still see the run, under the new name.
 func (rs *runStore) renameGroup(from, to string) error {

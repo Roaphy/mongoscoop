@@ -108,10 +108,10 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 		AvailableColumns: nil,
 	}
 	fail := func(action, raw string, status int, extra map[string]any) (string, int, map[string]any, int) {
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: p.me.Username,
 			Action: action, Detail: auditErrorDetail(p.conn.Name, raw),
-		})
+		}))
 		payload := map[string]any{
 			"ok": false, "error": raw, "job_id": jb.ID,
 			"duration_ms": time.Since(started).Milliseconds(), "retry_count": 0,
@@ -130,7 +130,7 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 		return fail("run failed", "cannot save the file: "+err.Error(), 500, nil)
 	}
 	rowsPath := rowsTmp.Name()
-	defer os.Remove(rowsPath)
+	defer func() { _ = os.Remove(rowsPath) }()
 	if err := rowsTmp.Chmod(0o600); err != nil {
 		_ = rowsTmp.Close()
 		return fail("run failed", "cannot save the file: "+err.Error(), 500, nil)
@@ -227,7 +227,7 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 		return fail("run failed", "cannot build the export file: "+err.Error(), 500, nil)
 	}
 	outPath := outTmp.Name()
-	defer os.Remove(outPath)
+	defer func() { _ = os.Remove(outPath) }()
 	if err := outTmp.Chmod(0o600); err != nil {
 		_ = outTmp.Close()
 		return fail("run failed", "cannot build the export file: "+err.Error(), 500, nil)

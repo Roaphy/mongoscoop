@@ -306,9 +306,7 @@ func buildSummaryWithWeekStart(spec summarySpec, weekStart string) (*summaryPlan
 			Role:  "metric",
 		})
 	}
-	for _, pair := range metricProject {
-		groupProject = append(groupProject, pair)
-	}
+	groupProject = append(groupProject, metricProject...)
 
 	var stages []any
 	match, used, err := buildSummaryMatch(spec.Filters, join)
@@ -479,17 +477,17 @@ func buildSummaryMatch(filters []summaryFilter, join string) (any, bool, error) 
 	clauses := make([]any, 0, len(filters))
 	for i, filter := range filters {
 		if err := validSummaryPath(filter.Path); err != nil {
-			return nil, false, fmt.Errorf("Search condition %d field: %w", i+1, err)
+			return nil, false, fmt.Errorf("search condition %d field: %w", i+1, err)
 		}
 		allowed, known := summaryFilterOps[filter.Kind]
 		if !known {
 			if filter.Kind == "object" {
 				return nil, false, fmt.Errorf("cannot filter on the object field %q; pick a scalar field or a dotted path", filter.Path)
 			}
-			return nil, false, fmt.Errorf("Search condition %d: unsupported field type", i+1)
+			return nil, false, fmt.Errorf("search condition %d: unsupported field type", i+1)
 		}
 		if !allowed[filter.Operator] {
-			return nil, false, fmt.Errorf("Search condition %d: the %s operator cannot be used on %q", i+1, filter.Operator, filter.Path)
+			return nil, false, fmt.Errorf("search condition %d: the %s operator cannot be used on %q", i+1, filter.Operator, filter.Path)
 		}
 		// This is the same rule the Search card uses: empty and is-not rows
 		// count without a value, and other rows need a value.
@@ -499,7 +497,7 @@ func buildSummaryMatch(filters []summaryFilter, join string) (any, bool, error) 
 		}
 		cond, err := summaryFilterCondition(filter)
 		if err != nil {
-			return nil, false, fmt.Errorf("Search condition %d (%s): %w", i+1, filter.Path, err)
+			return nil, false, fmt.Errorf("search condition %d (%s): %w", i+1, filter.Path, err)
 		}
 		clauses = append(clauses, jsObj{{Key: filter.Path, Value: cond}})
 	}

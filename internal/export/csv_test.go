@@ -132,7 +132,7 @@ func TestExcelWorkbookHoldsTextCells(t *testing.T) {
 			t.Fatal(err)
 		}
 		data, err := io.ReadAll(reader)
-		reader.Close()
+		_ = reader.Close()
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -242,8 +242,8 @@ func commandGUI(args []string) error {
 		_ = listener.Close()
 		return fmt.Errorf("cannot listen for operations on %s (from %s or --ops-addr): %w", opsAddr, cfg.Path(), err)
 	}
-	defer listener.Close()
-	defer opsListener.Close()
+	defer func() { _ = listener.Close() }()
+	defer func() { _ = opsListener.Close() }()
 
 	scheme := "http"
 	if tlsEnabled {
@@ -394,7 +394,7 @@ func commandRun(args []string) error {
 		return err
 	}
 	if err := export.Write(file, columns, result.Rows, *excel); err != nil {
-		file.Close()
+		_ = file.Close()
 		return err
 	}
 	if err := file.Close(); err != nil {

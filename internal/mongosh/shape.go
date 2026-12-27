@@ -442,8 +442,8 @@ func (s *Shape) boxOf(field Field, names map[string]string) string {
 func (s *Shape) ddl(now time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "-- %s.%s\n", orDash(s.Database), s.Collection)
-	switch {
-	case s.Sampled == 0:
+	switch s.Sampled {
+	case 0:
 		b.WriteString("-- the collection is empty: there is nothing to describe yet\n")
 	default:
 		if s.Total > int64(s.Sampled) {

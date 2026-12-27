@@ -231,7 +231,7 @@ func withStdin(t *testing.T, text string) {
 	os.Stdin = read
 	t.Cleanup(func() {
 		os.Stdin = old
-		read.Close()
+		_ = read.Close()
 	})
 	go func() {
 		_, _ = write.WriteString(text)

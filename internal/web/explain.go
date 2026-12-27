@@ -403,8 +403,10 @@ func parseExplainPlan(raw string, threshold int, d *planDescriptor) (*explainPla
 		winningPlan, _ = queryPlanner["winningPlan"].(map[string]any)
 	}
 	executionStages, _ := executionStats["executionStages"].(map[string]any)
-	root := any(winningPlan)
-	if root == nil {
+	var root any
+	if winningPlan != nil {
+		root = winningPlan
+	} else if executionStages != nil {
 		root = executionStages
 	}
 	if root == nil {

@@ -62,8 +62,6 @@ const (
 	// address it tried instead of killing it with a vague time-limit error.
 	probeTimeout = 45 * time.Second
 
-	appName = "mongoscoop"
-
 	// The first sign-in on a fresh install. The page forces a password change
 	// before anything else can be used.
 	DefaultUsername = config.DefaultUsername
@@ -412,7 +410,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Write(page)
+	_, _ = w.Write(page)
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -737,7 +735,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot save the password: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "password changed"})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "password changed"}))
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -951,10 +949,10 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 		if help.Kind == errhelp.KindDependencyMissing {
 			warning = "the connection was not tested because " + strings.ToLower(help.Title) + ". " + help.Remedy
 		} else {
-			s.audit.add(auditEntry{
+			logAuditFailure(s.audit.add(auditEntry{
 				At: time.Now(), Username: viewerOf(r).Username,
 				Action: "data source save refused", Detail: auditErrorDetail(conn.Name, raw),
-			})
+			}))
 			field, part := saveTestProblem(help.Kind, uriMode)
 			payload := withHelp(map[string]any{
 				"ok": false, "error": raw, "field": field, "part": part,
@@ -977,7 +975,7 @@ func (s *Server) handleConnectionSave(w http.ResponseWriter, r *http.Request) {
 	if conn.ReadOnly {
 		detail += " (read only)"
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: detail})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source saved", Detail: detail}))
 	answer := map[string]any{"ok": true, "id": id}
 	if warning != "" {
 		answer["warning"] = warning
@@ -1012,7 +1010,7 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "no such connection")
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source deleted", Detail: id})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: viewerOf(r).Username, Action: "data source deleted", Detail: id}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1535,10 +1533,10 @@ func (s *Server) executeRun(jb *job, p runParams) {
 	uri, release, openErr := connect.MongoURI(ctx, p.conn, p.bin)
 	if openErr != nil {
 		raw := openErr.Error()
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: p.me.Username,
 			Action: "run failed", Detail: auditErrorDetail(p.conn.Name, raw),
-		})
+		}))
 		status = http.StatusOK
 		payload = withHelp(map[string]any{
 			"ok": false, "error": raw, "duration_ms": time.Since(started).Milliseconds(),
@@ -1564,10 +1562,10 @@ func (s *Server) executeRun(jb *job, p runParams) {
 		if cancelled {
 			action = "run cancelled"
 		}
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: p.me.Username,
 			Action: action, Detail: auditErrorDetail(p.conn.Name, raw),
-		})
+		}))
 		status = http.StatusOK
 		payload = map[string]any{
 			"ok":          false,
@@ -1850,7 +1848,7 @@ func (s *Server) handleRunCancel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		detail += " (already finished)"
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "job cancel", Detail: detail})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "job cancel", Detail: detail}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": outcome, "id": jb.ID})
 }
 
@@ -1876,9 +1874,7 @@ func logOf(out *mongosh.Output) []string {
 	}
 	lines := out.Log
 	if len(lines) == 0 && strings.TrimSpace(out.Stderr) != "" {
-		for _, line := range strings.Split(strings.TrimRight(out.Stderr, "\n"), "\n") {
-			lines = append(lines, line)
-		}
+		lines = append(lines, strings.Split(strings.TrimRight(out.Stderr, "\n"), "\n")...)
 	}
 	return lines
 }
@@ -1952,10 +1948,10 @@ func (s *Server) handleRunsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if removed > 0 {
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: me.Username, Action: "history deleted",
 			Detail: fmt.Sprintf("%d run(s), %s", removed, body.Mode),
-		})
+		}))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": removed})
 }
@@ -2004,7 +2000,7 @@ func (s *Server) handleRunFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	s.auditDownload(r, record, "csv")
 
 	w.Header().Set("Content-Type", record.contentType())
@@ -2611,7 +2607,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	if keyPath != "" {
 		detail += " with " + filepath.Base(keyPath)
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: detail})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup made", Detail: detail}))
 	answer := map[string]any{"ok": true, "path": target, "at": stamp(info.ModTime()), "encrypted": encrypted}
 	if keyPath != "" {
 		answer["key"] = keyPath
@@ -2752,10 +2748,9 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	// A restored config must still hold an administrator. EnsureAdmin makes
 	// the built-in one only when there is none at all; the check below then
 	// still applies to what it made. hasAdmin looks at the loaded users.
-	if _, changed := restored.EnsureAdmin(); changed {
-		// EnsureAdmin wrote an account into the loaded copy only; the live
-		// file gets it when the copy is saved as the live config below.
-	}
+	// EnsureAdmin wrote an account into the loaded copy only; the live file
+	// gets it when the copy is saved as the live config below.
+	_, _ = restored.EnsureAdmin()
 	hasAdmin := false
 	for _, user := range restored.Users {
 		if user.Role == config.RoleAdmin {
@@ -2833,7 +2828,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(name, ".enc") {
 		detail += " (encrypted)"
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup restored", Detail: detail})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: me.Username, Action: "backup restored", Detail: detail}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name, "kept": safetyName})
 }
 
@@ -3014,7 +3009,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 		writeError(w, http.StatusUnsupportedMediaType, "the request must use Content-Type: application/json")
 		return false
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
 		log.Printf("bad request from %s: %v", remoteHost(r), err)
@@ -3054,7 +3049,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	w.Write(body)
+	_, _ = w.Write(body)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

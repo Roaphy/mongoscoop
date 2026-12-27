@@ -39,14 +39,29 @@ func pretendRoot(t *testing.T) *[]string {
 }
 
 // handedOver reports whether path was given to the account that runs the test.
-func handedOver(calls []string, path string) bool {
-	want := fmt.Sprintf("%s %d %d", path, os.Getuid(), os.Getgid())
+func handedOver(calls []string, path string, uid, gid int) bool {
+	want := fmt.Sprintf("%s %d %d", path, uid, gid)
 	for _, call := range calls {
 		if call == want {
 			return true
 		}
 	}
 	return false
+}
+
+// configOwner gives the test config an owner other than root when the tests
+// run as root. handOver leaves a root-owned install as it is, so without a
+// different owner there is no handover to check.
+func configOwner(t *testing.T, path string) (int, int) {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		return os.Getuid(), os.Getgid()
+	}
+	const serviceUID, serviceGID = 65534, 65534
+	if err := os.Chown(path, serviceUID, serviceGID); err != nil {
+		t.Fatalf("cannot give the test config a service owner: %v", err)
+	}
+	return serviceUID, serviceGID
 }
 
 // A key that root makes belongs to the account that owns the config, so the
@@ -58,6 +73,7 @@ func TestRootHandsTheKeyToTheConfigOwner(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	uid, gid := configOwner(t, path)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +87,7 @@ func TestRootHandsTheKeyToTheConfigOwner(t *testing.T) {
 	if _, err := os.Stat(keyPath); err != nil {
 		t.Fatalf("no key was made: %v", err)
 	}
-	if !handedOver(*calls, keyPath) {
+	if !handedOver(*calls, keyPath, uid, gid) {
 		t.Fatalf("root made the key and did not hand it to the config owner: calls = %v", *calls)
 	}
 }
@@ -80,6 +96,7 @@ func TestRootHandsTheKeyToTheConfigOwner(t *testing.T) {
 // service can still read it after `sudo mongoscoop passwd`.
 func TestRootHandsTheConfigToItsOwner(t *testing.T) {
 	path, _ := savedConfig(t)
+	uid, gid := configOwner(t, path)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +106,7 @@ func TestRootHandsTheConfigToItsOwner(t *testing.T) {
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if !handedOver(*calls, path) {
+	if !handedOver(*calls, path, uid, gid) {
 		t.Fatalf("root wrote the config and did not hand it to its owner: calls = %v", *calls)
 	}
 }

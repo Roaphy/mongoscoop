@@ -52,13 +52,13 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close()
+	_ = listener.Close()
 	opsProbe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	opsPort := opsProbe.Addr().(*net.TCPAddr).Port
-	opsProbe.Close()
+	_ = opsProbe.Close()
 
 	home := t.TempDir()
 	configPath := filepath.Join(home, "config.json")
@@ -121,7 +121,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		probe := &http.Client{Timeout: 500 * time.Millisecond}
 		response, err := probe.Get(base + "/login")
 		if err == nil {
-			response.Body.Close()
+			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
 				ready = true
 				break
@@ -147,7 +147,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ops GET %s: %v\n%s", path, err, logs.String())
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 		if err != nil {
 			t.Fatal(err)
@@ -207,7 +207,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s %s: %v", method, path, err)
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 		if err != nil {
 			t.Fatal(err)

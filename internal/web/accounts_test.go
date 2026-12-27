@@ -1072,7 +1072,7 @@ func TestLiveChannelTellsAReplacedBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer answer.Body.Close()
+	defer func() { _ = answer.Body.Close() }()
 	if answer.StatusCode != http.StatusOK {
 		t.Fatalf("the channel: %d", answer.StatusCode)
 	}

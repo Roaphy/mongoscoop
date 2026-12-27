@@ -153,10 +153,6 @@ func (a *attemptLog) hostFailed(host string, username string) {
 	a.tries[host] = append(a.recentTries(host), attemptTry{at: time.Now(), username: foldName(username)})
 }
 
-// failed records one failed try from an address. Kept for the older call
-// sites and tests that care only about the address.
-func (a *attemptLog) failed(host string) { a.hostFailed(host, "") }
-
 // cleared forgets an address after a good sign-in, so a mistyped password does
 // not stay against the person who got it right.
 func (a *attemptLog) cleared(host string) {

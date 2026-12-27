@@ -335,7 +335,7 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 	// name the form opened, so an accidental repeat cannot reset a password.
 	original := strings.TrimSpace(body.Original)
 	if isExisting && !strings.EqualFold(original, existing.Username) &&
-		!(original == "" && body.Password == "") {
+		(original != "" || body.Password != "") {
 		s.mu.Unlock()
 		writeError(w, http.StatusBadRequest, "the username "+existing.Username+" is already taken")
 		return

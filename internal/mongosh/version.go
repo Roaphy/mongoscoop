@@ -63,7 +63,7 @@ func RequireVersion(ctx context.Context, bin, minimum string) error {
 			return nil
 		}
 		if got[i] < want[i] {
-			return fmt.Errorf("SSH jump host needs mongosh %s or newer; %s reports %s. Install mongosh %s or newer, or turn off SSH for this data source.", minimum, bin, versionText(got), minimum)
+			return fmt.Errorf("SSH jump host needs mongosh %s or newer; %s reports %s. Install mongosh %s or newer, or turn off SSH for this data source", minimum, bin, versionText(got), minimum)
 		}
 	}
 	return nil

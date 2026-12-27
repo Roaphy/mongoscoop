@@ -885,13 +885,13 @@ func (c Connection) checkSSHBaseURI(raw string) error {
 	}
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	if strings.HasPrefix(lower, "mongodb+srv://") {
-		return errors.New("SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port.")
+		return errors.New("SSH jump host: mongodb+srv:// is not supported with SSH; use mongodb:// with the database host and port")
 	}
 	if parsed, err := url.Parse(raw); err == nil {
 		for key := range parsed.Query() {
 			switch strings.ToLower(key) {
 			case "proxyhost", "proxyport", "proxyusername", "proxypassword":
-				return errors.New("SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection options.")
+				return errors.New("SSH jump host: remove proxyHost, proxyPort, proxyUsername and proxyPassword from the connection options")
 			}
 		}
 	}
@@ -918,17 +918,17 @@ func (c Connection) baseURI() (string, error) {
 	}
 	host := strings.Trim(strings.TrimSpace(c.Host), "[]")
 	if host == "" {
-		return "", errors.New("Host: enter a host name or IP address.")
+		return "", errors.New("host: enter a host name or IP address")
 	}
 	if !validHost(host) {
-		return "", fmt.Errorf("Host: %q is not a server name or IP address", host)
+		return "", fmt.Errorf("host: %q is not a server name or IP address", host)
 	}
 	port := strings.TrimSpace(c.Port)
 	if port == "" {
 		port = "27017"
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("Port: %q is not a number between 1 and 65535", port)
+		return "", fmt.Errorf("port: %q is not a number between 1 and 65535", port)
 	}
 
 	u := &url.URL{Scheme: "mongodb", Host: net.JoinHostPort(host, port)}

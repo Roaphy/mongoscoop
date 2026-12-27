@@ -578,15 +578,6 @@ func verifyEmptyAudit(log *auditLog) error {
 	return nil
 }
 
-// auditChainStatus returns verification for the live log, used by the Activity
-// page for administrators.
-func (a *auditLog) chainStatus() AuditVerifyResult {
-	if a == nil {
-		return AuditVerifyResult{Problem: "the activity log is not initialized"}
-	}
-	return VerifyAuditFile(a.path)
-}
-
 // appendAuditLogFailure is a small hook so a write failure is never silent.
 func logAuditFailure(err error) {
 	if err != nil {

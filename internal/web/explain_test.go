@@ -196,7 +196,7 @@ func TestExplainEndpointSuccessAndFingerprint(t *testing.T) {
 	if !answer.OK || answer.Plan.WinningPlan != "FETCH ← IXSCAN" || answer.Plan.IndexName != "status_1" || answer.Fingerprint == "" {
 		t.Fatalf("explain answer = %s", rec.Body)
 	}
-	if !strings.Contains(string(rec.Body.Bytes()), `"raw_json"`) {
+	if !strings.Contains(rec.Body.String(), `"raw_json"`) {
 		t.Errorf("plan answer lacks raw JSON for the collapsed details: %s", rec.Body)
 	}
 	again := post(t, handler, "/api/explain", explainRequestJSON(t, id, base))

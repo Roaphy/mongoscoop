@@ -140,7 +140,7 @@ func (r Runner) RunStream(ctx context.Context, uri, code string, text TextOption
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "query.js")
 	script := connectLine(uri) + "\n" + preludeStream + "\n" + guardPrelude + "\n" + code + "\n" + footerStream
 	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {

@@ -320,16 +320,16 @@ func (s *Server) handleSessionWatch(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-until.C:
-			fmt.Fprint(w, "event: again\ndata: {}\n\n")
+			_, _ = fmt.Fprint(w, "event: again\ndata: {}\n\n")
 			flusher.Flush()
 			return
 		case <-ticker.C:
 			if !s.sessionAlive(token) {
-				fmt.Fprint(w, "event: ended\ndata: {\"reason\":\"signed_out\"}\n\n")
+				_, _ = fmt.Fprint(w, "event: ended\ndata: {\"reason\":\"signed_out\"}\n\n")
 				flusher.Flush()
 				return
 			}
-			fmt.Fprint(w, ": keep-alive\n\n")
+			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
 			flusher.Flush()
 		}
 	}
@@ -412,7 +412,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	host := remoteHost(r)
 	typed := strings.TrimSpace(body.Username)
 	if _, blocked := s.attempts.hostLockedUntil(host, s.signinAttempts()); blocked {
-		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host})
+		logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in refused", Detail: "too many tries from " + host}))
 		// Its message names the wait.
 		writeError(w, http.StatusTooManyRequests, s.lockMessage())
 		return
@@ -429,7 +429,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// which names exist on this server.
 		auth.DummyVerify(body.Password)
 		s.attempts.hostFailed(host, typed)
-		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
+		logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host}))
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
 		return
 	}
@@ -438,14 +438,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// opens by itself when the tries leave the lock window, and an
 	// administrator can open it at once in Users. The message says both.
 	if _, locked := s.attempts.userLockedUntil(user.Username, s.signinAttempts()); locked {
-		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account locked"})
+		logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account locked"}))
 		writeError(w, http.StatusLocked, s.lockMessage())
 		return
 	}
 	if !s.checkPassword(user, body.Password) {
 		s.attempts.hostFailed(host, user.Username)
 		s.attempts.userFailed(user.Username)
-		s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host})
+		logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: typed, Action: "sign-in failed", Detail: host}))
 		writeError(w, http.StatusUnauthorized, "that username and password do not match an account")
 		return
 	}
@@ -453,7 +453,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// right password. This is asked only after the password matches, so it
 	// does not tell a stranger the account exists and is off.
 	if user.Disabled {
-		s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account not active"})
+		logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "sign-in refused", Detail: "account not active"}))
 		writeError(w, http.StatusForbidden, "this account is not active; ask an administrator to turn it on")
 		return
 	}
@@ -463,7 +463,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot start the session: "+err.Error())
 		return
 	}
-	s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "signed in", Detail: host})
+	logAuditFailure(s.audit.add(auditEntry{At: time.Now(), Username: user.Username, Action: "signed in", Detail: host}))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                   true,
 		"username":             user.Username,
@@ -528,7 +528,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	page = []byte(strings.ReplaceAll(string(page), "{{support}}", supportLine))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Write(page)
+	_, _ = w.Write(page)
 }
 
 // loginSupportLine renders the fixed footer Support link. External web links

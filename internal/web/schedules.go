@@ -455,10 +455,10 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 	if repeat != repeatOnce {
 		detail += " (" + repeat + ", " + timezone + ")"
 	}
-	s.audit.add(auditEntry{
+	logAuditFailure(s.audit.add(auditEntry{
 		At: time.Now(), Username: me.Username, Action: "run scheduled",
 		Detail: detail,
-	})
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "schedule": scheduleView(rec)})
 }
 
@@ -489,10 +489,10 @@ func (s *Server) handleScheduleCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such scheduled run; it may have started or been cancelled")
 		return
 	}
-	s.audit.add(auditEntry{
+	logAuditFailure(s.audit.add(auditEntry{
 		At: time.Now(), Username: me.Username, Action: "run schedule cancelled",
 		Detail: "run \"" + rec.Label + "\" on " + rec.ConnectionName + " by " + rec.Owner,
-	})
+	}))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -531,28 +531,28 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 	}
 	user, ok := s.findUser(rec.Owner)
 	if !ok || user.Disabled {
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: rec.Owner, Action: "scheduled run skipped",
 			Detail: "run \"" + rec.Label + "\": the account is missing or not active",
-		})
+		}))
 		_, _ = s.schedules.remove(rec.ID)
 		return true
 	}
 	me := viewer{Username: user.Username, Role: user.Role, Groups: user.Groups, CreatedAt: user.CreatedAt}
 	conn, bin, ok := s.connection(rec.ConnectionID)
 	if !ok || !canUseConnection(me, conn) {
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: rec.Owner, Action: "scheduled run skipped",
 			Detail: "run \"" + rec.Label + "\": the data source is missing or not allowed",
-		})
+		}))
 		_, _ = s.schedules.remove(rec.ID)
 		return true
 	}
 	if _, err := conn.URI(); err != nil {
-		s.audit.add(auditEntry{
+		logAuditFailure(s.audit.add(auditEntry{
 			At: time.Now(), Username: rec.Owner, Action: "scheduled run skipped",
 			Detail: "run \"" + rec.Label + "\": " + err.Error(),
-		})
+		}))
 		_, _ = s.schedules.remove(rec.ID)
 		return true
 	}
@@ -568,10 +568,10 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 				return true
 			}
 			if advanced, err := s.schedules.advance(rec.ID, next); err == nil && advanced {
-				s.audit.add(auditEntry{
+				logAuditFailure(s.audit.add(auditEntry{
 					At: time.Now(), Username: rec.Owner, Action: "skipped_overlap",
 					Detail: "run \"" + rec.Label + "\" skipped because the previous run is still queued or running",
-				})
+				}))
 			}
 			return true
 		}
@@ -613,9 +613,9 @@ func (s *Server) startScheduled(rec scheduleRecord) bool {
 		retry:      !conn.RetryDisabled && !s.retriesDisabled(),
 	}
 	go s.executeRun(jb, p)
-	s.audit.add(auditEntry{
+	logAuditFailure(s.audit.add(auditEntry{
 		At: time.Now(), Username: me.Username, Action: "scheduled run started",
 		Detail: "run \"" + rec.Label + "\" on " + conn.Name,
-	})
+	}))
 	return true
 }

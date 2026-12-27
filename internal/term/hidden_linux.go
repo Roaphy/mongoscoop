@@ -36,7 +36,7 @@ func disableEcho(fd int) (func(), error) {
 		return nil, errno
 	}
 	return func() {
-		syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd),
+		_, _, _ = syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd),
 			uintptr(syscall.TCSETS), uintptr(unsafe.Pointer(&old)), 0, 0, 0)
 	}, nil
 }

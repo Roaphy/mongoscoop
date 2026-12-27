@@ -415,7 +415,7 @@ func (f *auditForwarder) sendAuditWebhook(ctx context.Context, settings auditFor
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
 		return nil
@@ -444,7 +444,7 @@ func checkedSyslogFile(raw string) (string, error) {
 		return "", fmt.Errorf("the syslog file %s must be an absolute path", path)
 	}
 	if strings.Contains(path, "..") {
-		return "", fmt.Errorf("the syslog file %s must not contain ..", path)
+		return "", fmt.Errorf("the syslog file %s must not contain a parent path segment", path)
 	}
 	return filepath.Clean(path), nil
 }
@@ -509,7 +509,7 @@ func sendAuditSyslog(ctx context.Context, settings auditForwardSettings, payload
 		if err != nil {
 			return err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		if _, err := conn.Write(message); err != nil {
 			return err
