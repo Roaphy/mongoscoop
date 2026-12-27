@@ -52,6 +52,5 @@ Before opening a new issue:
 ## License and contributions
 
 - mongoscoop is licensed under the Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [AUTHORS](AUTHORS).
-- Releases through `v3.2.2` were published under the MIT License and remain available under MIT.
 - By contributing, you agree that your contribution is licensed under Apache-2.0 and that you have the right to submit it.
 - Do not change the project license without owner approval. This is not legal advice.

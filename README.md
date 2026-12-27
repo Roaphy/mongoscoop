@@ -4,6 +4,8 @@
 
 [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/codeql.yml)
+[![OSV-Scanner](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/osv-scanner.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Contents**
@@ -14,7 +16,6 @@
 - [Use mongoscoop](#use-mongoscoop)
 - [Configuration and command line](#configuration-and-command-line)
 - [Security and support](#security-and-support)
-- [License](#license)
 
 ## Overview
 
@@ -228,7 +229,3 @@ When a run or connection test fails, the page shows a short message and a **Tech
 The sign-in page footer shows a fixed **Support** link that opens this section. It cannot be changed in Settings or in `config.json`.
 
 Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Authors](AUTHORS), [License](LICENSE), [Notice](NOTICE) and [Release notes template](packaging/release-notes.md).
-
-## License
-
-mongoscoop is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [AUTHORS](AUTHORS) for attribution. Releases through `v3.2.2` remain available under the MIT License.
