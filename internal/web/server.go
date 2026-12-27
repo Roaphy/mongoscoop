@@ -146,6 +146,16 @@ func New(cfg *config.Config, token, version string) (*Server, error) {
 	}, nil
 }
 
+// Close stops the background workers that belong to the server, so forwarding
+// delivery does not keep running after the server stops serving. It is safe to
+// call more than once.
+func (s *Server) Close() {
+	if s == nil {
+		return
+	}
+	s.forwarder.Close()
+}
+
 // Handler is the whole site: the page, its assets and the API.
 func (s *Server) Handler() http.Handler {
 	sub, err := fs.Sub(assetsFS, "assets")

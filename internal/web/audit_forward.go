@@ -191,6 +191,11 @@ type auditForwarder struct {
 	client      *http.Client
 	baseDelay   time.Duration
 	maxAttempts int
+	ctx         context.Context
+	cancel      context.CancelFunc
+	stop        chan struct{}
+	closeOnce   sync.Once
+	wg          sync.WaitGroup
 }
 
 func newAuditForwarder(settings auditForwardSettings) *auditForwarder {
@@ -211,8 +216,27 @@ func newAuditForwarder(settings auditForwardSettings) *auditForwarder {
 			},
 		},
 	}
-	go f.run()
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	f.stop = make(chan struct{})
+	f.wg.Add(1)
+	go func() {
+		defer f.wg.Done()
+		f.run()
+	}()
 	return f
+}
+
+// Close stops the delivery worker and waits for it to exit. Entries still in
+// the queue are dropped. It is safe to call more than once.
+func (f *auditForwarder) Close() {
+	if f == nil {
+		return
+	}
+	f.closeOnce.Do(func() {
+		close(f.stop)
+		f.cancel()
+		f.wg.Wait()
+	})
 }
 
 func (f *auditForwarder) Update(settings auditForwardSettings) {
@@ -250,11 +274,13 @@ func (f *auditForwarder) enqueue(entry auditEntry) {
 	}
 	f.mu.Lock()
 	enabled := f.settings.Enabled && (f.settings.SyslogAddr != "" || f.settings.WebhookURL != "")
-	if !enabled {
+	if !enabled || f.ctx.Err() != nil {
 		f.mu.Unlock()
 		return
 	}
 	select {
+	case <-f.stop:
+		f.mu.Unlock()
 	case f.queue <- entry:
 		f.mu.Unlock()
 	default:
@@ -265,15 +291,23 @@ func (f *auditForwarder) enqueue(entry auditEntry) {
 }
 
 func (f *auditForwarder) run() {
-	for entry := range f.queue {
-		f.mu.Lock()
-		settings := f.settings
-		f.mu.Unlock()
-		if !settings.Enabled {
-			continue
+	for {
+		select {
+		case <-f.stop:
+			return
+		case entry := <-f.queue:
+			f.mu.Lock()
+			settings := f.settings
+			f.mu.Unlock()
+			if !settings.Enabled {
+				continue
+			}
+			err := f.deliverWithRetry(f.ctx, settings, entry)
+			f.recordDelivery(err)
+			if f.ctx.Err() != nil {
+				return
+			}
 		}
-		err := f.deliverWithRetry(context.Background(), settings, entry)
-		f.recordDelivery(err)
 	}
 }
 

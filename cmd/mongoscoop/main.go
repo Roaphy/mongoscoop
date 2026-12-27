@@ -220,6 +220,7 @@ func commandGUI(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer server.Close()
 
 	if listenPort < 1 || listenPort > 65535 {
 		return fmt.Errorf("port %d is not between 1 and 65535 (set it in %s or with --port)", listenPort, cfg.Path())

@@ -35,7 +35,7 @@ import (
 )
 
 func TestAuditChainValidTamperEditDeleteReorderAndKeyMismatch(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	log := newAuditLog(filepath.Join(dir, "audit.json"))
 	for i := 0; i < 5; i++ {
 		if err := log.add(auditEntry{At: time.Now(), Username: "admin", Action: "test event", Target: "target", Detail: "line"}); err != nil {
@@ -122,7 +122,7 @@ func writeAuditEntries(t *testing.T, path string, entries []auditEntry) {
 }
 
 func TestAuditConcurrentAddsKeepUniqueSequence(t *testing.T) {
-	log := newAuditLog(filepath.Join(t.TempDir(), "audit.json"))
+	log := newAuditLog(filepath.Join(testDir(t), "audit.json"))
 	var wg sync.WaitGroup
 	for i := 0; i < 30; i++ {
 		wg.Add(1)
@@ -182,7 +182,7 @@ func TestAuditPruneAndClearLeaveVerifiableCheckpoint(t *testing.T) {
 }
 
 func TestConfigRecoveryEntryJoinsAuditChain(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDir(t)
 	t.Setenv("MONGOSCOOP_HOME", dir)
 	path := filepath.Join(dir, "config.json")
 	cfg := config.Default()
@@ -391,6 +391,7 @@ func TestForwardingWebhookRetriesBoundedAndQueueDoesNotBlock(t *testing.T) {
 	defer webhook.Close()
 
 	f := newAuditForwarder(auditForwardSettings{Enabled: true, WebhookURL: webhook.URL, WebhookAllowHTTP: true})
+	defer f.Close()
 	f.baseDelay = time.Millisecond
 	f.Update(auditForwardSettings{Enabled: true, WebhookURL: webhook.URL, WebhookAllowHTTP: true})
 	if err := f.testDelivery(t.Context(), "admin"); err != nil {
@@ -418,6 +419,7 @@ func TestForwardingWebhookRetriesBoundedAndQueueDoesNotBlock(t *testing.T) {
 	defer slow.Close()
 	defer close(block)
 	f2 := newAuditForwarder(auditForwardSettings{Enabled: true, WebhookURL: slow.URL, WebhookAllowHTTP: true})
+	defer f2.Close()
 	f2.baseDelay = time.Millisecond
 	f2.Update(auditForwardSettings{Enabled: true, WebhookURL: slow.URL, WebhookAllowHTTP: true})
 	start := time.Now()
@@ -450,6 +452,7 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 		tcpLines <- line
 	}()
 	f := newAuditForwarder(auditForwardSettings{})
+	defer f.Close()
 	f.baseDelay = time.Millisecond
 	settings := auditForwardSettings{Enabled: true, SyslogAddr: tcpListener.Addr().String()}
 	if err := f.testDelivery(t.Context(), "admin"); err == nil {

@@ -93,6 +93,7 @@ func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(server.Close)
 	return server, server.Handler()
 }
 
@@ -716,6 +717,7 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(server.Close)
 	handler := server.Handler()
 
 	stranger := signedOut(handler)
@@ -769,6 +771,7 @@ func TestDefaultLoginMustChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(server.Close)
 	handler := server.Handler()
 	me := login(t, handler, DefaultUsername, DefaultPassword)
 
