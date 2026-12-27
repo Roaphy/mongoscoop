@@ -7,5 +7,6 @@ debroot
 *.deb
 shape-desktop
 .tmpedit
+cmd/mongoscoop-shape
 test
 docs
