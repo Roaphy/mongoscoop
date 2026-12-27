@@ -62,7 +62,7 @@ mongoscoop is a read-only query and export tool with a small surface:
 ## Automated checks and repository controls
 
 - **Continuous checks.** CI runs formatting, vet, unit and handler tests, live MongoDB and `mongosh` tests, read-only guard tests, package install checks, container builds, CodeQL, OSV-Scanner, OpenSSF Scorecard and dependency updates. Local checks run with `bash test/check.sh`.
-- **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. Release verification commands are in [Verify a release](README.md#verify-a-release).
+- **Release integrity.** Release files and container images include build provenance attestations and keyless Cosign v3.1.7 signatures. A manual workflow, `cosign-v3-test.yml`, checks signing and verification with the `cosign-v3-test` tag before a release. Release verification commands are in [Verify a release](README.md#verify-a-release). With Cosign v2.6.6, add `--new-bundle-format` for a blob bundle and `--experimental-oci11` for an image. Releases after 3.2.2 use the Cosign v3 bundle format and OCI 1.1 referrers; older bundles through 3.2.2 use the legacy format and verify with the same command.
 - **Repository protections.** Pull requests require review, code owner approval, resolved conversations and required checks. Dependabot, secret scanning and push protection, private vulnerability reporting and code scanning are enabled. `.github/CODEOWNERS` is the source of truth for path ownership.
 - **Honest limit of scans.** Automated tests and scans reduce risk. They do not prove that the code or dependencies have no vulnerability.
 
@@ -70,6 +70,6 @@ mongoscoop is a read-only query and export tool with a small surface:
 
 - **Use TLS.** Set both `tls_cert` and `tls_key` in `config.json` to PEM files readable only by the service account, or keep `bind` on loopback and use an authenticated TLS reverse proxy. Never expose the UI or operations listener as an unauthenticated public route.
 - **Limit network access.** Restrict the UI to trusted networks and an authenticated proxy. Keep the operations listener on loopback and reach it only from local monitoring or a pod-local sidecar. Use a firewall or network policy as an additional layer.
-- **Run with least privilege.** Run the service as its own account, keep the host patched and protect the data folder, config, keys, backups, runs and audit log from other accounts. Supply runtime tokens through restricted secret files rather than command-line arguments.
+- **Run with least privilege.** Run the service as its own account, keep the host patched and protect the data folder, config, keys, backups, runs and audit log from other accounts. Supply runtime tokens through restricted secret files rather than command-line arguments; secret files readable by other accounts are refused.
 - **Use a read-only MongoDB login.** It is the stronger wall behind the script guard. Tune sign-in, timeout, row, history and retention settings for your risk.
 - **Compliance depends on you.** mongoscoop provides these controls. Whether your deployment meets a standard, regulation or internal policy depends on your infrastructure, configuration and governance.
