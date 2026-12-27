@@ -159,12 +159,12 @@ func TestABackupFolderCarriesItsOwnKey(t *testing.T) {
 	// would receive them, and open it there.
 	other := t.TempDir()
 	for _, source := range []string{path, keyPath} {
-		data, err := os.ReadFile(source)
-		if err != nil {
-			t.Fatal(err)
+		data, readErr := os.ReadFile(source)
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
-		if err := os.WriteFile(filepath.Join(other, filepath.Base(source)), data, 0o600); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(filepath.Join(other, filepath.Base(source)), data, 0o600); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 	}
 	moved, err := Load(filepath.Join(other, "config.json"))
@@ -185,12 +185,12 @@ func TestCopyKeyToWithNoKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if saveErr := cfg.Save(); saveErr != nil {
+		t.Fatal(saveErr)
 	}
 	backups := filepath.Join(dir, "backups")
-	if err := os.MkdirAll(backups, 0o700); err != nil {
-		t.Fatal(err)
+	if mkdirErr := os.MkdirAll(backups, 0o700); mkdirErr != nil {
+		t.Fatal(mkdirErr)
 	}
 
 	keyPath, err := CopyKeyTo(path, backups)
