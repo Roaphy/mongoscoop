@@ -1,0 +1,6 @@
+# Trusted registries for Trivy check KSV-0125.
+# The list replaces Trivy's built-in list, which names only cloud-provider
+# registries. `mongoscoop` release images come from GHCR.
+ksv0125:
+  trusted_registries:
+    - ghcr.io

@@ -1,0 +1,9 @@
+# Trivy configuration for `trivy config` runs from the repository root.
+#
+# `rego.data` loads the data files in `.trivy/data` for the built-in checks.
+# The only data file trusts GHCR for KSV-0125 ("Restrict container images to
+# trusted registries"), because Trivy's default list names only cloud-provider
+# registries and the release image is published on ghcr.io.
+rego:
+  data:
+    - .trivy/data

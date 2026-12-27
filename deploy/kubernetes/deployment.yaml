@@ -16,6 +16,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mongoscoop
+  namespace: mongoscoop
   labels:
     app.kubernetes.io/name: mongoscoop
 spec:
@@ -57,6 +58,13 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
           volumeMounts:
             - name: config-map
               mountPath: /etc/mongoscoop
