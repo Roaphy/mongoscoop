@@ -928,7 +928,7 @@ func TestReadOnlyIsForcedOnEverySave(t *testing.T) {
 	// sara has no group on this source, so she cannot even see it.
 	if rec2 := sara.post(t, "/api/connection",
 		`{"id":"`+id+`","name":"Reporting","host":"localhost","read_only":false}`); rec2.Code != http.StatusForbidden {
-		t.Fatalf("standard user changing read_only: %d, want 403", rec.Code)
+		t.Fatalf("standard user changing read_only: %d, want 403", rec2.Code)
 	}
 	// Even the administrator cannot turn writing on: a missing flag on a new
 	// source loads as read-only too.

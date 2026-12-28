@@ -132,7 +132,7 @@ func TestGUIPortConflictNamesTheHoldingProcess(t *testing.T) {
 	}
 	shimSource := filepath.Join(home, "guard.go")
 	if err2 := os.WriteFile(shimSource, []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { if len(os.Args) == 2 && os.Args[1] == \"--version\" { fmt.Println(\"2.5.0\"); return }; fmt.Fprintln(os.Stderr, \"mongosh is not installed\"); os.Exit(1) }\n"), 0o600); err2 != nil {
-		t.Fatal(err)
+		t.Fatal(err2)
 	}
 	if out, err2 := exec.Command("go", "build", "-o", guard, shimSource).CombinedOutput(); err2 != nil {
 		t.Fatalf("build guard: %v\n%s", err2, out)

@@ -202,7 +202,7 @@ func TestBindAndPortRoundTrip(t *testing.T) {
 
 	old := filepath.Join(dir, "old.json")
 	if err2 := os.WriteFile(old, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err2 != nil {
-		t.Fatal(err)
+		t.Fatal(err2)
 	}
 	loaded, err := Load(old)
 	if err != nil {

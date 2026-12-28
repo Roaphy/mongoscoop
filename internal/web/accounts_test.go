@@ -956,12 +956,12 @@ func TestRestoreBackup(t *testing.T) {
 
 	// Change the live config after the backup: a new account appears.
 	if recorder2 := boss.post(t, "/api/user", `{"username":"later","password":"later-temp-pass","role":"user","groups":["public"]}`); recorder2.Code != http.StatusOK {
-		t.Fatalf("make the later account: %d %s", recorder.Code, recorder.Body)
+		t.Fatalf("make the later account: %d %s", recorder2.Code, recorder2.Body)
 	}
 
 	// A standard user cannot restore, and bad names change nothing.
 	if recorder2 := sara.post(t, "/api/backup/restore", `{"name":`+`"`+backupName+`"}`); recorder2.Code != http.StatusForbidden {
-		t.Fatalf("a standard user restoring: %d %s", recorder.Code, recorder.Body)
+		t.Fatalf("a standard user restoring: %d %s", recorder2.Code, recorder2.Body)
 	}
 	for _, bad := range []string{
 		``, `../config.json`, `config-20260101-000000.json`, `config-not-a-date.json`, `config.json`,
@@ -978,7 +978,7 @@ func TestRestoreBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if recorder2 := boss.post(t, "/api/backup/restore", `{"name":"config-20260101-000000.json"}`); recorder2.Code != http.StatusBadRequest {
-		t.Fatalf("restoring a file that is not a config: %d %s", recorder.Code, recorder.Body)
+		t.Fatalf("restoring a file that is not a config: %d %s", recorder2.Code, recorder2.Body)
 	}
 	if state2 := boss.get(t, "/api/state").Body.String(); !strings.Contains(state2, `"username":"later"`) {
 		t.Fatalf("the refused restores changed the live config: %s", state2)

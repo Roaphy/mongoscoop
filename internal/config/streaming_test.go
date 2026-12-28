@@ -52,7 +52,7 @@ func TestExportsStreamingDefaultsOffAndLoads(t *testing.T) {
 	// Old configs without the exports block keep the old path.
 	old := filepath.Join(dir, "old.json")
 	if err2 := os.WriteFile(old, []byte(`{"version":1,"mongosh_bin":"mongosh"}`), 0o600); err2 != nil {
-		t.Fatal(err)
+		t.Fatal(err2)
 	}
 	oldCfg, err := Load(old)
 	if err != nil {

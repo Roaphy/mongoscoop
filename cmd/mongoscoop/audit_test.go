@@ -49,7 +49,7 @@ func TestAuditVerifyCommandValidAndTampered(t *testing.T) {
 	}
 	auditPath := filepath.Join(dir, "audit.json")
 	if err2 := commandAuditVerify([]string{"--file", auditPath}); err2 != nil {
-		t.Fatalf("valid chain was rejected: %v", err)
+		t.Fatalf("valid chain was rejected: %v", err2)
 	}
 
 	var entries []map[string]any
