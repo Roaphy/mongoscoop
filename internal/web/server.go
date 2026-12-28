@@ -68,6 +68,11 @@ const (
 	DefaultPassword = "admin"
 )
 
+// hashPassword turns a password into its stored hash. Production uses
+// auth.Hash; tests swap in a smaller PBKDF2 work factor so the suite stays fast
+// under the race detector.
+var hashPassword = auth.Hash
+
 // Server holds the state the handlers share.
 type Server struct {
 	mu         sync.Mutex
@@ -714,7 +719,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the new password must be different from the current one")
 		return
 	}
-	encoded, err := auth.Hash(body.NewPassword)
+	encoded, err := hashPassword(body.NewPassword)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot hash the password: "+err.Error())
 		return

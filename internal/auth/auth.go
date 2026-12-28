@@ -39,6 +39,12 @@ const (
 	// the cost is paid once per sign-in, not on every request.
 	Iterations = 210000
 
+	// minIterations and maxIterations are the work factors Verify accepts, so
+	// an old hash still works after Iterations is raised. Tests use the minimum
+	// to keep password fixtures cheap.
+	minIterations = 1000
+	maxIterations = 2000000
+
 	SaltBytes = 16
 	KeyBytes  = 32
 
@@ -54,17 +60,27 @@ const (
 // Hash returns a self-describing hash: pbkdf2-sha256$<iterations>$<salt>$<key>,
 // with the salt and key base64 (unpadded). A fresh salt is used every time.
 func Hash(password string) (string, error) {
+	return HashWithIterations(password, Iterations)
+}
+
+// HashWithIterations is Hash with an explicit work factor. Hash writes the
+// production Iterations value; tests use a smaller one to keep password
+// fixtures fast while still checking a real PBKDF2 hash.
+func HashWithIterations(password string, iterations int) (string, error) {
 	if err := Check(password); err != nil {
 		return "", err
+	}
+	if iterations < minIterations || iterations > maxIterations {
+		return "", errors.New("the work factor is out of range")
 	}
 	salt := make([]byte, SaltBytes)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("cannot read random bytes: %w", err)
 	}
-	key := pbkdf2SHA256([]byte(password), salt, Iterations, KeyBytes)
+	key := pbkdf2SHA256([]byte(password), salt, iterations, KeyBytes)
 	return strings.Join([]string{
 		Scheme,
-		strconv.Itoa(Iterations),
+		strconv.Itoa(iterations),
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(key),
 	}, "$"), nil
@@ -78,7 +94,7 @@ func Verify(encoded, password string) bool {
 		return false
 	}
 	iterations, err := strconv.Atoi(parts[1])
-	if err != nil || iterations < 1000 || iterations > 2000000 {
+	if err != nil || iterations < minIterations || iterations > maxIterations {
 		return false
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
@@ -93,17 +109,12 @@ func Verify(encoded, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// dummyHash is a real hash of a random word, kept so a sign-in for a name that
+// dummyHash is a real hash of a fixed phrase, kept so a sign-in for a name that
 // does not exist can spend the same time as one for a name that does. The value
-// is not a secret and never matches a typed password.
-var dummyHash string
-
-func init() {
-	hashed, err := Hash("mongoscoop dummy password, never typed")
-	if err == nil {
-		dummyHash = hashed
-	}
-}
+// is precomputed so starting a process does not spend a PBKDF2 run; the test
+// binary starts once for each fake mongosh call, where that cost would add up.
+// The value is not a secret and never matches a typed password.
+var dummyHash = "pbkdf2-sha256$210000$nQ9cHz5qS3yNLh8KW2x9jg$1ufRcKsyB4jaSI8WTZ2tPVOise/G9GrQm6VW9ZlwtXM"
 
 // DummyVerify spends the work of one failed check and always says no. The
 // sign-in calls it for an unknown account, so the answer time does not tell a

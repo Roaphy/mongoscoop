@@ -318,7 +318,7 @@ func (s *Server) handleUserSave(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		hash, err := auth.Hash(password)
+		hash, err := hashPassword(password)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "cannot hash the password: "+err.Error())
 			return
