@@ -131,14 +131,14 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 	}
 	rowsPath := rowsTmp.Name()
 	defer func() { _ = os.Remove(rowsPath) }()
-	if err := rowsTmp.Chmod(0o600); err != nil {
+	if err2 := rowsTmp.Chmod(0o600); err2 != nil {
 		_ = rowsTmp.Close()
-		return fail("run failed", "cannot save the file: "+err.Error(), 500, nil)
+		return fail("run failed", "cannot save the file: "+err2.Error(), 500, nil)
 	}
 	rowsWriter := bufio.NewWriterSize(rowsTmp, 64<<10)
-	if _, err := io.WriteString(rowsWriter, rowsJSONLVersion+"\n"); err != nil {
+	if _, err2 := io.WriteString(rowsWriter, rowsJSONLVersion+"\n"); err2 != nil {
 		_ = rowsTmp.Close()
-		return fail("run failed", "cannot save the rows for this run: "+err.Error(), 500, nil)
+		return fail("run failed", "cannot save the rows for this run: "+err2.Error(), 500, nil)
 	}
 
 	maxRows := s.maxRows()
@@ -150,20 +150,20 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 	written := 0
 	nextDiskCheck := 8 << 20
 	rowSink := func(row map[string]any) error {
-		encoded, err := json.Marshal(row)
-		if err != nil {
-			return fmt.Errorf("cannot save the rows for this run: %w", err)
+		encoded, encErr := json.Marshal(row)
+		if encErr != nil {
+			return fmt.Errorf("cannot save the rows for this run: %w", encErr)
 		}
-		if _, err := rowsWriter.Write(encoded); err != nil {
-			return fmt.Errorf("cannot save the rows for this run: %w", err)
+		if _, writeErr := rowsWriter.Write(encoded); writeErr != nil {
+			return fmt.Errorf("cannot save the rows for this run: %w", writeErr)
 		}
-		if err := rowsWriter.WriteByte('\n'); err != nil {
-			return fmt.Errorf("cannot save the rows for this run: %w", err)
+		if writeErr := rowsWriter.WriteByte('\n'); writeErr != nil {
+			return fmt.Errorf("cannot save the rows for this run: %w", writeErr)
 		}
 		written += len(encoded) + 1
 		if written >= nextDiskCheck {
-			if err := s.checkDiskSpace(uint64(written) + 4096); err != nil {
-				return err
+			if diskErr := s.checkDiskSpace(uint64(written) + 4096); diskErr != nil {
+				return diskErr
 			}
 			nextDiskCheck = written + (8 << 20)
 		}
@@ -228,9 +228,9 @@ func (s *Server) executeStreamingRun(jb *job, p runParams, ctx context.Context, 
 	}
 	outPath := outTmp.Name()
 	defer func() { _ = os.Remove(outPath) }()
-	if err := outTmp.Chmod(0o600); err != nil {
+	if err2 := outTmp.Chmod(0o600); err2 != nil {
 		_ = outTmp.Close()
-		return fail("run failed", "cannot build the export file: "+err.Error(), 500, nil)
+		return fail("run failed", "cannot build the export file: "+err2.Error(), 500, nil)
 	}
 	next, closeRows, err := jsonlRowsIterator(rowsPath)
 	if err != nil {
@@ -381,8 +381,8 @@ func (s *Server) rebuildRunFile(record runRecord) (*os.File, error) {
 		return nil, err
 	}
 	defer closeRows()
-	if err := os.MkdirAll(s.runs.dir, 0o700); err != nil {
-		return nil, err
+	if err2 := os.MkdirAll(s.runs.dir, 0o700); err2 != nil {
+		return nil, err2
 	}
 	tmp, err := os.CreateTemp(s.runs.dir, ".rebuild-*.tmp")
 	if err != nil {
@@ -396,8 +396,8 @@ func (s *Server) rebuildRunFile(record runRecord) (*os.File, error) {
 			_ = os.Remove(name)
 		}
 	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return nil, err
+	if err2 := tmp.Chmod(0o600); err2 != nil {
+		return nil, err2
 	}
 	headers := make([]string, len(record.ColumnLayout))
 	for i, column := range record.ColumnLayout {
@@ -405,9 +405,9 @@ func (s *Server) rebuildRunFile(record runRecord) (*os.File, error) {
 	}
 	layout := record.ColumnLayout
 	next := func() (map[string]any, bool, error) {
-		row, ok, err := nextRows()
-		if err != nil || !ok {
-			return nil, ok, err
+		row, ok, nextErr := nextRows()
+		if nextErr != nil || !ok {
+			return nil, ok, nextErr
 		}
 		flat := export.Row(row)
 		out := make(map[string]any, len(layout))

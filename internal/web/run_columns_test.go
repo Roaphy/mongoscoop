@@ -82,8 +82,8 @@ func TestRunColumnLayoutRebuildsExcelFromSavedRows(t *testing.T) {
 		t.Fatalf("the private row store is missing: %v", err)
 	}
 	if runtime.GOOS != "windows" {
-		if info, err := os.Stat(rowsPath); err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("row store mode = %v, err %v; want 0600", info.Mode().Perm(), err)
+		if info, err2 := os.Stat(rowsPath); err2 != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("row store mode = %v, err %v; want 0600", info.Mode().Perm(), err2)
 		}
 	}
 
@@ -118,8 +118,8 @@ func TestRunColumnLayoutRebuildsExcelFromSavedRows(t *testing.T) {
 	var saved struct {
 		Run runRecord `json:"run"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
+	if err2 := json.Unmarshal(rec.Body.Bytes(), &saved); err2 != nil {
+		t.Fatal(err2)
 	}
 	if saved.Run.Columns != len(layout) || len(saved.Run.ColumnLayout) != len(layout) {
 		t.Errorf("saved run columns = %d, layout = %+v", saved.Run.Columns, saved.Run.ColumnLayout)

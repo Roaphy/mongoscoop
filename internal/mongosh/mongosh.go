@@ -230,7 +230,7 @@ func (r Runner) exec(ctx context.Context, uri string, text TextOption, args ...s
 			return res, fmt.Errorf("mongosh did not finish before the time limit for %s; check the host/IP, port and network", label)
 		}
 		if detail == "" {
-			return res, fmt.Errorf("%s: mongosh failed: %v", label, err)
+			return res, fmt.Errorf("%s: mongosh failed: %w", label, err)
 		}
 		return res, fmt.Errorf("%s: %s", label, detail)
 	}

@@ -61,8 +61,8 @@ func TestLiveGuardBlocksNodeEscapes(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "guard.js")
-	if err := os.WriteFile(path, []byte(script.String()), 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(path, []byte(script.String()), 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

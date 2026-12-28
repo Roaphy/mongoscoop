@@ -443,8 +443,8 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 	defer func() { _ = tcpListener.Close() }()
 	tcpLines := make(chan string, 1)
 	go func() {
-		conn, err := tcpListener.Accept()
-		if err != nil {
+		conn, acceptErr := tcpListener.Accept()
+		if acceptErr != nil {
 			return
 		}
 		defer func() { _ = conn.Close() }()
@@ -455,19 +455,19 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 	defer f.Close()
 	f.baseDelay = time.Millisecond
 	settings := auditForwardSettings{Enabled: true, SyslogAddr: tcpListener.Addr().String()}
-	if err := f.testDelivery(t.Context(), "admin"); err == nil {
+	if err2 := f.testDelivery(t.Context(), "admin"); err2 == nil {
 		// testDelivery uses the forwarder's own settings.
 		t.Fatal("expected testDelivery to use the updated settings")
 	}
 	f.Update(settings)
-	if err := f.testDelivery(t.Context(), "admin"); err != nil {
-		t.Fatalf("syslog TCP testDelivery: %v", err)
+	if err2 := f.testDelivery(t.Context(), "admin"); err2 != nil {
+		t.Fatalf("syslog TCP testDelivery: %v", err2)
 	}
 	select {
 	case line := <-tcpLines:
 		var event auditForwardEvent
-		if err := json.Unmarshal([]byte(line), &event); err != nil || event.Action != "audit forwarding test" {
-			t.Fatalf("syslog line = %q, %v", line, err)
+		if err2 := json.Unmarshal([]byte(line), &event); err2 != nil || event.Action != "audit forwarding test" {
+			t.Fatalf("syslog line = %q, %v", line, err2)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no syslog TCP line")
@@ -478,12 +478,12 @@ func TestForwardingSyslogTCPAndUDP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = udpConn.Close() }()
-	if err := udpConn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		t.Fatal(err)
+	if err2 := udpConn.SetReadDeadline(time.Now().Add(3 * time.Second)); err2 != nil {
+		t.Fatal(err2)
 	}
 	f.Update(auditForwardSettings{Enabled: true, SyslogAddr: "udp://" + udpConn.LocalAddr().String()})
-	if err := f.testDelivery(t.Context(), "admin"); err != nil {
-		t.Fatalf("syslog UDP testDelivery: %v", err)
+	if err2 := f.testDelivery(t.Context(), "admin"); err2 != nil {
+		t.Fatalf("syslog UDP testDelivery: %v", err2)
 	}
 	buf := make([]byte, 4096)
 	n, _, err := udpConn.ReadFrom(buf)

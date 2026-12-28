@@ -154,7 +154,7 @@ func commandGUI(args []string) error {
 	tlsFlag := flags.Bool("tls", false, "require HTTPS using tls_cert and tls_key from config.json")
 	openBrowser := flags.Bool("open", true, "open the browser")
 	if err := flags.Parse(args); err != nil {
-		if err == flag.ErrHelp {
+		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
@@ -206,15 +206,15 @@ func commandGUI(args []string) error {
 	ensureConfigFile(cfg)
 
 	address, listenPort := listenAddress(*bind, *port, cfg)
-	if err := publicBindProblem(address, password, cfg); err != nil {
-		return err
+	if err2 := publicBindProblem(address, password, cfg); err2 != nil {
+		return err2
 	}
 	tlsEnabled, tlsConfig, err := uiTLSConfig(cfg, *tlsFlag)
 	if err != nil {
 		return err
 	}
-	if _, err := web.StartupCheck(cfg); err != nil {
-		return fmt.Errorf("preflight check failed: %w", err)
+	if _, err2 := web.StartupCheck(cfg); err2 != nil {
+		return fmt.Errorf("preflight check failed: %w", err2)
 	}
 	server, err := web.New(cfg, password, version)
 	if err != nil {
@@ -333,7 +333,7 @@ func commandRun(args []string) error {
 	out := flags.String("out", "", "write the CSV here instead of stdout")
 	excel := flags.Bool("excel", true, "write a UTF-8 BOM for Excel")
 	if err := flags.Parse(args); err != nil {
-		if err == flag.ErrHelp {
+		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
@@ -352,9 +352,9 @@ func commandRun(args []string) error {
 		if strings.TrimSpace(*scriptPath) == "" {
 			return errors.New("give a script with --script or --code")
 		}
-		data, err := os.ReadFile(*scriptPath)
-		if err != nil {
-			return err
+		data, readErr := os.ReadFile(*scriptPath)
+		if readErr != nil {
+			return readErr
 		}
 		source = string(data)
 	}
@@ -383,8 +383,8 @@ func commandRun(args []string) error {
 
 	columns := export.Columns(result.Rows, result.Columns)
 	if strings.TrimSpace(*out) == "" {
-		if err := export.Write(os.Stdout, columns, result.Rows, *excel); err != nil {
-			return err
+		if err2 := export.Write(os.Stdout, columns, result.Rows, *excel); err2 != nil {
+			return err2
 		}
 		fmt.Fprintf(os.Stderr, "%d rows, %d columns\n", len(result.Rows), len(columns))
 		return nil

@@ -65,14 +65,14 @@ func recoverConfig(path string, broken []byte, cause error) (*Config, error) {
 	backupDir := filepath.Join(dir, "backups")
 	brokenPath := path + ".broken"
 	if err := writeFile0600(brokenPath, broken); err != nil {
-		return nil, fmt.Errorf("%s is corrupt (%v) and the broken file cannot be kept at %s: %w", path, cause, brokenPath, err)
+		return nil, fmt.Errorf("%s is corrupt (%w) and the broken file cannot be kept at %s: %w", path, cause, brokenPath, err)
 	}
 	entries, err := os.ReadDir(backupDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%s is corrupt (%v) and no backup exists in %s; restore a backup or fix the file (the broken file is kept at %s)", path, cause, backupDir, brokenPath)
+			return nil, fmt.Errorf("%s is corrupt (%w) and no backup exists in %s; restore a backup or fix the file (the broken file is kept at %s)", path, cause, backupDir, brokenPath)
 		}
-		return nil, fmt.Errorf("%s is corrupt (%v) and the backups folder cannot be read: %w", path, cause, err)
+		return nil, fmt.Errorf("%s is corrupt (%w) and the backups folder cannot be read: %w", path, cause, err)
 	}
 	type candidate struct {
 		name string
@@ -111,15 +111,15 @@ func recoverConfig(path string, broken []byte, cause error) (*Config, error) {
 		}
 		cfg.SetPath(path)
 		if err := cfg.Save(); err != nil {
-			return nil, fmt.Errorf("%s is corrupt (%v) and the backup %s could not be restored: %w", path, cause, item.name, err)
+			return nil, fmt.Errorf("%s is corrupt (%w) and the backup %s could not be restored: %w", path, cause, item.name, err)
 		}
 		appendAuditRecovery(dir, item.name)
 		return cfg, nil
 	}
 	if lastErr != nil {
-		return nil, fmt.Errorf("%s is corrupt (%v) and no backup in %s could be restored (last error: %v); the broken file is kept at %s", path, cause, backupDir, lastErr, brokenPath)
+		return nil, fmt.Errorf("%s is corrupt (%w) and no backup in %s could be restored (last error: %w); the broken file is kept at %s", path, cause, backupDir, lastErr, brokenPath)
 	}
-	return nil, fmt.Errorf("%s is corrupt (%v) and no backup exists in %s; the broken file is kept at %s", path, cause, backupDir, brokenPath)
+	return nil, fmt.Errorf("%s is corrupt (%w) and no backup exists in %s; the broken file is kept at %s", path, cause, backupDir, brokenPath)
 }
 
 func validBackupFile(name string) bool {
@@ -215,7 +215,7 @@ func appendAuditRecovery(dir, backupName string) {
 		return
 	}
 	entries := []recoveryAuditEntry{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err2 := os.ReadFile(path); err2 == nil {
 		if json.Unmarshal(data, &entries) != nil {
 			entries = []recoveryAuditEntry{}
 		}
@@ -243,7 +243,7 @@ func appendAuditRecovery(dir, backupName string) {
 	if len(entries) > 0 {
 		seq = entries[0].Seq + 1
 		prev = entries[0].Hash
-	} else if data, err := os.ReadFile(filepath.Join(dir, "audit.checkpoint.json")); err == nil {
+	} else if data, err2 := os.ReadFile(filepath.Join(dir, "audit.checkpoint.json")); err2 == nil {
 		var cp recoveryCheckpoint
 		if json.Unmarshal(data, &cp) == nil && cp.Seq > 0 {
 			seq = cp.Seq + 1
@@ -261,7 +261,7 @@ func appendAuditRecovery(dir, backupName string) {
 	if len(entries) > 1000 {
 		entries = entries[:1000]
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err2 := os.MkdirAll(dir, 0o700); err2 != nil {
 		return
 	}
 	data, err := json.MarshalIndent(entries, "", "  ")

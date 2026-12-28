@@ -60,8 +60,8 @@ func TestRunUsesSSHTunnel(t *testing.T) {
 		SSHPassword:    "ssh-pass",
 		SSHFingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(make([]byte, 32)),
 	})
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	err = commandRun([]string{"--connection", "SSH sales", "--code", "emit([]);"})

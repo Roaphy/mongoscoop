@@ -73,25 +73,25 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	}
 	shimSource := filepath.Join(home, "mongosh-guard.go")
 	shimCode := "package main\nimport (\"fmt\"; \"os\")\nfunc main() { if len(os.Args) == 2 && os.Args[1] == \"--version\" { fmt.Println(\"2.5.0\"); return }; fmt.Fprintln(os.Stderr, \"mongosh is not installed or not on PATH (guarded fake)\"); os.Exit(1) }\n"
-	if err := os.WriteFile(shimSource, []byte(shimCode), 0o600); err != nil {
-		t.Fatalf("write the mongosh guard: %v", err)
+	if err2 := os.WriteFile(shimSource, []byte(shimCode), 0o600); err2 != nil {
+		t.Fatalf("write the mongosh guard: %v", err2)
 	}
 	guardBuild := exec.Command("go", "build", "-o", guardedMongosh, shimSource)
-	if out, err := guardBuild.CombinedOutput(); err != nil {
-		t.Fatalf("build the mongosh guard: %v\n%s", err, out)
+	if out, err2 := guardBuild.CombinedOutput(); err2 != nil {
+		t.Fatalf("build the mongosh guard: %v\n%s", err2, out)
 	}
-	if _, err := os.Stat(guardedMongosh); err != nil {
-		t.Fatalf("the guarded mongosh path is missing: %v", err)
+	if _, err2 := os.Stat(guardedMongosh); err2 != nil {
+		t.Fatalf("the guarded mongosh path is missing: %v", err2)
 	}
 	cfg := config.Default()
 	cfg.SetPath(configPath)
 	cfg.MongoshBin = guardedMongosh
-	if err := cfg.Save(); err != nil {
-		t.Fatalf("write the test config: %v", err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatalf("write the test config: %v", err2)
 	}
 	emptyPath := filepath.Join(home, "empty-path")
-	if err := os.MkdirAll(emptyPath, 0o700); err != nil {
-		t.Fatalf("make the empty PATH folder: %v", err)
+	if err2 := os.MkdirAll(emptyPath, 0o700); err2 != nil {
+		t.Fatalf("make the empty PATH folder: %v", err2)
 	}
 	token := "e2e-token-password-1"
 	metricsToken := "e2e-metrics-token-1"
@@ -106,8 +106,8 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	var logs bytes.Buffer
 	cmd.Stdout = &logs
 	cmd.Stderr = &logs
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	if err2 := cmd.Start(); err2 != nil {
+		t.Fatal(err2)
 	}
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
@@ -119,8 +119,8 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		probe := &http.Client{Timeout: 500 * time.Millisecond}
-		response, err := probe.Get(base + "/login")
-		if err == nil {
+		response, probeErr := probe.Get(base + "/login")
+		if probeErr == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
 				ready = true
@@ -136,21 +136,21 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	opsBase := fmt.Sprintf("http://127.0.0.1:%d", opsPort)
 	opsGet := func(path, authorization string) (int, string, http.Header) {
 		t.Helper()
-		request, err := http.NewRequest(http.MethodGet, opsBase+path, nil)
-		if err != nil {
-			t.Fatal(err)
+		request, reqErr := http.NewRequest(http.MethodGet, opsBase+path, nil)
+		if reqErr != nil {
+			t.Fatal(reqErr)
 		}
 		if authorization != "" {
 			request.Header.Set("Authorization", authorization)
 		}
-		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
-		if err != nil {
-			t.Fatalf("ops GET %s: %v\n%s", path, err, logs.String())
+		response, doErr := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+		if doErr != nil {
+			t.Fatalf("ops GET %s: %v\n%s", path, doErr, logs.String())
 		}
 		defer func() { _ = response.Body.Close() }()
-		data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		if err != nil {
-			t.Fatal(err)
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
 		return response.StatusCode, string(data), response.Header
 	}
@@ -218,6 +218,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	// The operations routes live on their own loopback listener, never on the UI port.
 	for _, opsPath := range []string{"/healthz", "/readyz", "/metrics"} {
 		response, _ := do(noRedirect, http.MethodGet, opsPath, "", "")
+		defer response.Body.Close()
 		if response.StatusCode != http.StatusNotFound {
 			t.Errorf("UI GET %s = %d, want 404", opsPath, response.StatusCode)
 		}
@@ -225,14 +226,17 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 
 	// An unsigned browser is sent to the sign-in page, and the API says no.
 	response, _ := do(noRedirect, http.MethodGet, "/", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/login" {
 		t.Errorf("GET / without a session: %d to %q", response.StatusCode, response.Header.Get("Location"))
 	}
 	response, page := do(noRedirect, http.MethodGet, "/login", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(page, "login-form") {
 		t.Errorf("the sign-in page: %d", response.StatusCode)
 	}
 	response, body := do(noRedirect, http.MethodGet, "/api/state", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "sign in first") {
 		t.Errorf("GET /api/state without a session: %d %s", response.StatusCode, body)
 	}
@@ -241,11 +245,13 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	// plain 401 with no cookie.
 	response, _ = do(noRedirect, http.MethodPost, "/api/login",
 		`{"username":"admin","password":"wrong-password-1"}`, "text/plain")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnsupportedMediaType {
 		t.Errorf("a text/plain login: %d, want 415", response.StatusCode)
 	}
 	response, body = do(noRedirect, http.MethodPost, "/api/login",
 		`{"username":"admin","password":"wrong-password-1"}`, "application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Errorf("a wrong password: %d %s, want 401", response.StatusCode, body)
 	}
@@ -253,14 +259,17 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	// The right password signs in and sets the cookie.
 	response, body = do(browser, http.MethodPost, "/api/login",
 		fmt.Sprintf(`{"username":"admin","password":%q}`, token), "application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `"ok":true`) {
 		t.Fatalf("the sign-in: %d %s", response.StatusCode, body)
 	}
 	response, page = do(browser, http.MethodGet, "/", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(page, "Mongo&nbsp;Scoop") {
 		t.Errorf("GET / after sign-in: %d", response.StatusCode)
 	}
 	response, body = do(browser, http.MethodGet, "/api/state", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `"is_admin":true`) || !strings.Contains(body, `"version"`) {
 		t.Fatalf("GET /api/state after sign-in: %d %s", response.StatusCode, body)
 	}
@@ -280,18 +289,21 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	response, body = do(browser, http.MethodPost, "/api/connection",
 		`{"name":"Bad","host":"localhost","port":"not-a-port","database":"sales","username":"u","password":"p"}`,
 		"application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusBadRequest {
 		t.Errorf("a bad port save: %d %s, want 400", response.StatusCode, body)
 	}
 	response, body = do(browser, http.MethodPost, "/api/connection",
 		`{"id":"missing-id","name":"Ghost","host":"localhost","port":"27018","database":"sales","username":"u","password":"p"}`,
 		"application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusNotFound {
 		t.Errorf("an unknown id save: %d %s, want 404", response.StatusCode, body)
 	}
 	response, body = do(browser, http.MethodPost, "/api/connection",
 		`{"name":"E2E Source","host":"localhost","port":"27018","database":"sales","username":"u","password":"p"}`,
 		"application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("a good save: %d %s", response.StatusCode, body)
 	}
@@ -307,6 +319,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 		t.Fatalf("the save did not skip the connection test: %s", body)
 	}
 	response, body = do(browser, http.MethodGet, "/api/state", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "E2E Source") {
 		t.Errorf("the saved source is not in the state: %s", body)
 	}
@@ -314,21 +327,25 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	// A run needs a real connection and a script, before mongosh is started.
 	response, body = do(browser, http.MethodPost, "/api/run",
 		`{"connection_id":"nope","code":"emit([]);"}`, "application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusNotFound {
 		t.Errorf("a run with no connection: %d %s, want 404", response.StatusCode, body)
 	}
 	response, body = do(browser, http.MethodPost, "/api/run",
 		fmt.Sprintf(`{"connection_id":%q,"code":"   "}`, saved.ID), "application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusBadRequest {
 		t.Errorf("a run with an empty script: %d %s, want 400", response.StatusCode, body)
 	}
 
 	// Signing out ends the session at once.
 	response, body = do(browser, http.MethodPost, "/api/logout", `{}`, "application/json")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("the sign-out: %d %s", response.StatusCode, body)
 	}
 	response, _ = do(browser, http.MethodGet, "/api/state", "", "")
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /api/state after sign-out: %d, want 401", response.StatusCode)
 	}

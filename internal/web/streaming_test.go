@@ -105,12 +105,12 @@ func TestStreamingExportWritesJSONLBuildsFilesAndRebuildsLayout(t *testing.T) {
 		t.Fatalf("jsonl file = %q", string(data))
 	}
 	if runtime.GOOS != "windows" {
-		if info, err := os.Stat(rowsJSONL); err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("jsonl mode = %v, err %v; want 0600", info.Mode().Perm(), err)
+		if info, err2 := os.Stat(rowsJSONL); err2 != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("jsonl mode = %v, err %v; want 0600", info.Mode().Perm(), err2)
 		}
 	}
-	if _, err := os.Stat(server.runs.rowsPath(runID)); !os.IsNotExist(err) {
-		t.Errorf("streaming run also wrote a legacy .rows.json: %v", err)
+	if _, err2 := os.Stat(server.runs.rowsPath(runID)); !os.IsNotExist(err2) {
+		t.Errorf("streaming run also wrote a legacy .rows.json: %v", err2)
 	}
 	for _, path := range []string{"/api/runs/" + runID + "/.rows.jsonl", "/api/runs/" + runID + "/rows.jsonl"} {
 		if got := boss.get(t, path); got.Code != http.StatusNotFound {

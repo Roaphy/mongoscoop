@@ -139,14 +139,14 @@ func TestSaveAndLoad(t *testing.T) {
 
 	cfg.PutConnection(Connection{Name: "Reporting", Host: "localhost", Port: "27018", Username: "u", Password: "secret"})
 	cfg.PutScript(Script{Name: "Paid orders", Code: "emit([]);"})
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	if runtime.GOOS != "windows" {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			t.Fatal(statErr)
 		}
 		if mode := info.Mode().Perm(); mode != 0o600 {
 			t.Errorf("config mode = %o, want 600", mode)
@@ -188,8 +188,8 @@ func TestBindAndPortRoundTrip(t *testing.T) {
 
 	cfg.Bind = "0.0.0.0"
 	cfg.Port = 9443
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	again, err := Load(path)
@@ -201,7 +201,7 @@ func TestBindAndPortRoundTrip(t *testing.T) {
 	}
 
 	old := filepath.Join(dir, "old.json")
-	if err := os.WriteFile(old, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err != nil {
+	if err2 := os.WriteFile(old, []byte(`{"version":1,"connections":[],"scripts":[]}`), 0o600); err2 != nil {
 		t.Fatal(err)
 	}
 	loaded, err := Load(old)
@@ -265,8 +265,8 @@ func TestReadOnlySurvivesSaveAndLoad(t *testing.T) {
 	}
 	cfg.PutConnection(Connection{Name: "Locked", Host: "localhost", Port: "27017", ReadOnly: true})
 	cfg.PutConnection(Connection{Name: "NoFlag", Host: "localhost", Port: "27017"})
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	back, err := Load(path)
 	if err != nil {
@@ -322,8 +322,8 @@ func TestWeekStartDefaultsAndSave(t *testing.T) {
 		t.Errorf("old config week_start = %q, want monday", old.WeekStart)
 	}
 	old.WeekStart = "saturday"
-	if err := old.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := old.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	back, err := Load(path)
 	if err != nil {
@@ -353,8 +353,8 @@ func TestDisableExternalLinksDefaultsAndSave(t *testing.T) {
 		t.Error("an old config without disable_external_links should keep it off")
 	}
 	old.DisableExternalLinks = true
-	if err := old.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := old.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	back, err := Load(path)
 	if err != nil {
@@ -386,8 +386,8 @@ func TestOldSupportURLIsIgnoredAndDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

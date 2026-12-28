@@ -46,9 +46,9 @@ func RequireVersion(ctx context.Context, bin, minimum string) error {
 			return fmt.Errorf("%w (%s)", ErrNotFound, bin)
 		}
 		if text != "" {
-			return fmt.Errorf("mongosh at %q could not be started: %v (%s)", bin, err, firstLineText(text))
+			return fmt.Errorf("mongosh at %q could not be started: %w (%s)", bin, err, firstLineText(text))
 		}
-		return fmt.Errorf("mongosh at %q could not be started: %v", bin, err)
+		return fmt.Errorf("mongosh at %q could not be started: %w", bin, err)
 	}
 	got, ok := parseVersion(text)
 	if !ok {

@@ -904,12 +904,12 @@ func TestBackupCarriesTheKey(t *testing.T) {
 	// another server would receive them, and read the password there.
 	other := t.TempDir()
 	for _, source := range []string{answer.Path, answer.Key} {
-		data, err := os.ReadFile(source)
-		if err != nil {
-			t.Fatal(err)
+		data, readErr := os.ReadFile(source)
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
-		if err := os.WriteFile(filepath.Join(other, filepath.Base(source)), data, 0o600); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(filepath.Join(other, filepath.Base(source)), data, 0o600); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 	}
 	moved, err := config.Load(filepath.Join(other, filepath.Base(answer.Path)))
@@ -955,20 +955,20 @@ func TestRestoreBackup(t *testing.T) {
 	}
 
 	// Change the live config after the backup: a new account appears.
-	if recorder := boss.post(t, "/api/user", `{"username":"later","password":"later-temp-pass","role":"user","groups":["public"]}`); recorder.Code != http.StatusOK {
+	if recorder2 := boss.post(t, "/api/user", `{"username":"later","password":"later-temp-pass","role":"user","groups":["public"]}`); recorder2.Code != http.StatusOK {
 		t.Fatalf("make the later account: %d %s", recorder.Code, recorder.Body)
 	}
 
 	// A standard user cannot restore, and bad names change nothing.
-	if recorder := sara.post(t, "/api/backup/restore", `{"name":`+`"`+backupName+`"}`); recorder.Code != http.StatusForbidden {
+	if recorder2 := sara.post(t, "/api/backup/restore", `{"name":`+`"`+backupName+`"}`); recorder2.Code != http.StatusForbidden {
 		t.Fatalf("a standard user restoring: %d %s", recorder.Code, recorder.Body)
 	}
 	for _, bad := range []string{
 		``, `../config.json`, `config-20260101-000000.json`, `config-not-a-date.json`, `config.json`,
 	} {
 		body := fmt.Sprintf(`{"name":%q}`, bad)
-		if recorder := boss.post(t, "/api/backup/restore", body); recorder.Code != http.StatusBadRequest && recorder.Code != http.StatusNotFound {
-			t.Errorf("restore of %q: %d %s, want a refusal", bad, recorder.Code, recorder.Body)
+		if recorder2 := boss.post(t, "/api/backup/restore", body); recorder2.Code != http.StatusBadRequest && recorder2.Code != http.StatusNotFound {
+			t.Errorf("restore of %q: %d %s, want a refusal", bad, recorder2.Code, recorder2.Body)
 		}
 	}
 	// A file with a backup name that is not a config is refused whole.
@@ -977,11 +977,11 @@ func TestRestoreBackup(t *testing.T) {
 	if err := os.WriteFile(badPath, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if recorder := boss.post(t, "/api/backup/restore", `{"name":"config-20260101-000000.json"}`); recorder.Code != http.StatusBadRequest {
+	if recorder2 := boss.post(t, "/api/backup/restore", `{"name":"config-20260101-000000.json"}`); recorder2.Code != http.StatusBadRequest {
 		t.Fatalf("restoring a file that is not a config: %d %s", recorder.Code, recorder.Body)
 	}
-	if state := boss.get(t, "/api/state").Body.String(); !strings.Contains(state, `"username":"later"`) {
-		t.Fatalf("the refused restores changed the live config: %s", state)
+	if state2 := boss.get(t, "/api/state").Body.String(); !strings.Contains(state2, `"username":"later"`) {
+		t.Fatalf("the refused restores changed the live config: %s", state2)
 	}
 
 	// The good restore. The current config is kept first, every session
@@ -1436,8 +1436,8 @@ func TestAdminSeesEveryAccountsHistory(t *testing.T) {
 	}
 
 	// The other way round, the history is only her own.
-	if state := sara.get(t, "/api/state").Body.String(); strings.Contains(state, bossRun) {
-		t.Errorf("sara sees the administrator's run: %s", state)
+	if state2 := sara.get(t, "/api/state").Body.String(); strings.Contains(state2, bossRun) {
+		t.Errorf("sara sees the administrator's run: %s", state2)
 	}
 
 	// Clearing the history clears your own runs, not the whole server's.

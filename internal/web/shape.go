@@ -127,10 +127,10 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 	}
 	finalState := jobFailed
 	defer func() { s.jobs.finish(jb, finalState) }()
-	if err := s.jobs.waitForStart(jb, lim.maxWait); err != nil {
-		if errors.Is(err, errQueueWait) {
+	if err2 := s.jobs.waitForStart(jb, lim.maxWait); err2 != nil {
+		if errors.Is(err2, errQueueWait) {
 			finalState = jobExpired
-			writeQueueError(w, err, lim)
+			writeQueueError(w, err2, lim)
 			return
 		}
 		finalState = jobCancelled
@@ -145,9 +145,9 @@ func (s *Server) handleShape(w http.ResponseWriter, r *http.Request) {
 	s.jobs.setCancel(jb, cancel)
 
 	shape, err := func() (*mongosh.Shape, error) {
-		uri, release, err := connect.MongoURI(ctx, conn, bin)
-		if err != nil {
-			return nil, err
+		uri, release, connErr := connect.MongoURI(ctx, conn, bin)
+		if connErr != nil {
+			return nil, connErr
 		}
 		defer release()
 		return mongosh.Runner{Bin: bin}.Shape(ctx, uri, database, body.Collection, body.Size)

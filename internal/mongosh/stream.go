@@ -143,8 +143,8 @@ func (r Runner) RunStream(ctx context.Context, uri, code string, text TextOption
 	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "query.js")
 	script := connectLine(uri) + "\n" + preludeStream + "\n" + guardPrelude + "\n" + code + "\n" + footerStream
-	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
-		return nil, err
+	if err2 := os.WriteFile(path, []byte(script), 0o600); err2 != nil {
+		return nil, err2
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -315,7 +315,7 @@ feed:
 		if detail != "" {
 			return res, fmt.Errorf("%s: %s", label, detail)
 		}
-		return res, fmt.Errorf("%s: mongosh failed: %v", label, waitErr)
+		return res, fmt.Errorf("%s: mongosh failed: %w", label, waitErr)
 	}
 
 	// Scripts that print instead of emit() stay compatible: when no batch was

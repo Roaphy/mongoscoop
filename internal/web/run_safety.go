@@ -159,8 +159,8 @@ func (rs *runStore) recover() (failed int, removed int) {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".tmp") {
 				continue
 			}
-			info, err := entry.Info()
-			if err != nil || !info.ModTime().Before(cutoff) {
+			info, entryErr := entry.Info()
+			if entryErr != nil || !info.ModTime().Before(cutoff) {
 				continue
 			}
 			if os.Remove(filepath.Join(rs.dir, entry.Name())) == nil {

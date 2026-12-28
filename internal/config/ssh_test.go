@@ -52,15 +52,15 @@ func TestValidateSSHConnection(t *testing.T) {
 	// SSH needs a jump host once any SSH field is set.
 	conn = validSSHConnection()
 	conn.SSHHost = ""
-	if problem := ValidateConnection(conn, false); problem == nil || problem.Field != "ssh_host" {
-		t.Fatalf("SSH fields without a host: %v", problem)
+	if problem2 := ValidateConnection(conn, false); problem2 == nil || problem2.Field != "ssh_host" {
+		t.Fatalf("SSH fields without a host: %v", problem2)
 	}
 
 	// A bad fingerprint is refused at save.
 	conn = validSSHConnection()
 	conn.SSHFingerprint = "nope"
-	if problem := ValidateConnection(conn, false); problem == nil || problem.Field != "ssh_fingerprint" {
-		t.Fatalf("bad SSH fingerprint: %v", problem)
+	if problem2 := ValidateConnection(conn, false); problem2 == nil || problem2.Field != "ssh_fingerprint" {
+		t.Fatalf("bad SSH fingerprint: %v", problem2)
 	}
 
 	// A key path that is missing is refused clearly.
@@ -68,8 +68,8 @@ func TestValidateSSHConnection(t *testing.T) {
 	conn.SSHAuth = "key"
 	conn.SSHKeyPath = filepath.Join(t.TempDir(), "missing-key")
 	conn.SSHPassword = ""
-	if problem := ValidateConnection(conn, false); problem == nil || problem.Field != "ssh_key_path" {
-		t.Fatalf("missing SSH key: %v", problem)
+	if problem2 := ValidateConnection(conn, false); problem2 == nil || problem2.Field != "ssh_key_path" {
+		t.Fatalf("missing SSH key: %v", problem2)
 	}
 
 	// mongodb+srv:// is rejected with SSH, never silently direct.
@@ -125,8 +125,8 @@ func TestSSHSecretsSealedOnDisk(t *testing.T) {
 	conn.SSHAuth = "password"
 	conn.SSHPassphrase = "key-pass-secret"
 	cfg.PutConnection(conn)
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

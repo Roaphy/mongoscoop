@@ -65,9 +65,9 @@ func CheckMongosh(bin string) (string, error) {
 			return "", fmt.Errorf("mongosh was not found at %q; install mongosh or set mongosh_bin in config.json", bin)
 		}
 		if len(text) > 0 {
-			return "", fmt.Errorf("mongosh at %q could not be started: %v (%s)", bin, err, firstLine(text))
+			return "", fmt.Errorf("mongosh at %q could not be started: %w (%s)", bin, err, firstLine(text))
 		}
-		return "", fmt.Errorf("mongosh at %q could not be started: %v", bin, err)
+		return "", fmt.Errorf("mongosh at %q could not be started: %w", bin, err)
 	}
 	match := mongoshVersionPattern.FindStringSubmatch(text)
 	if len(match) != 4 {
@@ -118,9 +118,9 @@ func StartupCheck(cfg *config.Config) (PreflightReport, error) {
 	if cfg != nil && strings.TrimSpace(cfg.MongoshBin) != "" {
 		report.MongoshBin = strings.TrimSpace(cfg.MongoshBin)
 	}
-	if err := CheckDataDir(dir); err != nil {
-		report.DataDirError = err.Error()
-		return report, err
+	if err2 := CheckDataDir(dir); err2 != nil {
+		report.DataDirError = err2.Error()
+		return report, err2
 	}
 	report.DataDirOK = true
 	version, err := CheckMongosh(report.MongoshBin)

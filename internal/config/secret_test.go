@@ -144,8 +144,8 @@ func TestABackupUsesTheLiveKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupPath := filepath.Join(backups, "config-20260101-120000.json")
-	if err := os.WriteFile(backupPath, data, 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(backupPath, data, 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	restored, err := Load(backupPath)
@@ -176,8 +176,8 @@ func TestAPlainOldConfigStillLoads(t *testing.T) {
 	if !ok || conn.Password != "OldSecret-2026" {
 		t.Fatalf("the old password = %q, found = %v", conn.Password, ok)
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

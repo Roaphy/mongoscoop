@@ -620,7 +620,7 @@ func (t *Tunnel) serveSOCKS(local net.Conn) {
 		return
 	}
 	portBytes := make([]byte, 2)
-	if _, err := io.ReadFull(local, portBytes); err != nil {
+	if _, err2 := io.ReadFull(local, portBytes); err2 != nil {
 		return
 	}
 	dest := net.JoinHostPort(destHost, strconv.Itoa(int(binary.BigEndian.Uint16(portBytes))))

@@ -716,8 +716,8 @@ func (c *Config) Save() error {
 	data = append(data, '\n')
 
 	dir := filepath.Dir(c.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	if err2 := os.MkdirAll(dir, 0o700); err2 != nil {
+		return err2
 	}
 	// Who owns the config now: the file, or the folder when this is the first
 	// write. Root keeps that owner on the new file, so `sudo mongoscoop passwd`
