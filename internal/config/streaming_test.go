@@ -35,8 +35,8 @@ func TestExportsStreamingDefaultsOffAndLoads(t *testing.T) {
 		t.Fatal("a fresh config turned streaming on")
 	}
 	cfg.Exports.Streaming = true
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	raw, _ := os.ReadFile(path)
 	if !strings.Contains(string(raw), `"exports"`) || !strings.Contains(string(raw), `"streaming": true`) {
@@ -51,8 +51,8 @@ func TestExportsStreamingDefaultsOffAndLoads(t *testing.T) {
 	}
 	// Old configs without the exports block keep the old path.
 	old := filepath.Join(dir, "old.json")
-	if err := os.WriteFile(old, []byte(`{"version":1,"mongosh_bin":"mongosh"}`), 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(old, []byte(`{"version":1,"mongosh_bin":"mongosh"}`), 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 	oldCfg, err := Load(old)
 	if err != nil {

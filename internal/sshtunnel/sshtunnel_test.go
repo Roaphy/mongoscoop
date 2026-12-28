@@ -166,7 +166,7 @@ func (f *fakeSSH) handle(c net.Conn) {
 			OriginHost string
 			OriginPort uint32
 		}
-		if err := ssh.Unmarshal(newCh.ExtraData(), &payload); err != nil {
+		if err2 := ssh.Unmarshal(newCh.ExtraData(), &payload); err2 != nil {
 			_ = newCh.Reject(ssh.ConnectionFailed, "bad direct-tcpip request")
 			continue
 		}
@@ -262,8 +262,8 @@ func writeClientKey(t *testing.T, passphrase string) (string, ssh.PublicKey) {
 		t.Fatal(err)
 	}
 	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 	_ = os.Chmod(keyPath, 0o600)
 	sshPub, err := ssh.NewPublicKey(pub)
@@ -420,8 +420,8 @@ func TestKnownHostsAndFingerprintPins(t *testing.T) {
 
 	// An empty known_hosts fails as unknown.
 	emptyKnown := filepath.Join(t.TempDir(), "known_hosts")
-	if err := os.WriteFile(emptyKnown, nil, 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(emptyKnown, nil, 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 	cfg = base
 	cfg.KnownHosts = emptyKnown
@@ -657,8 +657,8 @@ func TestDialTimeoutAndCancel(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
-			c, err := ln.Accept()
-			if err != nil {
+			c, acceptErr := ln.Accept()
+			if acceptErr != nil {
 				return
 			}
 			defer func() { _ = c.Close() }()
@@ -803,8 +803,8 @@ func TestTLSHostnamePreservedThroughTunnel(t *testing.T) {
 	t.Cleanup(func() { _ = tlsListener.Close() })
 	go func() {
 		for {
-			c, err := tlsListener.Accept()
-			if err != nil {
+			c, acceptErr := tlsListener.Accept()
+			if acceptErr != nil {
 				return
 			}
 			go func() {
@@ -830,13 +830,13 @@ func TestTLSHostnamePreservedThroughTunnel(t *testing.T) {
 	defer tun.Close()
 
 	connectTLS := func(serverName string) (string, error) {
-		raw, err := tun.ApplyToURI("mongodb://db.example.test:27017/sales?tls=true")
-		if err != nil {
-			t.Fatal(err)
+		raw, applyErr := tun.ApplyToURI("mongodb://db.example.test:27017/sales?tls=true")
+		if applyErr != nil {
+			t.Fatal(applyErr)
 		}
-		u, err := neturlParseFull(raw)
-		if err != nil {
-			t.Fatal(err)
+		u, parseErr := neturlParseFull(raw)
+		if parseErr != nil {
+			t.Fatal(parseErr)
 		}
 		// Dial the local SOCKS5 listener directly while asking for the original
 		// database destination hostname.
@@ -847,12 +847,12 @@ func TestTLSHostnamePreservedThroughTunnel(t *testing.T) {
 		}
 		defer func() { _ = conn.Close() }()
 		tlsConn := tls.Client(conn, &tls.Config{RootCAs: pool, ServerName: serverName})
-		if err := tlsConn.Handshake(); err != nil {
-			return "", err
+		if handshakeErr := tlsConn.Handshake(); handshakeErr != nil {
+			return "", handshakeErr
 		}
 		buf := make([]byte, 8)
-		if _, err := io.ReadFull(tlsConn, buf); err != nil {
-			return "", err
+		if _, readErr := io.ReadFull(tlsConn, buf); readErr != nil {
+			return "", readErr
 		}
 		return string(buf), nil
 	}

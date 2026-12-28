@@ -71,16 +71,16 @@ func TestConcurrentSaveLeavesNoTempFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	first.EnsureAdmin()
-	if err := first.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := first.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	const writers = 16
 	configs := make([]*Config, writers)
 	for i := range configs {
-		cfg, err := Load(path)
-		if err != nil {
-			t.Fatal(err)
+		cfg, loadErr := Load(path)
+		if loadErr != nil {
+			t.Fatal(loadErr)
 		}
 		configs[i] = cfg
 	}
@@ -90,8 +90,8 @@ func TestConcurrentSaveLeavesNoTempFiles(t *testing.T) {
 		wg.Add(1)
 		go func(cfg *Config) {
 			defer wg.Done()
-			if err := cfg.Save(); err != nil {
-				errs <- err
+			if err2 := cfg.Save(); err2 != nil {
+				errs <- err2
 			}
 		}(cfg)
 	}

@@ -122,8 +122,8 @@ func TestStartAddsBindAndPortToAnOlderConfig(t *testing.T) {
 
 	// A file that already has both is not rewritten, so hand edits survive.
 	cfg.Bind = "0.0.0.0"
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	before, err := os.Stat(path)
 	if err != nil {
@@ -298,17 +298,17 @@ func TestRunNeedsAScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.PutConnection(config.Connection{Name: "Reporting", Host: "localhost", Port: "27017"})
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
-	if err := commandRun([]string{"--connection", "Reporting"}); err == nil {
+	if err2 := commandRun([]string{"--connection", "Reporting"}); err2 == nil {
 		t.Fatal("a run without a script has to fail")
 	}
 
 	empty := filepath.Join(home, "empty.js")
-	if err := os.WriteFile(empty, []byte("   \n"), 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(empty, []byte("   \n"), 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 	err = commandRun([]string{"--connection", "Reporting", "--script", empty})
 	if err == nil || !strings.Contains(err.Error(), "empty") {

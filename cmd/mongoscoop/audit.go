@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -45,7 +46,7 @@ func commandAuditVerify(args []string) error {
 	configPath := flags.String("config", "", "config file; its folder holds audit.json")
 	filePath := flags.String("file", "", "path to audit.json (default: beside the config)")
 	if err := flags.Parse(args); err != nil {
-		if err == flag.ErrHelp {
+		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err

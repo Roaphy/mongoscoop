@@ -131,18 +131,18 @@ func TestGUIPortConflictNamesTheHoldingProcess(t *testing.T) {
 		guard += ".exe"
 	}
 	shimSource := filepath.Join(home, "guard.go")
-	if err := os.WriteFile(shimSource, []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { if len(os.Args) == 2 && os.Args[1] == \"--version\" { fmt.Println(\"2.5.0\"); return }; fmt.Fprintln(os.Stderr, \"mongosh is not installed\"); os.Exit(1) }\n"), 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(shimSource, []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { if len(os.Args) == 2 && os.Args[1] == \"--version\" { fmt.Println(\"2.5.0\"); return }; fmt.Fprintln(os.Stderr, \"mongosh is not installed\"); os.Exit(1) }\n"), 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
-	if out, err := exec.Command("go", "build", "-o", guard, shimSource).CombinedOutput(); err != nil {
-		t.Fatalf("build guard: %v\n%s", err, out)
+	if out, err2 := exec.Command("go", "build", "-o", guard, shimSource).CombinedOutput(); err2 != nil {
+		t.Fatalf("build guard: %v\n%s", err2, out)
 	}
 	cfg := config.Default()
 	path := filepath.Join(home, "config.json")
 	cfg.SetPath(path)
 	cfg.MongoshBin = guard
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	err = commandGUI([]string{"--open=false", "--config", path, "--port", strconv.Itoa(port)})
 	if err == nil || !strings.Contains(err.Error(), "port is in use by") || !strings.Contains(err.Error(), "PID") {

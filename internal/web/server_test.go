@@ -80,14 +80,14 @@ func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
 	}
 	cfg.MongoshBin = os.Args[0]
 	if token == "" {
-		hash, err := auth.Hash(testPassword)
-		if err != nil {
-			t.Fatal(err)
+		hash, hashErr := auth.Hash(testPassword)
+		if hashErr != nil {
+			t.Fatal(hashErr)
 		}
 		cfg.PasswordHash = hash
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	server, err := New(cfg, token, "test")
 	if err != nil {
@@ -709,8 +709,8 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.PasswordHash = hash
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	server, err := New(cfg, "", "test")
@@ -764,8 +764,8 @@ func TestDefaultLoginMustChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.MongoshBin = os.Args[0]
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	if err2 := cfg.Save(); err2 != nil {
+		t.Fatal(err2)
 	}
 	server, err := New(cfg, "", "test")
 	if err != nil {
@@ -926,9 +926,9 @@ func TestReadOnlyIsForcedOnEverySave(t *testing.T) {
 
 	sara := savedUser(t, handler, "sara", "sales")
 	// sara has no group on this source, so she cannot even see it.
-	if rec := sara.post(t, "/api/connection",
-		`{"id":"`+id+`","name":"Reporting","host":"localhost","read_only":false}`); rec.Code != http.StatusForbidden {
-		t.Fatalf("standard user changing read_only: %d, want 403", rec.Code)
+	if rec2 := sara.post(t, "/api/connection",
+		`{"id":"`+id+`","name":"Reporting","host":"localhost","read_only":false}`); rec2.Code != http.StatusForbidden {
+		t.Fatalf("standard user changing read_only: %d, want 403", rec2.Code)
 	}
 	// Even the administrator cannot turn writing on: a missing flag on a new
 	// source loads as read-only too.

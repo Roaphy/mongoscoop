@@ -42,25 +42,25 @@ func TestLoadRestoresNewestReadableBackupWhenConfigIsCorrupt(t *testing.T) {
 	}
 	older := filepath.Join(backupDir, "config-20260101-000000.json")
 	newer := filepath.Join(backupDir, "config-20260102-000000.json")
-	if err := os.WriteFile(older, good, 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(older, good, 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
-	if err := os.WriteFile(newer, []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(newer, []byte("{not json"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	// Give the broken newer backup a later modification time so the loader has
 	// to skip it and use the older readable one.
 	later := time.Now().Add(time.Minute)
-	if err := os.Chtimes(older, time.Now().Add(-time.Minute), time.Now().Add(-time.Minute)); err != nil {
-		t.Fatal(err)
+	if err2 := os.Chtimes(older, time.Now().Add(-time.Minute), time.Now().Add(-time.Minute)); err2 != nil {
+		t.Fatal(err2)
 	}
-	if err := os.Chtimes(newer, later, later); err != nil {
-		t.Fatal(err)
+	if err2 := os.Chtimes(newer, later, later); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	broken := []byte("{\"company_name\": broken")
-	if err := os.WriteFile(path, broken, 0o600); err != nil {
-		t.Fatal(err)
+	if err2 := os.WriteFile(path, broken, 0o600); err2 != nil {
+		t.Fatal(err2)
 	}
 
 	loaded, err := Load(path)

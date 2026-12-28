@@ -391,7 +391,7 @@ func parseExplainPlan(raw string, threshold int, d *planDescriptor) (*explainPla
 	decoder.UseNumber()
 	var doc map[string]any
 	if err := decoder.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("the query plan is not valid JSON: %v", err)
+		return nil, fmt.Errorf("the query plan is not valid JSON: %w", err)
 	}
 	if doc == nil {
 		return nil, errors.New("the query plan is empty")
@@ -552,10 +552,10 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 	}
 	finalState := jobFailed
 	defer func() { s.jobs.finish(jb, finalState) }()
-	if err := s.jobs.waitForStart(jb, lim.maxWait); err != nil {
-		if errors.Is(err, errQueueWait) {
+	if err2 := s.jobs.waitForStart(jb, lim.maxWait); err2 != nil {
+		if errors.Is(err2, errQueueWait) {
 			finalState = jobExpired
-			code, message, retry := queueProblem(err, lim)
+			code, message, retry := queueProblem(err2, lim)
 			w.Header().Set("Retry-After", strconv.Itoa(retry))
 			writeJSON(w, code, withHelp(map[string]any{"ok": false, "error": message}, message))
 			return

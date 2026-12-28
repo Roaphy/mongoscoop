@@ -434,14 +434,14 @@ func VerifyAuditFile(auditPath string) AuditVerifyResult {
 	}
 	log := newAuditLog(auditPath)
 	var list []auditEntry
-	if err := json.Unmarshal(entries, &list); err != nil {
-		result.Problem = "the activity log is not valid JSON: " + err.Error()
+	if err2 := json.Unmarshal(entries, &list); err2 != nil {
+		result.Problem = "the activity log is not valid JSON: " + err2.Error()
 		return result
 	}
 	result.Entries = len(list)
 	if len(list) == 0 {
-		if err := verifyEmptyAudit(log); err != nil {
-			result.Problem = err.Error()
+		if err2 := verifyEmptyAudit(log); err2 != nil {
+			result.Problem = err2.Error()
 			return result
 		}
 		result.OK = true
@@ -455,8 +455,8 @@ func VerifyAuditFile(auditPath string) AuditVerifyResult {
 	var cp *auditCheckpoint
 	if raw, err := os.ReadFile(log.checkpointPath); err == nil {
 		var parsed auditCheckpoint
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			result.Problem = "the audit checkpoint is not valid JSON: " + err.Error()
+		if err2 := json.Unmarshal(raw, &parsed); err2 != nil {
+			result.Problem = "the audit checkpoint is not valid JSON: " + err2.Error()
 			return result
 		}
 		if !hmac.Equal([]byte(parsed.MAC), []byte(checkpointMAC(parsed, key))) {
@@ -472,8 +472,8 @@ func VerifyAuditFile(auditPath string) AuditVerifyResult {
 	var head *auditHead
 	if raw, err := os.ReadFile(log.headPath); err == nil {
 		var parsed auditHead
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			result.Problem = "the audit head is not valid JSON: " + err.Error()
+		if err2 := json.Unmarshal(raw, &parsed); err2 != nil {
+			result.Problem = "the audit head is not valid JSON: " + err2.Error()
 			return result
 		}
 		if !hmac.Equal([]byte(parsed.MAC), []byte(headMAC(parsed, key))) {

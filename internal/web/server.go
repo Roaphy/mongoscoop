@@ -2569,8 +2569,8 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	backupDir := filepath.Join(dir, "backups")
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err.Error())
+	if err2 := os.MkdirAll(backupDir, 0o700); err2 != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err2.Error())
 		return
 	}
 	// The copy holds the data source passwords sealed, so the key goes with it:
@@ -2592,8 +2592,8 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		name += ".enc"
 	}
 	target := filepath.Join(backupDir, name)
-	if err := os.WriteFile(target, data, 0o600); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err.Error())
+	if err2 := os.WriteFile(target, data, 0o600); err2 != nil {
+		writeError(w, http.StatusInternalServerError, "cannot write the backup: "+err2.Error())
 		return
 	}
 	// The page gets the file's own time, the same time /api/state reads, so
@@ -2725,9 +2725,9 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "this backup is encrypted; enter its passphrase")
 			return
 		}
-		plain, err := decryptBackup(data, body.Passphrase)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "cannot open this encrypted backup: "+err.Error())
+		plain, decErr := decryptBackup(data, body.Passphrase)
+		if decErr != nil {
+			writeError(w, http.StatusBadRequest, "cannot open this encrypted backup: "+decErr.Error())
 			return
 		}
 		data = plain
@@ -2735,7 +2735,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	// The copy must be a config before it may replace the live one. Parsing
 	// proves the shape; LoadData below proves the rest, before the swap.
 	var probe json.RawMessage
-	if err := json.Unmarshal(data, &probe); err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+	if unmarshalErr := json.Unmarshal(data, &probe); unmarshalErr != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		writeError(w, http.StatusBadRequest, "that backup is not a config file; nothing was restored")
 		return
 	}
@@ -2768,8 +2768,8 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	// backup and restoring it within the same second would otherwise write
 	// over that backup instead of keeping a second copy.
 	backupDir := filepath.Join(dir, "backups")
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err.Error())
+	if err2 := os.MkdirAll(backupDir, 0o700); err2 != nil {
+		writeError(w, http.StatusInternalServerError, "cannot make the backup folder: "+err2.Error())
 		return
 	}
 	current, err := os.ReadFile(backupPath)

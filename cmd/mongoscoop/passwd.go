@@ -31,7 +31,7 @@ func commandPasswd(args []string) error {
 	configPath := flags.String("config", "", "config file")
 	fromStdin := flags.Bool("stdin", false, "read the new password from stdin")
 	if err := flags.Parse(args); err != nil {
-		if err == flag.ErrHelp {
+		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
@@ -49,8 +49,8 @@ func commandPasswd(args []string) error {
 		if err != nil {
 			return fmt.Errorf("cannot read the password: %w", err)
 		}
-		if err := auth.Check(first); err != nil {
-			return err
+		if err2 := auth.Check(first); err2 != nil {
+			return err2
 		}
 		second, err := term.ReadPassword("Repeat the password: ")
 		if err != nil {

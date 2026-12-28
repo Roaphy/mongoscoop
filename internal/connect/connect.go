@@ -38,8 +38,8 @@ func MongoURI(ctx context.Context, conn config.Connection, bin string) (string, 
 	if !conn.SSHEnabled() {
 		return base, func() {}, nil
 	}
-	if err := mongosh.RequireVersion(ctx, bin, mongosh.MinSSHVersion); err != nil {
-		return "", nil, err
+	if err2 := mongosh.RequireVersion(ctx, bin, mongosh.MinSSHVersion); err2 != nil {
+		return "", nil, err2
 	}
 	tunnel, err := sshtunnel.Dial(ctx, conn.SSHConfig())
 	if err != nil {

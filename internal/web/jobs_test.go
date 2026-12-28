@@ -33,8 +33,8 @@ func TestJobQueueRunsFIFOAndCapsOneUser(t *testing.T) {
 	if a.State != jobRunning {
 		t.Fatalf("the first job is %s, want running", a.State)
 	}
-	if _, err := m.submit("ana", "run", "two", "Reporting", lim); !errors.Is(err, errUserBusy) {
-		t.Fatalf("a second job by the same account = %v, want errUserBusy", err)
+	if _, err2 := m.submit("ana", "run", "two", "Reporting", lim); !errors.Is(err2, errUserBusy) {
+		t.Fatalf("a second job by the same account = %v, want errUserBusy", err2)
 	}
 	b, err := m.submit("bo", "run", "two", "Reporting", lim)
 	if err != nil {
@@ -80,11 +80,11 @@ func TestQueueFullAndQueueWaitExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.submit("ana", "run", "three", "Reporting", lim); !errors.Is(err, errQueueFull) {
-		t.Fatalf("a job over the queue limit = %v, want errQueueFull", err)
+	if _, err2 := m.submit("ana", "run", "three", "Reporting", lim); !errors.Is(err2, errQueueFull) {
+		t.Fatalf("a job over the queue limit = %v, want errQueueFull", err2)
 	}
-	if err := m.waitForStart(b, 25*time.Millisecond); !errors.Is(err, errQueueWait) {
-		t.Fatalf("a job that waited too long = %v, want errQueueWait", err)
+	if err2 := m.waitForStart(b, 25*time.Millisecond); !errors.Is(err2, errQueueWait) {
+		t.Fatalf("a job that waited too long = %v, want errQueueWait", err2)
 	}
 	// The queue place is free at once, but the job is not expired until finish
 	// records the state with its status and result in one step.
@@ -213,11 +213,11 @@ func TestCancelQueuedJobFreesUserSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.submit("bo", "run", "three", "Reporting", lim); !errors.Is(err, errUserBusy) {
-		t.Fatalf("a second job by bo = %v, want errUserBusy", err)
+	if _, err2 := m.submit("bo", "run", "three", "Reporting", lim); !errors.Is(err2, errUserBusy) {
+		t.Fatalf("a second job by bo = %v, want errUserBusy", err2)
 	}
-	if state, _, err := m.cancel(b.ID, "bo", false); err != nil || state != "cancelled" {
-		t.Fatalf("cancel queued = %q, %v", state, err)
+	if state, _, err2 := m.cancel(b.ID, "bo", false); err2 != nil || state != "cancelled" {
+		t.Fatalf("cancel queued = %q, %v", state, err2)
 	}
 	m.finish(b, jobCancelled)
 
