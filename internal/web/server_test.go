@@ -36,10 +36,27 @@ func TestMain(m *testing.M) {
 	if testfake.Enabled() {
 		os.Exit(testfake.Main())
 	}
+	// Under -race every fake mongosh process is this same test binary, and
+	// the race runtime sleeps about one second at exit unless told not to.
+	// Let the child processes exit at once so the suite stays fast.
+	race := os.Getenv("GORACE")
+	if race == "" {
+		_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
+	} else if !strings.Contains(race, "atexit_sleep_ms") {
+		_ = os.Setenv("GORACE", race+" atexit_sleep_ms=0")
+	}
+	// Sign-in and password tests run a real PBKDF2 verify, so use the smallest
+	// work factor Verify accepts. Production still hashes with auth.Hash.
+	hashPassword = func(password string) (string, error) {
+		return auth.HashWithIterations(password, testHashIterations)
+	}
 	os.Exit(m.Run())
 }
 
-const testPassword = "test-password"
+const (
+	testPassword       = "test-password"
+	testHashIterations = 1000
+)
 
 // testDir is a temporary directory that is removed with a few tries. On Windows
 // a file that another handle still holds makes the first RemoveAll fail, and a
@@ -80,7 +97,7 @@ func newTestServer(t *testing.T, token string) (*Server, http.Handler) {
 	}
 	cfg.MongoshBin = os.Args[0]
 	if token == "" {
-		hash, hashErr := auth.Hash(testPassword)
+		hash, hashErr := hashPassword(testPassword)
 		if hashErr != nil {
 			t.Fatal(hashErr)
 		}
@@ -704,7 +721,7 @@ func TestStoredPasswordHashIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.MongoshBin = os.Args[0]
-	hash, err := auth.Hash("s3cret-password")
+	hash, err := hashPassword("s3cret-password")
 	if err != nil {
 		t.Fatal(err)
 	}
