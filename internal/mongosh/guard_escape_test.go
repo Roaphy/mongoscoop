@@ -64,6 +64,20 @@ func TestLiveGuardBlocksNodeEscapes(t *testing.T) {
 	if err2 := os.WriteFile(path, []byte(script.String()), 0o600); err2 != nil {
 		t.Fatal(err2)
 	}
+	// The first mongosh start on a fresh Windows runner can take well over
+	// twenty seconds while the OS loads the large binary. Warm mongosh up
+	// first, with its own generous timeout, so the timed probe below
+	// measures the guard and not the cold start.
+	warmPath := filepath.Join(dir, "warmup.js")
+	if err2 := os.WriteFile(warmPath, []byte(`print("warmup");`), 0o600); err2 != nil {
+		t.Fatal(err2)
+	}
+	warmCtx, warmCancel := context.WithTimeout(context.Background(), 90*time.Second)
+	warmOut, warmErr := exec.CommandContext(warmCtx, bin, "--nodb", "--quiet", "--file", warmPath).CombinedOutput()
+	warmCancel()
+	if warmErr != nil {
+		t.Fatalf("mongosh warm-up failed: %v\n%s", warmErr, warmOut)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, "--nodb", "--quiet", "--file", path).CombinedOutput()
