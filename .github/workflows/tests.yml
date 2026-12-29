@@ -58,6 +58,25 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # mongosh.exe is a 170 MB single binary. On a fresh Windows runner, its
+      # first start faults the startup snapshot in from disk and can take
+      # 20-36 seconds. Read the file once in order, so Windows caches it in
+      # about 1 second; the mongosh warm-up in the test is then warm.
+      - name: Warm mongosh file cache
+        run: |
+          $cmd = Get-Command mongosh -ErrorAction SilentlyContinue
+          if (-not $cmd) {
+            Write-Host "mongosh is not installed; skip cache warm-up"
+            exit 0
+          }
+          $stream = [System.IO.File]::Open($cmd.Source, 'Open', 'Read', 'ReadWrite')
+          try {
+            $buffer = New-Object byte[] 4194304
+            while ($stream.Read($buffer, 0, $buffer.Length) -gt 0) {}
+          } finally {
+            $stream.Close()
+          }
+
       - name: Test
         run: go test ./...
 
