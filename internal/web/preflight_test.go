@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Roaphy/mongoscoop/internal/config"
 )
@@ -30,6 +31,19 @@ import (
 func TestCheckMongoshReportsMissingBinary(t *testing.T) {
 	if _, err := CheckMongosh(filepath.Join(t.TempDir(), "no-such-mongosh")); err == nil || !strings.Contains(err.Error(), "mongosh was not found") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestCheckMongoshToleratesSlowFirstStart(t *testing.T) {
+	t.Setenv("FAKE_MONGOSH", "1")
+	t.Setenv("FAKE_MONGOSH_VERSION_DELAY", "5200ms")
+	started := time.Now()
+	version, err := CheckMongosh(os.Args[0])
+	if err != nil || version != "2.5.0" {
+		t.Fatalf("CheckMongosh = %q, err = %v", version, err)
+	}
+	if elapsed := time.Since(started); elapsed < 5*time.Second {
+		t.Fatalf("fake mongosh returned in %s, want a delay over 5s", elapsed)
 	}
 }
 

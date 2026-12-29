@@ -53,6 +53,10 @@ var mongoshVersionPattern = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 // runs mongosh --version again. GUI state and Settings use the cached value.
 const mongoshHealthRefresh = 30 * time.Second
 
+// A cold mongosh start on a small VM can take more than 5 seconds. Give the
+// version probe enough room so startup preflight does not kill it early.
+const mongoshVersionTimeout = 20 * time.Second
+
 func mongoshBinName(bin string) string {
 	bin = strings.TrimSpace(bin)
 	if bin == "" {
@@ -65,7 +69,7 @@ func mongoshBinName(bin string) string {
 // or newer. A missing binary or an old version explains how to fix it.
 func CheckMongosh(bin string) (string, error) {
 	bin = mongoshBinName(bin)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), mongoshVersionTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
 	text := strings.TrimSpace(string(out))
