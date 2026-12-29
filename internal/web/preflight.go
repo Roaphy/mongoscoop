@@ -167,16 +167,16 @@ func (s *Server) storeMongosh(bin, version string, err error) {
 
 // cachedMongosh returns the last check for bin. A different binary path is a
 // miss, so changing mongosh_bin in config is noticed at once.
-func (s *Server) cachedMongosh(bin string) (string, error, time.Time, bool) {
+func (s *Server) cachedMongosh(bin string) (string, time.Time, bool, error) {
 	if s == nil {
-		return "", nil, time.Time{}, false
+		return "", time.Time{}, false, nil
 	}
 	s.preflightMu.Lock()
 	defer s.preflightMu.Unlock()
 	if s.mongoshBin != bin || s.mongoshCheckedAt.IsZero() {
-		return "", nil, time.Time{}, false
+		return "", time.Time{}, false, nil
 	}
-	return s.mongoshVersion, s.mongoshErr, s.mongoshCheckedAt, true
+	return s.mongoshVersion, s.mongoshCheckedAt, true, s.mongoshErr
 }
 
 // checkMongosh uses the cached version when the binary path matches and the
@@ -185,7 +185,7 @@ func (s *Server) cachedMongosh(bin string) (string, error, time.Time, bool) {
 func (s *Server) checkMongosh(bin string, maxAge time.Duration, force bool) (string, error) {
 	bin = mongoshBinName(bin)
 	if !force {
-		if version, err, checkedAt, ok := s.cachedMongosh(bin); ok && (maxAge < 0 || time.Since(checkedAt) <= maxAge) {
+		if version, checkedAt, ok, err := s.cachedMongosh(bin); ok && (maxAge < 0 || time.Since(checkedAt) <= maxAge) {
 			return version, err
 		}
 	}
