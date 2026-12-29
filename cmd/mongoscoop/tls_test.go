@@ -18,11 +18,15 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"math/big"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +69,125 @@ func writeTestCertificate(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	return certPath, keyPath
+}
+
+func writeRSA4096TestCertificate(t *testing.T) (string, string, *x509.CertPool) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "cert.pem")
+	keyPath := filepath.Join(dir, "key.pem")
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certPath, keyPath, pool
+}
+
+func TestBuiltInHTTPSWithRSA4096(t *testing.T) {
+	certPath, keyPath, pool := writeRSA4096TestCertificate(t)
+	cfg := config.Default()
+	cfg.TLSCert, cfg.TLSKey = certPath, keyPath
+	enabled, tlsCfg, err := uiTLSConfig(cfg, false)
+	if err != nil {
+		t.Fatalf("TLS with RSA 4096 keys: %v", err)
+	}
+	if !enabled || tlsCfg == nil || len(tlsCfg.Certificates) != 1 {
+		t.Fatalf("TLS with RSA 4096 keys was not enabled: enabled=%v cfg=%+v", enabled, tlsCfg)
+	}
+	key, ok := tlsCfg.Certificates[0].PrivateKey.(*rsa.PrivateKey)
+	if !ok {
+		t.Fatalf("loaded TLS private key is %T, want RSA", tlsCfg.Certificates[0].PrivateKey)
+	}
+	if key.N.BitLen() != 4096 {
+		t.Fatalf("loaded TLS private key is %d bits, want 4096", key.N.BitLen())
+	}
+	leaf, err := x509.ParseCertificate(tlsCfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, ok := leaf.PublicKey.(*rsa.PublicKey)
+	if !ok || pub.N.BitLen() != 4096 {
+		t.Fatalf("loaded TLS certificate public key is %T, want RSA 4096", leaf.PublicKey)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "https-ok")
+		}),
+		TLSConfig: tlsCfg,
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.ServeTLS(ln, "", "") }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		<-served
+	})
+
+	clientTLS := &tls.Config{RootCAs: pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}
+	conn, err := tls.Dial("tcp", ln.Addr().String(), clientTLS)
+	if err != nil {
+		t.Fatalf("HTTPS handshake with built-in RSA 4096 certificate: %v", err)
+	}
+	state := conn.ConnectionState()
+	_ = conn.Close()
+	if state.Version < tls.VersionTLS12 {
+		t.Fatalf("negotiated TLS version = %x, want TLS 1.2 or newer", state.Version)
+	}
+	if len(state.PeerCertificates) == 0 {
+		t.Fatal("HTTPS handshake returned no peer certificate")
+	}
+	peer, ok := state.PeerCertificates[0].PublicKey.(*rsa.PublicKey)
+	if !ok || peer.N.BitLen() != 4096 {
+		t.Fatalf("HTTPS peer key is %T, want RSA 4096", state.PeerCertificates[0].PublicKey)
+	}
+
+	transport := &http.Transport{TLSClientConfig: clientTLS}
+	defer transport.CloseIdleConnections()
+	resp, err := (&http.Client{Transport: transport}).Get("https://" + ln.Addr().String() + "/")
+	if err != nil {
+		t.Fatalf("HTTPS GET with built-in RSA 4096 certificate: %v", err)
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if resp.StatusCode != http.StatusOK || string(body) != "https-ok" {
+		t.Fatalf("HTTPS response = %d %q, want 200 https-ok", resp.StatusCode, body)
+	}
 }
 
 func TestBuiltInTLSConfig(t *testing.T) {
