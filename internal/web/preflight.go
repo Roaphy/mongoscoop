@@ -49,13 +49,22 @@ type PreflightReport struct {
 
 var mongoshVersionPattern = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
+// mongoshHealthRefresh is how long /healthz keeps a mongosh version before it
+// runs mongosh --version again. GUI state and Settings use the cached value.
+const mongoshHealthRefresh = 30 * time.Second
+
+func mongoshBinName(bin string) string {
+	bin = strings.TrimSpace(bin)
+	if bin == "" {
+		return config.DefaultMongoshBin
+	}
+	return bin
+}
+
 // CheckMongosh runs mongosh --version and accepts a MongoDB Shell version 1.0
 // or newer. A missing binary or an old version explains how to fix it.
 func CheckMongosh(bin string) (string, error) {
-	bin = strings.TrimSpace(bin)
-	if bin == "" {
-		bin = config.DefaultMongoshBin
-	}
+	bin = mongoshBinName(bin)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
@@ -134,9 +143,70 @@ func StartupCheck(cfg *config.Config) (PreflightReport, error) {
 	return report, nil
 }
 
-// Preflight checks the live environment for /healthz and Settings. Port
-// details come from the listener that main started, when it is known.
+// SeedMongosh stores the version StartupCheck found, so the first GUI load
+// does not start mongosh again.
+func (s *Server) SeedMongosh(bin, version string) {
+	version = strings.TrimSpace(version)
+	if s == nil || version == "" {
+		return
+	}
+	s.storeMongosh(mongoshBinName(bin), version, nil)
+}
+
+func (s *Server) storeMongosh(bin, version string, err error) {
+	if s == nil {
+		return
+	}
+	s.preflightMu.Lock()
+	s.mongoshBin = bin
+	s.mongoshVersion = version
+	s.mongoshErr = err
+	s.mongoshCheckedAt = time.Now()
+	s.preflightMu.Unlock()
+}
+
+// cachedMongosh returns the last check for bin. A different binary path is a
+// miss, so changing mongosh_bin in config is noticed at once.
+func (s *Server) cachedMongosh(bin string) (string, error, time.Time, bool) {
+	if s == nil {
+		return "", nil, time.Time{}, false
+	}
+	s.preflightMu.Lock()
+	defer s.preflightMu.Unlock()
+	if s.mongoshBin != bin || s.mongoshCheckedAt.IsZero() {
+		return "", nil, time.Time{}, false
+	}
+	return s.mongoshVersion, s.mongoshErr, s.mongoshCheckedAt, true
+}
+
+// checkMongosh uses the cached version when the binary path matches and the
+// result is within maxAge. A negative maxAge accepts any cached result for the
+// same binary. force runs mongosh now and replaces the cache.
+func (s *Server) checkMongosh(bin string, maxAge time.Duration, force bool) (string, error) {
+	bin = mongoshBinName(bin)
+	if !force {
+		if version, err, checkedAt, ok := s.cachedMongosh(bin); ok && (maxAge < 0 || time.Since(checkedAt) <= maxAge) {
+			return version, err
+		}
+	}
+	version, err := CheckMongosh(bin)
+	s.storeMongosh(bin, version, err)
+	return version, err
+}
+
+// Preflight returns the live environment checks for the GUI and Settings. The
+// mongosh version comes from the cache so opening the GUI stays fast.
 func (s *Server) Preflight() PreflightReport {
+	return s.preflight(false, -1)
+}
+
+// healthPreflight lets /healthz refresh an expired mongosh check, without
+// starting mongosh on every probe.
+func (s *Server) healthPreflight() PreflightReport {
+	return s.preflight(false, mongoshHealthRefresh)
+}
+
+func (s *Server) preflight(force bool, maxAge time.Duration) PreflightReport {
 	report := PreflightReport{PortOK: true}
 	s.mu.Lock()
 	bin := config.DefaultMongoshBin
@@ -157,7 +227,7 @@ func (s *Server) Preflight() PreflightReport {
 	} else {
 		report.DataDirOK = true
 	}
-	if version, err := CheckMongosh(bin); err != nil {
+	if version, err := s.checkMongosh(bin, maxAge, force); err != nil {
 		report.MongoshError = err.Error()
 	} else {
 		report.MongoshOK = true
@@ -168,6 +238,7 @@ func (s *Server) Preflight() PreflightReport {
 }
 
 // handleDiagnostics returns the current preflight report to the Settings page.
+// A POST is the Check again button and runs mongosh now.
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -177,7 +248,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only an administrator can check diagnostics")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Preflight())
+	writeJSON(w, http.StatusOK, s.preflight(r.Method == http.MethodPost, -1))
 }
 
 // SetListenPort records the port the UI listener is bound to.
