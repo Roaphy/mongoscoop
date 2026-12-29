@@ -201,4 +201,4 @@ When a run or connection test fails, the page shows a short message and a **Tech
 
 Use [GitHub Issues](https://github.com/Roaphy/mongoscoop/issues) for public bug reports and feature requests. For commercial or consulting support, contact the maintainers through the repository. Never send passwords, tokens, private keys, connection strings, customer data or exploit payloads in a public issue.
 
-Project files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Maintainers](MAINTAINERS.md), [Authors](AUTHORS), [License](LICENSE) and [Notice](NOTICE).
+Project files: [Contributing](CONTRIBUTING.md), [Maintainers](MAINTAINERS.md), [Authors](AUTHORS), [License](LICENSE) and [Notice](NOTICE).

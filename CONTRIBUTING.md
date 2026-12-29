@@ -1,6 +1,6 @@
 # Contributing to mongoscoop
 
-Thank you for helping improve mongoscoop. By taking part, you agree to follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Thank you for helping improve mongoscoop.
 
 ## Where to ask
 
