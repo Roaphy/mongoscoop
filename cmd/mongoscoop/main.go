@@ -213,7 +213,8 @@ func commandGUI(args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err2 := web.StartupCheck(cfg); err2 != nil {
+	preflight, err2 := web.StartupCheck(cfg)
+	if err2 != nil {
 		return fmt.Errorf("preflight check failed: %w", err2)
 	}
 	server, err := web.New(cfg, password, version)
@@ -221,6 +222,7 @@ func commandGUI(args []string) error {
 		return err
 	}
 	defer server.Close()
+	server.SeedMongosh(preflight.MongoshBin, preflight.MongoshVersion)
 
 	if listenPort < 1 || listenPort > 65535 {
 		return fmt.Errorf("port %d is not between 1 and 65535 (set it in %s or with --port)", listenPort, cfg.Path())

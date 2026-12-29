@@ -97,6 +97,14 @@ type Server struct {
 	// restarting the service signs everyone out.
 	sessionMu sync.Mutex
 	sessions  map[string]session
+
+	// preflightMu guards the last mongosh check so opening the GUI does not
+	// start a Node process on every state request.
+	preflightMu      sync.Mutex
+	mongoshBin       string
+	mongoshVersion   string
+	mongoshErr       error
+	mongoshCheckedAt time.Time
 }
 
 // New builds the server. token is a one-off plaintext password for the
