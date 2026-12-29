@@ -198,6 +198,93 @@ func TestPanelFilesNeedASession(t *testing.T) {
 	}
 }
 
+// Versioned CSS and JS links name the embedded bytes, so the browser may keep
+// them for a year. Unversioned or stale links stay no-store, and the page HTML
+// stays no-store so it always gives the current URLs.
+func TestVersionedAssetsUseCacheOnlyForCurrentContent(t *testing.T) {
+	handler := newServer(t, "")
+	boss := admin(t, handler)
+	stranger := signedOut(handler)
+
+	assets := []struct {
+		name    string
+		browser *client
+	}{
+		{"style.css", stranger},
+		{"login.js", stranger},
+		{"app.js", boss},
+	}
+	for _, asset := range assets {
+		version := assetVersion(asset.name)
+		if version == "" {
+			t.Fatalf("no content version for %s", asset.name)
+		}
+		versioned := "/assets/" + asset.name + "?v=" + version
+		cached := asset.browser.get(t, versioned)
+		if cached.Code != http.StatusOK {
+			t.Fatalf("%s = %d, want 200", versioned, cached.Code)
+		}
+		if got := cached.Header().Get("Cache-Control"); got != assetCacheControl {
+			t.Errorf("%s: Cache-Control = %q, want %q", versioned, got, assetCacheControl)
+		}
+		if got := cached.Header().Get("ETag"); got != `"`+version+`"` {
+			t.Errorf("%s: ETag = %q, want %q", versioned, got, `"`+version+`"`)
+		}
+		if got := cached.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q, want nosniff", versioned, got)
+		}
+		plain := asset.browser.get(t, "/assets/"+asset.name)
+		if plain.Code != http.StatusOK || plain.Body.String() != cached.Body.String() {
+			t.Errorf("/assets/%s did not serve the same bytes as its versioned URL", asset.name)
+		}
+		for _, unversioned := range []string{"/assets/" + asset.name, "/assets/" + asset.name + "?v=stale", "/assets/" + asset.name + "?v="} {
+			recorder := asset.browser.get(t, unversioned)
+			if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s: Cache-Control = %q, want no-store", unversioned, got)
+			}
+		}
+		notModified := asset.browser.do(t, http.MethodGet, versioned, "", map[string]string{"If-None-Match": `"` + version + `"`})
+		if notModified.Code != http.StatusNotModified || notModified.Body.Len() != 0 {
+			t.Errorf("%s with If-None-Match = %d with %d bytes, want 304 with no body", versioned, notModified.Code, notModified.Body.Len())
+		}
+	}
+
+	// The sign-in page and the panel page give the current hashed URLs.
+	login := stranger.get(t, "/login")
+	if login.Code != http.StatusOK {
+		t.Fatalf("/login = %d", login.Code)
+	}
+	if got := login.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("/login: Cache-Control = %q, want no-store", got)
+	}
+	for _, want := range []string{
+		`href="/assets/style.css?v=` + assetVersion("style.css") + `"`,
+		`src="/assets/login.js?v=` + assetVersion("login.js") + `"`,
+	} {
+		if !strings.Contains(login.Body.String(), want) {
+			t.Errorf("the sign-in page does not contain %s", want)
+		}
+	}
+	page := boss.get(t, "/")
+	if page.Code != http.StatusOK {
+		t.Fatalf("/ = %d", page.Code)
+	}
+	if got := page.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("/: Cache-Control = %q, want no-store", got)
+	}
+	for _, want := range []string{
+		`href="/assets/style.css?v=` + assetVersion("style.css") + `"`,
+		`src="/assets/app.js?v=` + assetVersion("app.js") + `"`,
+	} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("the panel page does not contain %s", want)
+		}
+	}
+	if got := stranger.get(t, "/assets/app.js?v="+assetVersion("app.js")); got.Code != http.StatusNotFound {
+		t.Errorf("app.js without a session = %d, want 404", got.Code)
+	}
+}
+
 // The wait counts one address as well as one account: after the limit, another
 // name from the same computer waits too.
 func TestWrongNamesFromOneAddressAreLimited(t *testing.T) {

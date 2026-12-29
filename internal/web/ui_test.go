@@ -897,8 +897,8 @@ func TestActivitySupportAndAirGapUI(t *testing.T) {
 		`Community bug reports and feature requests:`,
 		`Paid installation, upgrade, Kubernetes, TLS hardening, custom integration, or SLA/consulting:`,
 		`Security vulnerabilities:`,
-		`href="/assets/style.css?v=3.2.2n"`,
-		`src="/assets/app.js?v=3.2.2n"`,
+		`href="/assets/style.css?v=` + assetVersion("style.css") + `"`,
+		`src="/assets/app.js?v=` + assetVersion("app.js") + `"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page is missing %s", want)
@@ -910,7 +910,7 @@ func TestActivitySupportAndAirGapUI(t *testing.T) {
 	if strings.Contains(page, "mailto:") {
 		t.Error("the page has a mailto link before the state and air-gap flag are loaded")
 	}
-	if !strings.Contains(login, `href="/assets/style.css?v=3.2.2n"`) {
+	if !strings.Contains(login, `href="/assets/style.css?v=`+assetVersion("style.css")+`"`) {
 		t.Error("the sign-in page did not bump its stylesheet cache tag")
 	}
 
@@ -1018,8 +1018,8 @@ func TestSupportModalUXAndAirGapUI(t *testing.T) {
 		`Open email app`,
 		`Community bug reports and feature requests:`,
 		`Security vulnerabilities:`,
-		`href="/assets/style.css?v=3.2.2n"`,
-		`src="/assets/app.js?v=3.2.2n"`,
+		`href="/assets/style.css?v=` + assetVersion("style.css") + `"`,
+		`src="/assets/app.js?v=` + assetVersion("app.js") + `"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page is missing %s", want)
@@ -1037,7 +1037,7 @@ func TestSupportModalUXAndAirGapUI(t *testing.T) {
 	if strings.Contains(page, "mailto:") {
 		t.Error("the page has a mailto link before the state and air-gap flag are loaded")
 	}
-	if !strings.Contains(login, `href="/assets/style.css?v=3.2.2n"`) {
+	if !strings.Contains(login, `href="/assets/style.css?v=`+assetVersion("style.css")+`"`) {
 		t.Error("the sign-in page did not bump its stylesheet cache tag")
 	}
 
