@@ -745,7 +745,7 @@ func TestApplyToURIAddsProxyAndKeepsTLSHostname(t *testing.T) {
 
 func makeTLSCert(t *testing.T, hostname string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
-	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	caKey, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func makeTLSCert(t *testing.T, hostname string) (tls.Certificate, *x509.CertPool
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
-	serverKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	serverKey, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
