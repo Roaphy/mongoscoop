@@ -62,19 +62,23 @@ type fakeSSH struct {
 type fakeSSHOptions struct {
 	password string
 	pubKey   ssh.PublicKey
+	hostKey  ssh.Signer
 	dial     func(dest string) (net.Conn, error)
 	delay    time.Duration
 }
 
 func newFakeSSH(t *testing.T, opts fakeSSHOptions) *fakeSSH {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(priv)
-	if err != nil {
-		t.Fatal(err)
+	signer := opts.hostKey
+	if signer == nil {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signer, err = ssh.NewSignerFromKey(priv)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -271,6 +275,120 @@ func writeClientKey(t *testing.T, passphrase string) (string, ssh.PublicKey) {
 		t.Fatal(err)
 	}
 	return keyPath, sshPub
+}
+
+func writeRSA4096ClientKey(t *testing.T) (string, ssh.PublicKey) {
+	t.Helper()
+	priv, err := rsa.GenerateKey(rand.Reader, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv.Precompute()
+	block, err := ssh.MarshalPrivateKey(priv, "rsa 4096 test key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "id_rsa")
+	if err = os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(keyPath, 0o600)
+	pub, err := ssh.NewPublicKey(&priv.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keyPath, pub
+}
+
+func rsa4096Bits(t *testing.T, key ssh.PublicKey) int {
+	t.Helper()
+	cryptoPub, ok := key.(ssh.CryptoPublicKey)
+	if !ok {
+		t.Fatalf("SSH key %q is not a crypto public key", key.Type())
+	}
+	rsaPub, ok := cryptoPub.CryptoPublicKey().(*rsa.PublicKey)
+	if !ok {
+		t.Fatalf("SSH key %q is %T, want RSA", key.Type(), cryptoPub.CryptoPublicKey())
+	}
+	return rsaPub.N.BitLen()
+}
+
+func TestRSA4096JumpHostLogin(t *testing.T) {
+	hostKey, err := rsa.GenerateKey(rand.Reader, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostSigner, err := ssh.NewSignerFromKey(hostKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostSigner.PublicKey().Type() != ssh.KeyAlgoRSA {
+		t.Fatalf("host key type = %q, want %q", hostSigner.PublicKey().Type(), ssh.KeyAlgoRSA)
+	}
+	if bits := rsa4096Bits(t, hostSigner.PublicKey()); bits != 4096 {
+		t.Fatalf("host key size = %d bits, want 4096", bits)
+	}
+
+	keyPath, clientPub := writeRSA4096ClientKey(t)
+	if clientPub.Type() != ssh.KeyAlgoRSA {
+		t.Fatalf("client key type = %q, want %q", clientPub.Type(), ssh.KeyAlgoRSA)
+	}
+	if bits := rsa4096Bits(t, clientPub); bits != 4096 {
+		t.Fatalf("client key size = %d bits, want 4096", bits)
+	}
+
+	echo := startEcho(t)
+	fake := newFakeSSH(t, fakeSSHOptions{
+		hostKey: hostSigner,
+		pubKey:  clientPub,
+		dial: func(string) (net.Conn, error) {
+			return net.Dial("tcp", echo)
+		},
+	})
+	host, port := hostAndPort(t, fake.Addr())
+	base := Config{Host: host, Port: port, User: "ops", Auth: "key", KeyPath: keyPath}
+
+	exercise := func(t *testing.T, tun *Tunnel) {
+		t.Helper()
+		conn, _ := dialSOCKS(t, tun.ProxyAddr(), tun.ProxyUsername(), tun.ProxyPassword(), "db.example.test", 27017, 0)
+		if conn == nil {
+			t.Fatal("RSA 4096 jump-host tunnel did not accept a SOCKS connection")
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := conn.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 4)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ping" {
+			t.Fatalf("echo through RSA 4096 jump-host tunnel = %q, err %v", buf, err)
+		}
+		dests := fake.Destinations()
+		if len(dests) == 0 || dests[len(dests)-1] != "db.example.test:27017" {
+			t.Fatalf("SSH direct-tcpip destination = %v, want db.example.test:27017", dests)
+		}
+	}
+
+	t.Run("known_hosts", func(t *testing.T) {
+		cfg := base
+		cfg.KnownHosts = writeKnownHosts(t, fake.Addr(), hostSigner.PublicKey())
+		tun, err := Dial(context.Background(), cfg)
+		if err != nil {
+			t.Fatalf("RSA 4096 jump-host login with known_hosts: %v", err)
+		}
+		defer tun.Close()
+		exercise(t, tun)
+	})
+
+	t.Run("fingerprint", func(t *testing.T) {
+		cfg := base
+		cfg.Fingerprint = ssh.FingerprintSHA256(hostSigner.PublicKey())
+		tun, err := Dial(context.Background(), cfg)
+		if err != nil {
+			t.Fatalf("RSA 4096 jump-host login with fingerprint: %v", err)
+		}
+		defer tun.Close()
+		exercise(t, tun)
+	})
 }
 
 func hostAndPort(t *testing.T, addr string) (string, string) {
