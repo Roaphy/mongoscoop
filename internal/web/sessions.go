@@ -526,6 +526,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	page = []byte(strings.ReplaceAll(string(page), "{{company}}", companyLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{help}}", helpLine))
 	page = []byte(strings.ReplaceAll(string(page), "{{support}}", supportLine))
+	page = versionAssetURLs(page)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(page)

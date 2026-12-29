@@ -61,13 +61,6 @@ func TestTheVersionIsTheSameEverywhere(t *testing.T) {
 		t.Errorf("the Debian changelog starts with %q", first)
 	}
 
-	for _, page := range []string{"internal/web/assets/index.html", "internal/web/assets/login.html"} {
-		body := repoFile(t, page)
-		if count := strings.Count(body, "?v="+Version+"n"); count < 2 {
-			t.Errorf("%s asks for %d files at ?v=%sn, want the page and its stylesheet", page, count, Version)
-		}
-	}
-
 	readme := repoFile(t, "README.md")
 	for _, name := range []string{"mongoscoop-" + Version + "-1", "mongoscoop_" + Version + "_amd64.deb"} {
 		if !strings.Contains(readme, name) {

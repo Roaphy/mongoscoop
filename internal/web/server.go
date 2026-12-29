@@ -20,8 +20,10 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +58,11 @@ var assetsFS embed.FS
 const (
 	previewRows  = 200
 	maxBodyBytes = 8 << 20
+
+	// assetCacheControl is for an asset URL that names the current content.
+	// private keeps a shared cache from serving the panel script without a
+	// session, while the browser can keep the bytes for a year.
+	assetCacheControl = "private, max-age=31536000, immutable"
 
 	// A probe is the Test button or the database list. mongosh's own server
 	// selection can spend 30s on a bad host, so give it room to report the
@@ -183,7 +190,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.handleIndex(w, r)
 	})
-	mux.Handle("/assets/", http.StripPrefix("/assets/", cacheable(files)))
+	mux.Handle("/assets/", cacheable(http.StripPrefix("/assets/", files)))
 
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/password", s.handlePasswordChange)
@@ -233,12 +240,47 @@ func (s *Server) Handler() http.Handler {
 	return s.guard(mux)
 }
 
+// assetVersion returns a short content hash for an embedded asset. The pages
+// put it in the query string, so changed bytes always get a new URL.
+func assetVersion(name string) string {
+	data, err := assetsFS.ReadFile("assets/" + name)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
+}
+
+var assetLinkPattern = regexp.MustCompile(`(?:"/assets/([A-Za-z0-9._-]+))\?v=[^"]*"`)
+
+// versionAssetURLs replaces each CSS and JS link query with the asset's content
+// hash. The page itself is served with no-store, so a changed file always gets
+// a new URL and cannot stay behind an old browser cache entry.
+func versionAssetURLs(page []byte) []byte {
+	return assetLinkPattern.ReplaceAllFunc(page, func(match []byte) []byte {
+		parts := assetLinkPattern.FindSubmatch(match)
+		if len(parts) != 2 {
+			return match
+		}
+		version := assetVersion(string(parts[1]))
+		if version == "" {
+			return match
+		}
+		return []byte(`"/assets/` + string(parts[1]) + `?v=` + version + `"`)
+	})
+}
+
 func cacheable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A changed page script must reach an open browser at once. no-cache
-		// can let a browser keep old bytes after a normal reload in some
-		// setups, which can leave the new Buttons beside the old list code.
 		w.Header().Set("Cache-Control", "no-store")
+		if version := assetVersion(strings.TrimPrefix(r.URL.Path, "/assets/")); version != "" {
+			w.Header().Set("ETag", `"`+version+`"`)
+			// Only a URL that names the current bytes gets the long cache. A
+			// shared cache must not keep app.js because it needs a session.
+			if r.URL.Query().Get("v") == version {
+				w.Header().Set("Cache-Control", assetCacheControl)
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -421,6 +463,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the page is missing from this build")
 		return
 	}
+	page = versionAssetURLs(page)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(page)
