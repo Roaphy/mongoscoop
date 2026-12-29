@@ -80,6 +80,11 @@ func Main() int {
 	script := ""
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v") {
+		if delay := os.Getenv("FAKE_MONGOSH_VERSION_DELAY"); delay != "" {
+			if d, err := time.ParseDuration(delay); err == nil && d > 0 {
+				time.Sleep(d)
+			}
+		}
 		version := os.Getenv("FAKE_MONGOSH_VERSION")
 		if version == "" {
 			version = "2.5.0"
