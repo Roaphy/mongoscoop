@@ -23,6 +23,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -153,7 +154,9 @@ func TestBuiltInHTTPSWithRSA4096(t *testing.T) {
 	go func() { served <- server.ServeTLS(ln, "", "") }()
 	t.Cleanup(func() {
 		_ = server.Close()
-		<-served
+		if serveErr := <-served; serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			t.Errorf("built-in HTTPS server stopped with error: %v", serveErr)
+		}
 	})
 
 	clientTLS := &tls.Config{RootCAs: pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}

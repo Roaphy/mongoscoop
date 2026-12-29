@@ -289,7 +289,7 @@ func writeRSA4096ClientKey(t *testing.T) (string, ssh.PublicKey) {
 		t.Fatal(err)
 	}
 	keyPath := filepath.Join(t.TempDir(), "id_rsa")
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err != nil {
+	if err = os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Chmod(keyPath, 0o600)
