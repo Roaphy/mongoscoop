@@ -1,12 +1,16 @@
-<img src="docs/brand/icon.svg" width="96" alt="mongoscoop icon" />
-
-# mongoscoop
-
-*scoop the data out, hand it over.*
-
-A [Roaphy](https://github.com/Roaphy) tool.
-
-[![release](https://img.shields.io/github/v/release/Roaphy/mongoscoop)](https://github.com/Roaphy/mongoscoop/releases/latest) [![downloads](https://img.shields.io/github/downloads/Roaphy/mongoscoop/total)](https://github.com/Roaphy/mongoscoop/releases) [![Go version](https://img.shields.io/github/go-mod/go-version/Roaphy/mongoscoop)](https://github.com/Roaphy/mongoscoop/blob/main/go.mod) [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
+<div align="center">
+  <img src="docs/brand/icon.png" width="88" alt="mongoscoop icon">
+  <h1>mongoscoop</h1>
+  <p><em>scoop the data out, hand it over.</em></p>
+  <p>
+    <a href="https://github.com/Roaphy/mongoscoop/releases/latest"><img src="https://img.shields.io/github/v/release/Roaphy/mongoscoop" alt="release"></a>
+    <a href="https://github.com/Roaphy/mongoscoop/releases"><img src="https://img.shields.io/github/downloads/Roaphy/mongoscoop/total" alt="downloads"></a>
+    <a href="https://github.com/Roaphy/mongoscoop/blob/main/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Roaphy/mongoscoop" alt="Go version"></a>
+    <a href="https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml"><img src="https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+    <a href="https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop"><img src="https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge" alt="OpenSSF Scorecard"></a>
+  </p>
+  <p><sub>A <a href="https://github.com/Roaphy">Roaphy</a> tool</sub></p>
+</div>
 
 **Contents**
 
