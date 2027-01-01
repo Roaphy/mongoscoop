@@ -14,12 +14,4 @@
   limitations under the License.
 -->
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="mongoscoop">
-  <rect width="32" height="32" rx="7" fill="#116b4f"/>
-  <g fill="none" stroke="#eaf7f1" stroke-width="1.8" stroke-linecap="round">
-    <ellipse cx="12" cy="9" rx="6" ry="2.6"/>
-    <path d="M6 9v6c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V9"/>
-    <path d="M6 15v6c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6v-6"/>
-    <path d="M20 21h6M23 18l3 3-3 3" transform="translate(-1 -3)"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="185 185 1561 1561"><rect x="185" y="185" width="1561" height="1561" fill="#1C1F26"/><polygon fill="#fff" points="966,545 1450,1386 1204,1386 847,766"/><polygon fill="#A9D4FF" points="650,1004 780,1004 780,1140 870,1140 715,1280 560,1140 650,1140"/><polygon fill="#A9D4FF" points="520,1316 910,1316 910,1386 520,1386"/></svg>
