@@ -1,6 +1,10 @@
+<img src="docs/brand/icon.svg" width="96" alt="mongoscoop icon" />
+
 # mongoscoop
 
 *scoop the data out, hand it over.*
+
+A [Roaphy](https://github.com/Roaphy) tool.
 
 [![release](https://img.shields.io/github/v/release/Roaphy/mongoscoop)](https://github.com/Roaphy/mongoscoop/releases/latest) [![downloads](https://img.shields.io/github/downloads/Roaphy/mongoscoop/total)](https://github.com/Roaphy/mongoscoop/releases) [![Go version](https://img.shields.io/github/go-mod/go-version/Roaphy/mongoscoop)](https://github.com/Roaphy/mongoscoop/blob/main/go.mod) [![tests](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml/badge.svg)](https://github.com/Roaphy/mongoscoop/actions/workflows/tests.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Roaphy/mongoscoop/badge)](https://scorecard.dev/viewer/?uri=github.com/Roaphy/mongoscoop)
 
