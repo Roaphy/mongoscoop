@@ -145,16 +145,3 @@ jobs:
           done
           gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" dist/container-image.txt --clobber
-          notes=$(mktemp)
-          gh release view "$GITHUB_REF_NAME" --json body -q .body > "$notes"
-          if ! grep -q 'MONGOSCOOP_IMAGE=' "$notes"; then
-            {
-              echo
-              echo '### Container image'
-              echo
-              echo '```'
-              cat dist/container-image.txt
-              echo '```'
-            } >> "$notes"
-            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
-          fi
