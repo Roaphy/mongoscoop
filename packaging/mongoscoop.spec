@@ -13,7 +13,7 @@
 # limitations under the License.
 
 Name:           mongoscoop
-Version:        3.2.2
+Version:        3.2.3
 Release:        1%{?dist}
 Summary:        Run a mongosh script in a browser and download the result as CSV
 
@@ -109,6 +109,16 @@ exit 0
 %dir %attr(0750,mongoscoop,mongoscoop) %{_localstatedir}/lib/mongoscoop
 
 %changelog
+* Sat Jan 02 2027 Ahmed Habeeb <ahmed@localhost> - 3.2.3-1
+- Fixed: the web GUI startup check now waits up to 20 seconds for a slow
+  mongosh start (#160).
+- Performance: cache the mongosh check and serve GUI assets by content hash
+  so the page loads faster (#158, #161).
+- Changed: new Roaphy branding, refreshed README screenshots and promo video
+  (#162, #167, #168, #170).
+- CI: apply the Roaphy release notes standard and breaking-change release
+  guard, use SHA-pinned reusable workflows, and clear lint and Trivy findings.
+
 * Fri Dec 25 2026 Ahmed Habeeb <ahmed@localhost> - 3.2.2-1
 - Security: an administrator password reset revokes active sessions (#115);
   the mongosh tarball checksum is pinned and verified (#116); the read-only
