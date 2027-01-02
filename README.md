@@ -26,9 +26,9 @@
 
 Export MongoDB query results to an Excel or CSV file from a browser page instead of a shell: pick a saved data source, run a `mongosh` script, and download the result. mongoscoop is one static Go binary with a browser UI, role-based accounts and groups, a read-only script guard and an audit trail. Administrators manage data sources, scripts, users and groups from the page.
 
-https://github.com/user-attachments/assets/d7d1be57-6568-479f-9f4f-2d379ede5471
+https://github.com/user-attachments/assets/2e38ed05-54a1-4a2b-a856-2506b24df334
 
-*A 52-second tour of mongoscoop 3.2.2.*
+*A 63-second promo of mongoscoop 3.2.2: export, shape, history, dashboard, users, activity and settings.*
 
 Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone or replica set, including Atlas (`mongodb+srv://`). Packages are available for RHEL 8, RHEL 9 and Ubuntu 22.04+ / Debian 12, with a standalone Linux `amd64` binary.
 
