@@ -110,12 +110,12 @@ exit 0
 
 %changelog
 * Sat Jan 02 2027 Ahmed Habeeb <ahmed@localhost> - 3.2.3-1
-- Fixed: the web GUI startup check now waits up to 20 seconds for a slow
-  mongosh start (#160).
-- Performance: cache the mongosh check and serve GUI assets by content hash
-  so the page loads faster (#158, #161).
 - Changed: new Roaphy branding, refreshed README screenshots and promo video
   (#162, #167, #168, #170).
+- Changed: cache the mongosh check and serve GUI assets by content hash so
+  the page loads faster (#158, #161).
+- Fixed: the web GUI startup check now waits up to 20 seconds for a slow
+  mongosh start (#160).
 - CI: apply the Roaphy release notes standard and breaking-change release
   guard, use SHA-pinned reusable workflows, and clear lint and Trivy findings.
 
