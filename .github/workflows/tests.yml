@@ -117,7 +117,7 @@ jobs:
             set -eu
             curl -fsSL -o /tmp/mongosh.json https://downloads.mongodb.com/compass/mongosh.json
             versions=$(grep -o '"version": "[0-9.]*"' /tmp/mongosh.json \
-              | sed 's/.*"\([0-9.]*\)"/\1/' | head -n 5)
+              | sed 's/.*"\([0-9.]*\)"/\1/' | sed -n '1,5p')
             url=""
             for candidate in $versions; do
               try="https://downloads.mongodb.com/compass/mongosh-$candidate-linux-x64.tgz"
