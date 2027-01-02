@@ -35,7 +35,7 @@ echo "ok"
 # The version lives in the spec and in the code. They must agree, or an install
 # reports one version and `mongoscoop --version` reports another.
 echo "== version"
-packaged=$(sed -n 's/^Version:[[:space:]]*//p' packaging/mongoscoop.spec | head -n 1)
+packaged=$(awk '/^Version:[[:space:]]*/ { sub(/^Version:[[:space:]]*/, ""); print; exit }' packaging/mongoscoop.spec)
 coded=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/config/config.go)
 if [ -z "$packaged" ] || [ -z "$coded" ]; then
   echo "FAILED: cannot read the version (spec '$packaged', code '$coded')"
