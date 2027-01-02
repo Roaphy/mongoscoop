@@ -41,7 +41,7 @@ import (
 // Version is what `mongoscoop --version` prints for a plain `go build`. The RPM
 // spec is the source of truth for released builds, and the release build passes
 // its own value in.
-const Version = "3.2.2"
+const Version = "3.2.3"
 
 const (
 	DefaultMongoshBin        = "mongosh"

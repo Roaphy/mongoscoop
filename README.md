@@ -28,7 +28,7 @@ Export MongoDB query results to an Excel or CSV file from a browser page instead
 
 https://github.com/user-attachments/assets/2e38ed05-54a1-4a2b-a856-2506b24df334
 
-*A 63-second promo of mongoscoop 3.2.2: export, shape, history, dashboard, users, activity and settings.*
+*A 63-second promo of mongoscoop 3.2.3: export, shape, history, dashboard, users, activity and settings.*
 
 Works with any database `mongosh` can reach: MongoDB 4.4 and newer, standalone or replica set, including Atlas (`mongodb+srv://`). Packages are available for RHEL 8, RHEL 9 and Ubuntu 22.04+ / Debian 12, with a standalone Linux `amd64` binary.
 
@@ -89,8 +89,8 @@ On a host, mongoscoop reads `/etc/mongoscoop/config.json` when it exists, or the
 Install the newer package over the old one, restart the service and check the version:
 
 ```bash
-sudo dnf -y upgrade ./mongoscoop-3.2.2-1.el9.x86_64.rpm
-# or: sudo dpkg -i ./mongoscoop_3.2.2_amd64.deb && sudo apt-get -f install
+sudo dnf -y upgrade ./mongoscoop-3.2.3-1.el9.x86_64.rpm
+# or: sudo dpkg -i ./mongoscoop_3.2.3_amd64.deb && sudo apt-get -f install
 sudo systemctl restart mongoscoop
 mongoscoop --version
 ```
