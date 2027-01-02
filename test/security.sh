@@ -103,7 +103,7 @@ TestConfigRecoveryEntryJoinsAuditChain
 declared=$(grep -rhoE '^func (Test|Example)[A-Za-z0-9_]+' --include='*_test.go' cmd internal | sed 's/^func //')
 missing=""
 for name in $tests; do
-  if ! printf '%s\n' "$declared" | grep -qx "$name"; then
+  if ! grep -qx "$name" <<<"$declared"; then
     missing="$missing $name"
   fi
 done
