@@ -503,7 +503,7 @@ func TestLoginPageFooterSupportLink(t *testing.T) {
 	server, handler := newTestServer(t, "")
 	page := signedOut(handler).get(t, "/login").Body.String()
 	for _, want := range []string{
-		`&copy; 2026 Roaphy`,
+		`&copy; 2027 Roaphy`,
 		`by <strong>Roaphy</strong>`,
 		`id="login-support-entry"`,
 		`class="footer-link" id="login-support"`,
