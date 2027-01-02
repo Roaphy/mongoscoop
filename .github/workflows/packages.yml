@@ -326,9 +326,16 @@ jobs:
           path: out/*.deb
           if-no-files-found: error
 
+  guard:
+    name: release guard
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: Roaphy/.github/.github/workflows/reusable-release-guard.yml@20ddf21478a217523966d93ab9db21a62f6fe338
+
   release:
     name: attach the binary and packages to the release
-    needs: [rpm, deb]
+    needs: [rpm, deb, guard]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -371,12 +378,6 @@ jobs:
           PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
           if [ -f "$NOTES" ]; then
             python3 .github/scripts/release-body.py --validate "$NOTES"
-          fi
-          if [ -n "$PREV" ] && git log --format='%s%n%b' "${PREV}..${TAG}" | grep -qE '^[A-Za-z]+(\([^)]*\))?!:|BREAKING[ -]CHANGE'; then
-            if [ ! -f "$NOTES" ] || ! grep -q '^## Breaking changes$' "$NOTES"; then
-              echo "::error::breaking change commit found in ${PREV}..${TAG}, but ${NOTES} has no '## Breaking changes' section"
-              exit 1
-            fi
           fi
           if [ -n "$PREV" ]; then
             gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
